@@ -43,4 +43,19 @@ public interface NewBillDetailRepository extends JpaRepository<NewBillDetail, Lo
 
     @Query("SELECT COUNT(b) > 0 FROM NewBillDetail b WHERE b.id != :id AND LOWER(b.invoiceNo) = LOWER(:invoiceNo) AND (LOWER(b.companyNameAndAddress) = LOWER(:companyName) OR LOWER(b.companyNameAndAddress) LIKE LOWER(CONCAT(:companyName, ', %')) OR LOWER(b.companyNameAndAddress) LIKE LOWER(CONCAT(:companyName, ',%')))")
     boolean existsByInvoiceNoAndCompanyNameAndIdNot(@Param("invoiceNo") String invoiceNo, @Param("companyName") String companyName, @Param("id") Long id);
+
+    Optional<NewBillDetail> findByIdempotencyKey(String idempotencyKey);
+
+    Optional<NewBillDetail> findByTransactionId(String transactionId);
+
+    @Query("SELECT b FROM NewBillDetail b WHERE " +
+           "COALESCE(b.isLiveDbMaster, true) = true AND " +
+           "COALESCE(b.isDeleted, false) = false AND " +
+           "COALESCE(b.isArchived, false) = false AND " +
+           "COALESCE(b.isHistorical, false) = false AND " +
+           "COALESCE(b.isHidden, false) = false AND " +
+           "b.companyCode IS NOT NULL AND UPPER(TRIM(b.companyCode)) = UPPER(TRIM(:companyCode)) AND " +
+           "b.invoiceNo IS NOT NULL AND UPPER(TRIM(b.invoiceNo)) = UPPER(TRIM(:invoiceNo)) " +
+           "ORDER BY b.id DESC")
+    List<NewBillDetail> findLiveDuplicatesByCompanyCodeAndInvoiceNo(@Param("companyCode") String companyCode, @Param("invoiceNo") String invoiceNo);
 }

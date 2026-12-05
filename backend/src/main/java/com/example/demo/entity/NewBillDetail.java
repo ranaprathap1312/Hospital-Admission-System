@@ -21,8 +21,32 @@ public class NewBillDetail {
     @Column(name = "received_date")
     private LocalDate receivedDate;
 
+    @Column(name = "company_code", length = 100)
+    private String companyCode;
+
     @Column(name = "company_name_address", length = 500)
     private String companyNameAndAddress;
+
+    @Column(name = "transaction_id", length = 100)
+    private String transactionId;
+
+    @Column(name = "idempotency_key", length = 150)
+    private String idempotencyKey;
+
+    @Column(name = "is_live_db_master")
+    private Boolean isLiveDbMaster = true;
+
+    @Column(name = "is_deleted")
+    private Boolean isDeleted = false;
+
+    @Column(name = "is_archived")
+    private Boolean isArchived = false;
+
+    @Column(name = "is_historical")
+    private Boolean isHistorical = false;
+
+    @Column(name = "is_hidden")
+    private Boolean isHidden = false;
 
     @Column(name = "invoice_no")
     private String invoiceNo;
@@ -285,4 +309,28 @@ public class NewBillDetail {
 
     public String getBillStatus() { return billStatus; }
     public void setBillStatus(String billStatus) { this.billStatus = billStatus; }
+
+    public String getCompanyCode() { return companyCode; }
+    public void setCompanyCode(String companyCode) { this.companyCode = companyCode; }
+
+    public String getTransactionId() { return transactionId; }
+    public void setTransactionId(String transactionId) { this.transactionId = transactionId; }
+
+    public String getIdempotencyKey() { return idempotencyKey; }
+    public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
+
+    public Boolean getIsLiveDbMaster() { return isLiveDbMaster; }
+    public void setIsLiveDbMaster(Boolean isLiveDbMaster) { this.isLiveDbMaster = isLiveDbMaster; }
+
+    public Boolean getIsDeleted() { return isDeleted; }
+    public void setIsDeleted(Boolean isDeleted) { this.isDeleted = isDeleted; }
+
+    public Boolean getIsArchived() { return isArchived; }
+    public void setIsArchived(Boolean isArchived) { this.isArchived = isArchived; }
+
+    public Boolean getIsHistorical() { return isHistorical; }
+    public void setIsHistorical(Boolean isHistorical) { this.isHistorical = isHistorical; }
+
+    public Boolean getIsHidden() { return isHidden; }
+    public void setIsHidden(Boolean isHidden) { this.isHidden = isHidden; }
 }

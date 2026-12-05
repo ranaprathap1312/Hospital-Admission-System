@@ -124,6 +124,26 @@ public class AssistantDatabaseService {
                     + ");";
             stmt.execute(createAuditSql);
 
+            // 4. Ensure Live Duplicate Validation columns & partial unique indexes on Pending & Paid tables
+            for (String tbl : new String[]{prefix + "pending_bills", prefix + "paid_bills"}) {
+                try {
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS company_code VARCHAR(100);");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS transaction_id VARCHAR(100);");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS request_id VARCHAR(150);");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_live BOOLEAN DEFAULT TRUE;");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT FALSE;");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_archived BOOLEAN DEFAULT FALSE;");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_historical BOOLEAN DEFAULT FALSE;");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_hidden BOOLEAN DEFAULT FALSE;");
+                    stmt.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_" + tbl + "_live_comp_inv ON " + tbl
+                            + " (UPPER(TRIM(company_code)), UPPER(TRIM(invoice_no))) "
+                            + "WHERE COALESCE(is_live, TRUE) = TRUE AND COALESCE(is_deleted, FALSE) = FALSE "
+                            + "AND COALESCE(is_archived, FALSE) = FALSE AND COALESCE(is_historical, FALSE) = FALSE "
+                            + "AND COALESCE(is_hidden, FALSE) = FALSE AND company_code IS NOT NULL AND TRIM(company_code) <> '' "
+                            + "AND invoice_no IS NOT NULL AND TRIM(invoice_no) <> '';");
+                } catch (Exception ignored) {}
+            }
+
             log.info("Initialized independent tables for {}: {}pending_bills, {}paid_bills, {}audit_history",
                     assistantType, prefix, prefix, prefix);
         } catch (SQLException e) {
@@ -317,6 +337,223 @@ public class AssistantDatabaseService {
         } catch (SQLException e) {
             log.error("Failed to save pending bill {} for {}: {}", regNo, clean, e.getMessage());
             return false;
+        }
+    }
+
+    /**
+     * Checks LIVE Pending Bills and LIVE Paid Bills ONLY in the specified assistant's independent database.
+     * Excludes deleted, hidden, removed, archived, historical, and returned/pushed-back records.
+     */
+    public Map<String, Object> checkLiveDuplicateInAssistant(String assistantType, String companyCode, String invoiceNo) {
+        String clean = normalizeAssistantType(assistantType);
+        String prefix = getPrefix(clean);
+        DataSource ds = getDataSource(clean);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("duplicate", false);
+        result.put("assistantType", clean);
+
+        if (companyCode == null || companyCode.trim().isEmpty() || invoiceNo == null || invoiceNo.trim().isEmpty()) {
+            return result;
+        }
+
+        String normCode = companyCode.trim().toUpperCase();
+        String normInv = invoiceNo.trim().toUpperCase();
+
+        try (Connection conn = ds.getConnection()) {
+            return checkLiveDuplicateOnConnection(conn, clean, prefix, normCode, normInv);
+        } catch (SQLException e) {
+            log.error("Error checking live duplicate in {} for {} / {}: {}", clean, normCode, normInv, e.getMessage());
+            throw new RuntimeException("Database error during " + clean + " live duplicate check: " + e.getMessage(), e);
+        }
+    }
+
+    private Map<String, Object> checkLiveDuplicateOnConnection(Connection conn, String clean, String prefix, String normCode, String normInv) throws SQLException {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("duplicate", false);
+        result.put("assistantType", clean);
+
+        String pendingSql = "SELECT bill_register_no, company_code, invoice_no, status FROM " + prefix + "pending_bills "
+                + "WHERE COALESCE(is_live, TRUE) = TRUE "
+                + "AND COALESCE(is_deleted, FALSE) = FALSE "
+                + "AND COALESCE(is_archived, FALSE) = FALSE "
+                + "AND COALESCE(is_historical, FALSE) = FALSE "
+                + "AND COALESCE(is_hidden, FALSE) = FALSE "
+                + "AND UPPER(COALESCE(status, '')) NOT LIKE 'RETURNED%' "
+                + "AND UPPER(COALESCE(status, '')) NOT LIKE '%PUSHBACK%' "
+                + "AND UPPER(TRIM(COALESCE(company_code, ''))) = ? "
+                + "AND UPPER(TRIM(COALESCE(invoice_no, ''))) = ? LIMIT 1";
+
+        try (PreparedStatement ps = conn.prepareStatement(pendingSql)) {
+            ps.setString(1, normCode);
+            ps.setString(2, normInv);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    result.put("duplicate", true);
+                    result.put("location", "PENDING");
+                    result.put("billRegisterNo", rs.getString("bill_register_no"));
+                    result.put("companyCode", rs.getString("company_code"));
+                    result.put("invoiceNo", rs.getString("invoice_no"));
+                    result.put("message", "Duplicate Invoice detected in " + clean + " Assistant LIVE Pending Bills (" + normCode + " / " + normInv + ").");
+                    return result;
+                }
+            }
+        }
+
+        String paidSql = "SELECT bill_register_no, company_code, invoice_no, status FROM " + prefix + "paid_bills "
+                + "WHERE COALESCE(is_live, TRUE) = TRUE "
+                + "AND COALESCE(is_deleted, FALSE) = FALSE "
+                + "AND COALESCE(is_archived, FALSE) = FALSE "
+                + "AND COALESCE(is_historical, FALSE) = FALSE "
+                + "AND COALESCE(is_hidden, FALSE) = FALSE "
+                + "AND UPPER(TRIM(COALESCE(company_code, ''))) = ? "
+                + "AND UPPER(TRIM(COALESCE(invoice_no, ''))) = ? LIMIT 1";
+
+        try (PreparedStatement ps = conn.prepareStatement(paidSql)) {
+            ps.setString(1, normCode);
+            ps.setString(2, normInv);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    result.put("duplicate", true);
+                    result.put("location", "PAID");
+                    result.put("billRegisterNo", rs.getString("bill_register_no"));
+                    result.put("companyCode", rs.getString("company_code"));
+                    result.put("invoiceNo", rs.getString("invoice_no"));
+                    result.put("message", "Duplicate Invoice detected in " + clean + " Assistant LIVE Paid Bills (" + normCode + " / " + normInv + ").");
+                    return result;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /**
+     * Atomically validates LIVE Pending + Paid duplicates in the target assistant's independent database
+     * and inserts into target pending_bills within a single transaction.
+     */
+    public Map<String, Object> forwardBillToAssistantAtomic(String assistantType, Map<String, Object> bill) {
+        String clean = normalizeAssistantType(assistantType);
+        String prefix = getPrefix(clean);
+        DataSource ds = getDataSource(clean);
+
+        String regNo = String.valueOf(bill.getOrDefault("billRegisterNo", "")).trim();
+        String companyCode = String.valueOf(bill.getOrDefault("companyCode", "")).trim().toUpperCase();
+        String invoiceNo = String.valueOf(bill.getOrDefault("invoiceNo", "")).trim();
+        String normInv = invoiceNo.toUpperCase();
+        String txId = String.valueOf(bill.getOrDefault("transactionId", UUID.randomUUID().toString())).trim();
+        String reqId = String.valueOf(bill.getOrDefault("requestId", UUID.randomUUID().toString())).trim();
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        if (regNo.isEmpty()) {
+            res.put("success", false);
+            res.put("duplicate", false);
+            res.put("message", "Bill Register No is required.");
+            return res;
+        }
+
+        try (Connection conn = ds.getConnection()) {
+            boolean origAutoCommit = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                // Concurrency lock on (assistant + companyCode + invoiceNo) in PostgreSQL
+                if (!companyCode.isEmpty() && !normInv.isEmpty()) {
+                    try (PreparedStatement lockPs = conn.prepareStatement("SELECT pg_advisory_xact_lock(hashtext(?))")) {
+                        lockPs.setString(1, clean + "|" + companyCode + "|" + normInv);
+                        lockPs.execute();
+                    } catch (SQLException ignored) {
+                        // Non-PostgreSQL test DBs may not have pg_advisory_xact_lock; unique index still protects
+                    }
+
+                    Map<String, Object> dup = checkLiveDuplicateOnConnection(conn, clean, prefix, companyCode, normInv);
+                    if (Boolean.TRUE.equals(dup.get("duplicate"))) {
+                        conn.rollback();
+                        res.putAll(dup);
+                        res.put("success", false);
+                        return res;
+                    }
+                }
+
+                String receivedDate = String.valueOf(bill.getOrDefault("receivedDate", "")).trim();
+                String brDate = String.valueOf(bill.getOrDefault("brDate", receivedDate)).trim();
+                String invoiceDate = String.valueOf(bill.getOrDefault("invoiceDate", "")).trim();
+                String companyName = String.valueOf(bill.getOrDefault("companyName", "")).trim();
+                String address = String.valueOf(bill.getOrDefault("address", bill.getOrDefault("companyAddress", ""))).trim();
+
+                BigDecimal amount = BigDecimal.ZERO;
+                try {
+                    Object amtObj = bill.get("amount");
+                    if (amtObj != null) amount = new BigDecimal(amtObj.toString());
+                } catch (Exception ignored) {}
+
+                String status = String.valueOf(bill.getOrDefault("status", "FORWARDED_TO_" + ("B1".equals(clean) ? "A1" : "A4"))).trim();
+                String batchNo = String.valueOf(bill.getOrDefault("batchNo", "")).trim();
+                String supplyOrderNo = String.valueOf(bill.getOrDefault("supplyOrderNo", "")).trim();
+                String supplyOrderDate = String.valueOf(bill.getOrDefault("supplyOrderDate", "")).trim();
+                String forwardTo = String.valueOf(bill.getOrDefault("billForwardTo", clean)).trim();
+
+                String json = "";
+                try { json = objectMapper.writeValueAsString(bill); } catch (Exception ignored) {}
+
+                String sql = "INSERT INTO " + prefix + "pending_bills "
+                        + "(bill_register_no, received_date, br_date, invoice_no, invoice_date, company_code, company_name, company_address, "
+                        + "amount, pending_days, status, batch_no, supply_order_no, supply_order_date, bill_forward_to, "
+                        + "transaction_id, request_id, is_live, is_deleted, is_archived, is_historical, is_hidden, bill_data_json, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, TRUE, FALSE, FALSE, FALSE, FALSE, ?, CURRENT_TIMESTAMP) "
+                        + "ON CONFLICT (bill_register_no) DO UPDATE SET "
+                        + "company_code = EXCLUDED.company_code, invoice_no = EXCLUDED.invoice_no, "
+                        + "status = EXCLUDED.status, transaction_id = EXCLUDED.transaction_id, request_id = EXCLUDED.request_id, "
+                        + "is_live = TRUE, is_deleted = FALSE, is_archived = FALSE, is_historical = FALSE, is_hidden = FALSE, "
+                        + "bill_data_json = EXCLUDED.bill_data_json, updated_at = CURRENT_TIMESTAMP;";
+
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    ps.setString(1, regNo);
+                    ps.setString(2, receivedDate);
+                    ps.setString(3, brDate);
+                    ps.setString(4, invoiceNo);
+                    ps.setString(5, invoiceDate);
+                    ps.setString(6, companyCode);
+                    ps.setString(7, companyName);
+                    ps.setString(8, address);
+                    ps.setBigDecimal(9, amount);
+                    ps.setString(10, status);
+                    ps.setString(11, batchNo);
+                    ps.setString(12, supplyOrderNo);
+                    ps.setString(13, supplyOrderDate);
+                    ps.setString(14, forwardTo);
+                    ps.setString(15, txId);
+                    ps.setString(16, reqId);
+                    ps.setString(17, json);
+                    ps.executeUpdate();
+                }
+
+                conn.commit();
+                recordAudit(clean, regNo, "ATOMIC_FORWARD", "SYSTEM", "Atomically forwarded " + regNo + " (" + companyCode + " / " + invoiceNo + ") tx=" + txId);
+                res.put("success", true);
+                res.put("duplicate", false);
+                res.put("assistantType", clean);
+                res.put("billRegisterNo", regNo);
+                res.put("transactionId", txId);
+                res.put("requestId", reqId);
+                return res;
+            } catch (SQLException ex) {
+                conn.rollback();
+                if ("23505".equals(ex.getSQLState())) {
+                    res.put("success", false);
+                    res.put("duplicate", true);
+                    res.put("assistantType", clean);
+                    res.put("message", "Duplicate Invoice detected in " + clean + " Assistant LIVE records (" + companyCode + " / " + normInv + ").");
+                    return res;
+                }
+                throw ex;
+            } finally {
+                try { conn.setAutoCommit(origAutoCommit); } catch (SQLException ignored) {}
+            }
+        } catch (SQLException e) {
+            log.error("Atomic forward failed for {} ({}): {}", regNo, clean, e.getMessage());
+            res.put("success", false);
+            res.put("duplicate", false);
+            res.put("message", "Destination database error: " + e.getMessage());
+            return res;
         }
     }
 

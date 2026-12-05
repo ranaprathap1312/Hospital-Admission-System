@@ -82,6 +82,7 @@ public class NewBillDetailController {
     public ResponseEntity<?> createBillDetail(
             @RequestParam("billRegisterNo") String billRegisterNo,
             @RequestParam(value = "receivedDate", required = false) String receivedDate,
+            @RequestParam(value = "companyCode", required = false) String companyCode,
             @RequestParam(value = "companyNameAndAddress", required = false) String companyNameAndAddress,
             @RequestParam(value = "invoiceNo", required = false) String invoiceNo,
             @RequestParam(value = "invoiceSubNo", required = false) String invoiceSubNo,
@@ -93,6 +94,8 @@ public class NewBillDetailController {
             @RequestParam(value = "billForwardTo", required = false) String billForwardTo,
             @RequestParam(value = "workflowType", required = false, defaultValue = "WAY_1") String workflowType,
             @RequestParam(value = "targetStockOfficer", required = false) String targetStockOfficer,
+            @RequestParam(value = "idempotencyKey", required = false) String idempotencyKey,
+            @RequestParam(value = "transactionId", required = false) String transactionId,
             @RequestPart(value = "invoiceFile", required = false) MultipartFile invoiceFile,
             @RequestPart(value = "supplyOrderFile", required = false) MultipartFile supplyOrderFile
     ) {
@@ -100,6 +103,7 @@ public class NewBillDetailController {
             NewBillDetail bill = new NewBillDetail();
             bill.setBillRegisterNo(billRegisterNo);
             if (receivedDate != null && !receivedDate.isEmpty()) bill.setReceivedDate(parseDateSafe(receivedDate));
+            if (companyCode != null && !companyCode.isBlank()) bill.setCompanyCode(companyCode.trim().toUpperCase());
             bill.setCompanyNameAndAddress(companyNameAndAddress);
             bill.setInvoiceNo(invoiceNo);
             if (invoiceSubNo != null && !invoiceSubNo.trim().isEmpty()) bill.setInvoiceSubNo(invoiceSubNo.trim());
@@ -111,20 +115,42 @@ public class NewBillDetailController {
             bill.setBillForwardTo(billForwardTo);
             bill.setWorkflowType(workflowType);
             if (targetStockOfficer != null) bill.setTargetStockOfficer(targetStockOfficer);
+            if (idempotencyKey != null && !idempotencyKey.isBlank()) bill.setIdempotencyKey(idempotencyKey.trim());
+            if (transactionId != null && !transactionId.isBlank()) bill.setTransactionId(transactionId.trim());
             bill.setCurrentStage("REGISTERING");
 
             NewBillDetail saved = service.saveBillDetail(bill, invoiceFile, supplyOrderFile);
             return ResponseEntity.status(HttpStatus.CREATED)
                     .body(Map.of(
-                            "message", "Bill detail created successfully",
+                            "message", "Bill detail auto-saved to DB Master successfully",
                             "success", true,
+                            "status", "SUCCESS",
+                            "duplicate", false,
                             "id", saved.getId() != null ? saved.getId() : 0L,
                             "billRegisterNo", saved.getBillRegisterNo() != null ? saved.getBillRegisterNo() : "",
+                            "companyCode", saved.getCompanyCode() != null ? saved.getCompanyCode() : "",
+                            "transactionId", saved.getTransactionId() != null ? saved.getTransactionId() : "",
+                            "idempotencyKey", saved.getIdempotencyKey() != null ? saved.getIdempotencyKey() : "",
                             "bill", saved
+                    ));
+        } catch (com.example.demo.service.DuplicateInvoiceException die) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of(
+                            "message", die.getMessage(),
+                            "success", false,
+                            "status", "DUPLICATE",
+                            "duplicate", true,
+                            "companyCode", die.getCompanyCode() != null ? die.getCompanyCode() : "",
+                            "invoiceNo", die.getInvoiceNo() != null ? die.getInvoiceNo() : "",
+                            "existingBillRegisterNo", die.getExistingBillRegisterNo() != null ? die.getExistingBillRegisterNo() : ""
                     ));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("message", e.getMessage() != null ? e.getMessage() : "Failed to save bill details", "success", false));
+                    .body(Map.of(
+                            "message", e.getMessage() != null ? e.getMessage() : "Failed to save bill details",
+                            "success", false,
+                            "status", "FAILED"
+                    ));
         }
     }
 
@@ -233,12 +259,14 @@ public class NewBillDetailController {
     @GetMapping("/check-invoice")
     public ResponseEntity<?> checkInvoiceDuplicate(
             @RequestParam String invoiceNo,
-            @RequestParam(required = false, defaultValue = "") String companyName) {
-        java.util.Optional<NewBillDetail> duplicateBill = service.getDuplicateInvoice(invoiceNo.trim(), companyName.trim());
+            @RequestParam(required = false, defaultValue = "") String companyName,
+            @RequestParam(required = false, defaultValue = "") String companyCode) {
+        java.util.Optional<NewBillDetail> duplicateBill = service.getDuplicateInvoice(invoiceNo.trim(), companyName.trim(), companyCode.trim());
         if (duplicateBill.isPresent()) {
             NewBillDetail bill = duplicateBill.get();
             return ResponseEntity.ok(Map.of(
                 "duplicate", true,
+                "companyCode", bill.getCompanyCode() != null ? bill.getCompanyCode() : "",
                 "invoiceNo", bill.getInvoiceNo() != null ? bill.getInvoiceNo() : "",
                 "invoiceDate", bill.getInvoiceDate() != null ? bill.getInvoiceDate().toString() : "",
                 "amount", bill.getAmount() != null ? bill.getAmount() : 0.0,
@@ -247,6 +275,43 @@ public class NewBillDetailController {
             ));
         }
         return ResponseEntity.ok(Map.of("duplicate", false));
+    }
+
+    @PostMapping("/forward-atomic")
+    public ResponseEntity<?> forwardBillsAtomic(@RequestBody Map<String, Object> payload) {
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object> rawIds = payload.get("ids") instanceof List ? (List<Object>) payload.get("ids") : List.of();
+            @SuppressWarnings("unchecked")
+            List<Object> rawRegNos = payload.get("regNos") instanceof List ? (List<Object>) payload.get("regNos") : List.of();
+            List<Long> ids = new java.util.ArrayList<>();
+            for (Object o : rawIds) {
+                if (o != null) {
+                    try { ids.add(Long.valueOf(o.toString().trim())); } catch (Exception ignored) {}
+                }
+            }
+            List<String> regNos = new java.util.ArrayList<>();
+            for (Object o : rawRegNos) {
+                if (o != null && !o.toString().isBlank()) regNos.add(o.toString().trim());
+            }
+            String targetAssistant = payload.get("targetAssistant") != null
+                    ? payload.get("targetAssistant").toString()
+                    : String.valueOf(payload.getOrDefault("targetStage", "B1"));
+            String requestId = payload.get("requestId") != null ? payload.get("requestId").toString() : "";
+            String forwardedBy = payload.get("forwardedBy") != null ? payload.get("forwardedBy").toString() : "Billing Entry Staff";
+
+            Map<String, Object> result = service.forwardBillsAtomic(ids, regNos, targetAssistant, requestId, forwardedBy);
+            if (Boolean.TRUE.equals(result.get("duplicate"))) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(result);
+            }
+            if (!Boolean.TRUE.equals(result.get("success"))) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(result);
+            }
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("success", false, "duplicate", false, "message", "Atomic forward failed: " + e.getMessage()));
+        }
     }
 
     @GetMapping

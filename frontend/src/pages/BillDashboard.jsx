@@ -580,6 +580,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [invoiceDuplicateWarning, setInvoiceDuplicateWarning] = useState('');
   const [duplicateInvoiceDetails, setDuplicateInvoiceDetails] = useState(null);
   const [isManualEditAllowed, setIsManualEditAllowed] = useState(false);
+  const submissionIdempotencyKeyRef = useRef(null);
+  const submissionTransactionIdRef = useRef(null);
 
   const [showLiveReportModal, setShowLiveReportModal] = useState(false);
   const [dbCompanyList, setDbCompanyList] = useState([]);
@@ -924,16 +926,54 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     const forwardedCount = selectedBillObjs.length || selectedIdsArr.length;
     const forwardedRegUpperSet = new Set(selectedRegNos.map(r => r.toUpperCase()));
 
+    const forwardRequestId = (typeof crypto !== 'undefined' && crypto.randomUUID)
+      ? `REQ-${crypto.randomUUID()}`
+      : `REQ-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
     try {
       let backendOk = false;
+      let duplicateRejectedMsg = '';
+      let failedMsg = '';
 
-      // 0. Direct PostgreSQL atomic transaction sync (/api/bills-workflow-sync) — updates status, inserts into A1/A4, and logs Audit Trail without deleting master records
+      // 0. Atomic Spring Boot forwarding (/api/bills/forward-atomic) — validates destination LIVE Pending + Paid ONLY
+      try {
+        const atomicRes = await fetch(`${API_BASE_URL}/api/bills/forward-atomic`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ids: numericIds,
+            regNos: selectedRegNos,
+            targetAssistant: targetAssistant === 'CMCHIS' ? 'CMCHIS' : 'B1',
+            requestId: forwardRequestId,
+            forwardedBy: 'Billing Entry Staff'
+          })
+        });
+        const atomicData = await atomicRes.json().catch(() => null);
+        if (atomicRes.status === 409 || atomicData?.duplicate) {
+          duplicateRejectedMsg = atomicData?.message || `Duplicate Invoice detected in ${targetDisplayName} LIVE Pending/Paid records. Forwarding rejected.`;
+        } else if (atomicRes.ok && atomicData?.success) {
+          backendOk = true;
+        } else if (atomicData && atomicData.success === false && !atomicData.duplicate) {
+          failedMsg = atomicData.message || '';
+        }
+      } catch (e) {
+        console.warn('Atomic forward endpoint fallback:', e);
+      }
+
+      if (duplicateRejectedMsg) {
+        setError(duplicateRejectedMsg);
+        alert(duplicateRejectedMsg);
+        return;
+      }
+
+      // 1. Direct PostgreSQL atomic transaction sync (/api/bills-workflow-sync) — validates destination LIVE Pending + Paid & logs Audit Trail without deleting DB Master
       try {
         const directSyncRes = await fetch('/api/bills-workflow-sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             action: 'FORWARD',
+            requestId: forwardRequestId,
             ids: numericIds,
             regNos: selectedRegNos,
             targetStage: targetTableKey,
@@ -942,6 +982,13 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             bills: selectedBillObjs
           })
         });
+        const directSyncData = await directSyncRes.json().catch(() => null);
+        if (directSyncRes.status === 409 || directSyncData?.duplicate) {
+          duplicateRejectedMsg = directSyncData?.message || `Duplicate Invoice detected in ${targetDisplayName} LIVE Pending/Paid records. Forwarding rejected.`;
+          setError(duplicateRejectedMsg);
+          alert(duplicateRejectedMsg);
+          return;
+        }
         if (directSyncRes.ok) {
           backendOk = true;
         }
@@ -949,7 +996,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         console.warn('Direct SQL workflow sync fallback:', e);
       }
 
-      // 1. Direct SQL table insertion & stage move on backend (A1 or A4 independent table)
+      if (!backendOk) {
+        const errText = failedMsg || `Forwarding to ${targetDisplayName} failed before destination confirmation. Bill(s) retained in New Bill Details.`;
+        setError(errText);
+        alert(errText);
+        return;
+      }
+
+      // 2. Direct SQL table insertion & stage move on backend (A1 or A4 independent table)
       try {
         const moveRes = await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
           method: 'POST',
@@ -2014,7 +2068,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     supplyOrderInputRef.current.click();
   };
 
-  const checkInvoiceDuplicate = async (invoiceNo, companyName) => {
+  const checkInvoiceDuplicate = async (invoiceNo, companyName, explicitCompanyCode = '') => {
     if (!invoiceNo || invoiceNo.trim() === '') {
       setInvoiceDuplicateWarning('');
       setDuplicateInvoiceDetails(null);
@@ -2023,11 +2077,19 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     try {
       const params = new URLSearchParams({ invoiceNo: invoiceNo.trim() });
       if (companyName) params.append('companyName', companyName.trim());
+      let resolvedCode = explicitCompanyCode ? String(explicitCompanyCode).trim().toUpperCase() : '';
+      if (!resolvedCode && companyName && Array.isArray(dbCompanyList)) {
+        const normSup = (s) => String(s || '').split(',')[0].trim().replace(/\s+/g, ' ').toUpperCase();
+        const m = dbCompanyList.find(c => c && c.name && normSup(c.name) === normSup(companyName));
+        if (m) resolvedCode = m.companyCode || (m.id ? `COMP-${String(m.id).padStart(4, '0')}` : '');
+      }
+      if (resolvedCode) params.append('companyCode', resolvedCode);
       const res = await fetch(`${API_BASE_URL}/api/bills/check-invoice?${params}`);
       const data = await res.json();
       if (data.duplicate) {
-        setInvoiceDuplicateWarning("WARNING: This Invoice No already exists for this company.");
+        setInvoiceDuplicateWarning("DUPLICATE INVOICE: This Company Code + Invoice Number already exists in LIVE DB Master.");
         setDuplicateInvoiceDetails({
+          companyCode: data.companyCode || resolvedCode,
           invoiceNo: data.invoiceNo,
           invoiceDate: data.invoiceDate,
           amount: data.amount,
@@ -2092,16 +2154,19 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       return;
     }
 
-    // Synchronous duplicate check right before submitting
+    // Synchronous duplicate check right before submitting (Company Code + Invoice Number in LIVE DB Master)
+    const matchedCompCode = matchedMasterComp?.companyCode || (matchedMasterComp?.id ? `COMP-${String(matchedMasterComp.id).padStart(4, '0')}` : '');
     try {
       const params = new URLSearchParams({ invoiceNo: formData.invoiceNo.trim() });
       if (formData.companyName) params.append('companyName', formData.companyName.trim());
+      if (matchedCompCode) params.append('companyCode', matchedCompCode);
       const dupRes = await fetch(`${API_BASE_URL}/api/bills/check-invoice?${params}`);
       const dupData = await dupRes.json();
       if (dupData.duplicate) {
-        setError("Cannot save: This invoice number already exists for this company.");
-        setInvoiceDuplicateWarning("WARNING: This Invoice No already exists for this company.");
+        setError(`DUPLICATE INVOICE REJECTED: Company Code (${matchedCompCode}) + Invoice No (${formData.invoiceNo}) already exists in LIVE DB Master.`);
+        setInvoiceDuplicateWarning("DUPLICATE INVOICE: This Company Code + Invoice Number already exists in LIVE DB Master.");
         setDuplicateInvoiceDetails({
+          companyCode: dupData.companyCode || matchedCompCode,
           invoiceNo: dupData.invoiceNo,
           invoiceDate: dupData.invoiceDate,
           amount: dupData.amount,
@@ -2115,9 +2180,22 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     }
 
     if (invoiceDuplicateWarning) {
-      setError("Cannot save: This invoice number already exists for this company.");
+      setError("DUPLICATE INVOICE REJECTED: This Company Code + Invoice Number already exists in LIVE DB Master.");
       return;
     }
+
+    if (!submissionIdempotencyKeyRef.current) {
+      submissionIdempotencyKeyRef.current = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? `IDEMP-${crypto.randomUUID()}`
+        : `IDEMP-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+    if (!submissionTransactionIdRef.current) {
+      submissionTransactionIdRef.current = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? `TXN-${crypto.randomUUID()}`
+        : `TXN-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+    const idempotencyKey = submissionIdempotencyKeyRef.current;
+    const transactionId = submissionTransactionIdRef.current;
 
     setIsSubmitting(true);
     setError('');
@@ -2130,6 +2208,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         : (stickyBrDate || getCurrentDateDMY());
       
       submitData.append('billRegisterNo', finalBillNo);
+      if (matchedCompCode) submitData.append('companyCode', matchedCompCode);
+      submitData.append('idempotencyKey', idempotencyKey);
+      submitData.append('transactionId', transactionId);
 
       const payloadFields = { ...formData, receivedDate: effectiveReceivedDate };
       Object.keys(payloadFields).forEach(key => {
@@ -2176,7 +2257,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         billRegisterNo: finalBillNo,
         receivedDate: toIsoDate(effectiveReceivedDate),
         companyId: matchedMasterComp?.id || null,
-        companyCode: matchedMasterComp?.companyCode || (matchedMasterComp?.id ? `COMP-${String(matchedMasterComp.id).padStart(4, '0')}` : null),
+        companyCode: matchedCompCode || null,
         companyName: canonicalCompName,
         address: canonicalCompAddress,
         companyNameAndAddress: combinedCompanyDetails,
@@ -2187,20 +2268,52 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         supplyOrderNo: formData.supplyOrderNo || '',
         supplyOrderDate: toIsoDate(formData.supplyOrderDate),
         supplyTo: formData.supplyTo || 'General | General',
-        billForwardTo: formData.billForwardTo || 'Stock Officer-1'
+        billForwardTo: formData.billForwardTo || 'Stock Officer-1',
+        idempotencyKey,
+        transactionId
       };
 
-      // 1. Direct PostgreSQL insert/upsert into new_bill_details so bill is guaranteed saved in PostgreSQL immediately
+      // 1. Atomic Spring Boot backend /api/bills/create (validates Company Code + Invoice No in LIVE DB Master)
+      let response = null;
+      let backendData = null;
+      try {
+        response = await fetch(`${API_BASE_URL}/api/bills/create`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: submitData
+        });
+        backendData = await response.json().catch(() => null);
+        if (response.status === 409 || backendData?.duplicate) {
+          const dupMsg = backendData?.message || `DUPLICATE INVOICE: Company Code (${matchedCompCode}) + Invoice No (${directSqlBillPayload.invoiceNo}) already exists in LIVE DB Master.`;
+          setError(dupMsg);
+          setInvoiceDuplicateWarning(dupMsg);
+          return;
+        }
+      } catch (backendErr) {
+        console.warn('Spring Boot create fallback (PostgreSQL direct sync used):', backendErr);
+      }
+
+      // 2. Direct PostgreSQL atomic AUTO_SAVE into new_bill_details (with live duplicate & idempotency guard)
       let sqlSavedOk = false;
       try {
         const sqlRes = await fetch('/api/bills-workflow-sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            action: 'BULK_SYNC',
+            action: 'AUTO_SAVE',
+            enforceLiveDuplicate: true,
+            idempotencyKey,
+            transactionId,
             bills: [directSqlBillPayload]
           })
         });
+        const sqlData = await sqlRes.json().catch(() => null);
+        if (sqlRes.status === 409 || sqlData?.duplicate) {
+          const dupMsg = sqlData?.message || `DUPLICATE INVOICE: Company Code (${matchedCompCode}) + Invoice No (${directSqlBillPayload.invoiceNo}) already exists in LIVE DB Master.`;
+          setError(dupMsg);
+          setInvoiceDuplicateWarning(dupMsg);
+          return;
+        }
         if (sqlRes.ok) {
           sqlSavedOk = true;
         }
@@ -2208,29 +2321,19 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         console.warn('Direct PostgreSQL sync warning:', sqlErr);
       }
 
-      // 2. Also send to Spring Boot backend /api/bills/create (for file attachments & JPA sync)
-      let response = null;
-      try {
-        response = await fetch(`${API_BASE_URL}/api/bills/create`, {
-          method: 'POST',
-          headers: authHeaders,
-          body: submitData
-        });
-      } catch (backendErr) {
-        console.warn('Spring Boot create fallback (PostgreSQL direct sync used):', backendErr);
-      }
-
       let data = { success: sqlSavedOk };
       if (response && response.ok) {
-        data = await response.json().catch(() => ({ success: true }));
+        data = backendData || { success: true };
       } else if (response && !sqlSavedOk) {
-        const errorData = await response.json().catch(() => ({}));
+        const errorData = backendData || {};
         setError(errorData.message || errorData.error || `Failed to save bill details (HTTP ${response.status})`);
         return;
       }
 
       if (data.success || sqlSavedOk) {
-        setSuccessMsg('Bill details saved successfully to SQL Database!');
+        submissionIdempotencyKeyRef.current = null;
+        submissionTransactionIdRef.current = null;
+        setSuccessMsg('Bill details auto-saved to DB Master successfully!');
         const savedRegNo = data.billRegisterNo || data.bill?.billRegisterNo || finalBillNo;
 
         setFormData({
@@ -2285,6 +2388,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const handleReset = () => {
+    submissionIdempotencyKeyRef.current = null;
+    submissionTransactionIdRef.current = null;
+    setInvoiceDuplicateWarning('');
+    setDuplicateInvoiceDetails(null);
     setFormData({
       billRegisterNo: '',
       receivedDate: stickyBrDate || getCurrentDateDMY(),
