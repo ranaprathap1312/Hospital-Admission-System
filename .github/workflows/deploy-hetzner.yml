@@ -1,0 +1,19 @@
+name: Deploy to Hetzner
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull and rebuild on Hetzner
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: 37.27.31.200
+          username: root
+          password: ${{ secrets.HETZNER_PASSWORD }}
+          script: /root/Hospital-Admission-System/deploy.sh
