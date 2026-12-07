@@ -1,8 +1,6 @@
 package com.example.demo.controller;
 
-import com.example.demo.entity.Company;
 import com.example.demo.entity.NewBillDetail;
-import com.example.demo.repository.CompanyRepository;
 import com.example.demo.service.NewBillDetailService;
 import com.example.demo.service.EmailService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,9 +25,6 @@ public class NewBillDetailController {
 
     @Autowired
     private EmailService emailService;
-
-    @Autowired
-    private CompanyRepository companyRepository;
 
     private String activeClearPasscode = null;
     private java.time.LocalDateTime clearPasscodeExpiry = null;
@@ -83,51 +78,11 @@ public class NewBillDetailController {
         }
     }
 
-    private String normalizeCompanyCodeKey(String code) {
-        if (code == null) return "";
-        String upper = code.trim().toUpperCase();
-        if (upper.isEmpty()) return "";
-        String stripped = upper.replaceFirst("^(COMP-|C)0*", "").replaceFirst("^0+", "");
-        if (!stripped.isEmpty() && stripped.matches("\\d+")) {
-            return stripped;
-        }
-        return upper.replaceAll("[^A-Z0-9]", "");
-    }
-
-    private boolean isValidMasterCompanyCode(String code) {
-        if (code == null || code.isBlank()) return false;
-        String targetKey = normalizeCompanyCodeKey(code);
-        if (targetKey.isEmpty()) return false;
-        if (targetKey.matches("\\d+")) {
-            try {
-                if (companyRepository.findById(Long.parseLong(targetKey)).isPresent()) {
-                    return true;
-                }
-            } catch (NumberFormatException ignored) {}
-        }
-        for (Company c : companyRepository.findAll()) {
-            if (c == null) continue;
-            String cKey = normalizeCompanyCodeKey(c.getCompanyCode());
-            if (!cKey.isEmpty() && cKey.equals(targetKey)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     @PostMapping(value = "/create", consumes = {MediaType.MULTIPART_FORM_DATA_VALUE})
     public ResponseEntity<?> createBillDetail(
             @RequestParam("billRegisterNo") String billRegisterNo,
             @RequestParam(value = "receivedDate", required = false) String receivedDate,
             @RequestParam(value = "companyCode", required = false) String companyCode,
-            @RequestParam(value = "companyGst", required = false) String companyGst,
-            @RequestParam(value = "gstNumber", required = false) String gstNumber,
-            @RequestParam(value = "companyBank", required = false) String companyBank,
-            @RequestParam(value = "bankAccountNumber", required = false) String bankAccountNumber,
-            @RequestParam(value = "companyIfsc", required = false) String companyIfsc,
-            @RequestParam(value = "ifscCode", required = false) String ifscCode,
-            @RequestParam(value = "companyBankName", required = false) String companyBankName,
-            @RequestParam(value = "bankName", required = false) String bankName,
             @RequestParam(value = "companyNameAndAddress", required = false) String companyNameAndAddress,
             @RequestParam(value = "invoiceNo", required = false) String invoiceNo,
             @RequestParam(value = "invoiceSubNo", required = false) String invoiceSubNo,
@@ -139,37 +94,16 @@ public class NewBillDetailController {
             @RequestParam(value = "billForwardTo", required = false) String billForwardTo,
             @RequestParam(value = "workflowType", required = false, defaultValue = "WAY_1") String workflowType,
             @RequestParam(value = "targetStockOfficer", required = false) String targetStockOfficer,
+            @RequestParam(value = "idempotencyKey", required = false) String idempotencyKey,
+            @RequestParam(value = "transactionId", required = false) String transactionId,
             @RequestPart(value = "invoiceFile", required = false) MultipartFile invoiceFile,
             @RequestPart(value = "supplyOrderFile", required = false) MultipartFile supplyOrderFile
     ) {
         try {
             NewBillDetail bill = new NewBillDetail();
             bill.setBillRegisterNo(billRegisterNo);
-            if (receivedDate != null && !receivedDate.isEmpty()) {
-                LocalDate parsedRec = parseDateSafe(receivedDate);
-                if (parsedRec != null && parsedRec.isAfter(LocalDate.now())) {
-                    return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                            .body(Map.of("message", "Future dates are strictly NOT allowed for Status-Rd Date (Bill Received Date). Only past dates or today's date are accepted.", "success", false));
-                }
-                bill.setReceivedDate(parsedRec);
-            }
-            if (companyCode == null || companyCode.isBlank()) {
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                        .body(Map.of("message", "Company Code is mandatory. Please select a valid company from Company Master.", "success", false));
-            }
-            if (!isValidMasterCompanyCode(companyCode)) {
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                        .body(Map.of("message", "Company Code \"" + companyCode.trim().toUpperCase() + "\" is not found in Company Master.", "success", false));
-            }
+            if (receivedDate != null && !receivedDate.isEmpty()) bill.setReceivedDate(parseDateSafe(receivedDate));
             if (companyCode != null && !companyCode.isBlank()) bill.setCompanyCode(companyCode.trim().toUpperCase());
-            String resolvedGst = (gstNumber != null && !gstNumber.isBlank()) ? gstNumber : companyGst;
-            if (resolvedGst != null && !resolvedGst.isBlank()) bill.setGstNumber(resolvedGst.trim().toUpperCase());
-            String resolvedBank = (bankAccountNumber != null && !bankAccountNumber.isBlank()) ? bankAccountNumber : companyBank;
-            if (resolvedBank != null && !resolvedBank.isBlank()) bill.setBankAccountNumber(resolvedBank.trim());
-            String resolvedIfsc = (ifscCode != null && !ifscCode.isBlank()) ? ifscCode : companyIfsc;
-            if (resolvedIfsc != null && !resolvedIfsc.isBlank()) bill.setIfscCode(resolvedIfsc.trim().toUpperCase());
-            String resolvedBankName = (bankName != null && !bankName.isBlank()) ? bankName : companyBankName;
-            if (resolvedBankName != null && !resolvedBankName.isBlank()) bill.setBankName(resolvedBankName.trim().toUpperCase());
             bill.setCompanyNameAndAddress(companyNameAndAddress);
             bill.setInvoiceNo(invoiceNo);
             if (invoiceSubNo != null && !invoiceSubNo.trim().isEmpty()) bill.setInvoiceSubNo(invoiceSubNo.trim());
@@ -181,20 +115,42 @@ public class NewBillDetailController {
             bill.setBillForwardTo(billForwardTo);
             bill.setWorkflowType(workflowType);
             if (targetStockOfficer != null) bill.setTargetStockOfficer(targetStockOfficer);
+            if (idempotencyKey != null && !idempotencyKey.isBlank()) bill.setIdempotencyKey(idempotencyKey.trim());
+            if (transactionId != null && !transactionId.isBlank()) bill.setTransactionId(transactionId.trim());
             bill.setCurrentStage("REGISTERING");
 
             NewBillDetail saved = service.saveBillDetail(bill, invoiceFile, supplyOrderFile);
             return ResponseEntity.status(HttpStatus.CREATED)
                     .body(Map.of(
-                            "message", "Bill detail created successfully",
+                            "message", "Bill detail auto-saved to DB Master successfully",
                             "success", true,
+                            "status", "SUCCESS",
+                            "duplicate", false,
                             "id", saved.getId() != null ? saved.getId() : 0L,
                             "billRegisterNo", saved.getBillRegisterNo() != null ? saved.getBillRegisterNo() : "",
+                            "companyCode", saved.getCompanyCode() != null ? saved.getCompanyCode() : "",
+                            "transactionId", saved.getTransactionId() != null ? saved.getTransactionId() : "",
+                            "idempotencyKey", saved.getIdempotencyKey() != null ? saved.getIdempotencyKey() : "",
                             "bill", saved
+                    ));
+        } catch (com.example.demo.service.DuplicateInvoiceException die) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of(
+                            "message", die.getMessage(),
+                            "success", false,
+                            "status", "DUPLICATE",
+                            "duplicate", true,
+                            "companyCode", die.getCompanyCode() != null ? die.getCompanyCode() : "",
+                            "invoiceNo", die.getInvoiceNo() != null ? die.getInvoiceNo() : "",
+                            "existingBillRegisterNo", die.getExistingBillRegisterNo() != null ? die.getExistingBillRegisterNo() : ""
                     ));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("message", e.getMessage() != null ? e.getMessage() : "Failed to save bill details", "success", false));
+                    .body(Map.of(
+                            "message", e.getMessage() != null ? e.getMessage() : "Failed to save bill details",
+                            "success", false,
+                            "status", "FAILED"
+                    ));
         }
     }
 
@@ -220,30 +176,6 @@ public class NewBillDetailController {
                     throw new IllegalArgumentException("Row " + rowIdx + ": Company Name is mandatory.");
                 }
                 b.setCompanyNameAndAddress(compAndAddr);
-                String rawBulkCode = map.get("companyCode") != null ? map.get("companyCode").toString().trim().toUpperCase() : "";
-                if (rawBulkCode.isEmpty()) {
-                    throw new IllegalArgumentException("Row " + rowIdx + ": Company Code is mandatory.");
-                }
-                if (!isValidMasterCompanyCode(rawBulkCode)) {
-                    throw new IllegalArgumentException("Row " + rowIdx + ": Company Code \"" + rawBulkCode + "\" is not found in Company Master.");
-                }
-                b.setCompanyCode(rawBulkCode);
-                Object gstObj = map.get("gstNumber") != null ? map.get("gstNumber") : map.get("companyGst");
-                if (gstObj != null && !gstObj.toString().isBlank()) {
-                    b.setGstNumber(gstObj.toString().trim().toUpperCase());
-                }
-                Object bankObj = map.get("bankAccountNumber") != null ? map.get("bankAccountNumber") : map.get("companyBank");
-                if (bankObj != null && !bankObj.toString().isBlank()) {
-                    b.setBankAccountNumber(bankObj.toString().trim());
-                }
-                Object ifscObj = map.get("ifscCode") != null ? map.get("ifscCode") : map.get("companyIfsc");
-                if (ifscObj != null && !ifscObj.toString().isBlank()) {
-                    b.setIfscCode(ifscObj.toString().trim().toUpperCase());
-                }
-                Object bankNameObj = map.get("bankName") != null ? map.get("bankName") : map.get("companyBankName");
-                if (bankNameObj != null && !bankNameObj.toString().isBlank()) {
-                    b.setBankName(bankNameObj.toString().trim().toUpperCase());
-                }
 
                 String invNo = map.get("invoiceNo") != null ? map.get("invoiceNo").toString().trim() : "";
                 invNo = invNo.replaceAll("\\s*[|/]\\s*", "-").replaceAll("\\s+", "");
@@ -254,9 +186,6 @@ public class NewBillDetailController {
                 if (map.get("invoiceSubNo") != null) b.setInvoiceSubNo(map.get("invoiceSubNo").toString().trim());
 
                 LocalDate recDate = parseSafeLocalDate(map.get("receivedDate"));
-                if (recDate != null && recDate.isAfter(LocalDate.now())) {
-                    throw new IllegalArgumentException("Row " + rowIdx + ": Future dates are strictly NOT allowed for Status-Rd Date (Bill Received Date).");
-                }
                 b.setReceivedDate(recDate != null ? recDate : LocalDate.now());
 
                 LocalDate invDate = parseSafeLocalDate(map.get("invoiceDate"));
@@ -330,12 +259,14 @@ public class NewBillDetailController {
     @GetMapping("/check-invoice")
     public ResponseEntity<?> checkInvoiceDuplicate(
             @RequestParam String invoiceNo,
-            @RequestParam(required = false, defaultValue = "") String companyName) {
-        java.util.Optional<NewBillDetail> duplicateBill = service.getDuplicateInvoice(invoiceNo.trim(), companyName.trim());
+            @RequestParam(required = false, defaultValue = "") String companyName,
+            @RequestParam(required = false, defaultValue = "") String companyCode) {
+        java.util.Optional<NewBillDetail> duplicateBill = service.getDuplicateInvoice(invoiceNo.trim(), companyName.trim(), companyCode.trim());
         if (duplicateBill.isPresent()) {
             NewBillDetail bill = duplicateBill.get();
             return ResponseEntity.ok(Map.of(
                 "duplicate", true,
+                "companyCode", bill.getCompanyCode() != null ? bill.getCompanyCode() : "",
                 "invoiceNo", bill.getInvoiceNo() != null ? bill.getInvoiceNo() : "",
                 "invoiceDate", bill.getInvoiceDate() != null ? bill.getInvoiceDate().toString() : "",
                 "amount", bill.getAmount() != null ? bill.getAmount() : 0.0,
@@ -344,6 +275,43 @@ public class NewBillDetailController {
             ));
         }
         return ResponseEntity.ok(Map.of("duplicate", false));
+    }
+
+    @PostMapping("/forward-atomic")
+    public ResponseEntity<?> forwardBillsAtomic(@RequestBody Map<String, Object> payload) {
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object> rawIds = payload.get("ids") instanceof List ? (List<Object>) payload.get("ids") : List.of();
+            @SuppressWarnings("unchecked")
+            List<Object> rawRegNos = payload.get("regNos") instanceof List ? (List<Object>) payload.get("regNos") : List.of();
+            List<Long> ids = new java.util.ArrayList<>();
+            for (Object o : rawIds) {
+                if (o != null) {
+                    try { ids.add(Long.valueOf(o.toString().trim())); } catch (Exception ignored) {}
+                }
+            }
+            List<String> regNos = new java.util.ArrayList<>();
+            for (Object o : rawRegNos) {
+                if (o != null && !o.toString().isBlank()) regNos.add(o.toString().trim());
+            }
+            String targetAssistant = payload.get("targetAssistant") != null
+                    ? payload.get("targetAssistant").toString()
+                    : String.valueOf(payload.getOrDefault("targetStage", "B1"));
+            String requestId = payload.get("requestId") != null ? payload.get("requestId").toString() : "";
+            String forwardedBy = payload.get("forwardedBy") != null ? payload.get("forwardedBy").toString() : "Billing Entry Staff";
+
+            Map<String, Object> result = service.forwardBillsAtomic(ids, regNos, targetAssistant, requestId, forwardedBy);
+            if (Boolean.TRUE.equals(result.get("duplicate"))) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(result);
+            }
+            if (!Boolean.TRUE.equals(result.get("success"))) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(result);
+            }
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("success", false, "duplicate", false, "message", "Atomic forward failed: " + e.getMessage()));
+        }
     }
 
     @GetMapping

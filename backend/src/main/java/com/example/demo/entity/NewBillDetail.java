@@ -21,23 +21,32 @@ public class NewBillDetail {
     @Column(name = "received_date")
     private LocalDate receivedDate;
 
-    @Column(name = "company_code")
+    @Column(name = "company_code", length = 100)
     private String companyCode;
-
-    @Column(name = "gst_number")
-    private String gstNumber;
-
-    @Column(name = "bank_account_number")
-    private String bankAccountNumber;
-
-    @Column(name = "ifsc_code")
-    private String ifscCode;
-
-    @Column(name = "bank_name")
-    private String bankName;
 
     @Column(name = "company_name_address", length = 500)
     private String companyNameAndAddress;
+
+    @Column(name = "transaction_id", length = 100)
+    private String transactionId;
+
+    @Column(name = "idempotency_key", length = 150)
+    private String idempotencyKey;
+
+    @Column(name = "is_live_db_master")
+    private Boolean isLiveDbMaster = true;
+
+    @Column(name = "is_deleted")
+    private Boolean isDeleted = false;
+
+    @Column(name = "is_archived")
+    private Boolean isArchived = false;
+
+    @Column(name = "is_historical")
+    private Boolean isHistorical = false;
+
+    @Column(name = "is_hidden")
+    private Boolean isHidden = false;
 
     @Column(name = "invoice_no")
     private String invoiceNo;
@@ -223,37 +232,6 @@ public class NewBillDetail {
     public LocalDate getReceivedDate() { return receivedDate; }
     public void setReceivedDate(LocalDate receivedDate) { this.receivedDate = receivedDate; }
 
-    private static String normalizeCanonicalCode(String raw) {
-        if (raw == null || raw.isBlank()) return raw;
-        String trimmed = raw.trim().toUpperCase();
-        String stripped = trimmed.replaceFirst("^(COMP-|C)0*", "").replaceFirst("^0+", "");
-        if (!stripped.isEmpty() && stripped.matches("\\d+")) {
-            return "C" + stripped;
-        }
-        if (trimmed.startsWith("COMP-")) {
-            return "C" + trimmed.substring(5);
-        }
-        return trimmed;
-    }
-    public String getCompanyCode() {
-        return normalizeCanonicalCode(companyCode);
-    }
-    public void setCompanyCode(String companyCode) {
-        this.companyCode = normalizeCanonicalCode(companyCode);
-    }
-
-    public String getGstNumber() { return gstNumber; }
-    public void setGstNumber(String gstNumber) { this.gstNumber = gstNumber; }
-
-    public String getBankAccountNumber() { return bankAccountNumber; }
-    public void setBankAccountNumber(String bankAccountNumber) { this.bankAccountNumber = bankAccountNumber; }
-
-    public String getIfscCode() { return ifscCode; }
-    public void setIfscCode(String ifscCode) { this.ifscCode = ifscCode; }
-
-    public String getBankName() { return bankName; }
-    public void setBankName(String bankName) { this.bankName = bankName; }
-
     public String getCompanyNameAndAddress() { return companyNameAndAddress; }
     public void setCompanyNameAndAddress(String companyNameAndAddress) { this.companyNameAndAddress = companyNameAndAddress; }
 
@@ -331,4 +309,28 @@ public class NewBillDetail {
 
     public String getBillStatus() { return billStatus; }
     public void setBillStatus(String billStatus) { this.billStatus = billStatus; }
+
+    public String getCompanyCode() { return companyCode; }
+    public void setCompanyCode(String companyCode) { this.companyCode = companyCode; }
+
+    public String getTransactionId() { return transactionId; }
+    public void setTransactionId(String transactionId) { this.transactionId = transactionId; }
+
+    public String getIdempotencyKey() { return idempotencyKey; }
+    public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
+
+    public Boolean getIsLiveDbMaster() { return isLiveDbMaster; }
+    public void setIsLiveDbMaster(Boolean isLiveDbMaster) { this.isLiveDbMaster = isLiveDbMaster; }
+
+    public Boolean getIsDeleted() { return isDeleted; }
+    public void setIsDeleted(Boolean isDeleted) { this.isDeleted = isDeleted; }
+
+    public Boolean getIsArchived() { return isArchived; }
+    public void setIsArchived(Boolean isArchived) { this.isArchived = isArchived; }
+
+    public Boolean getIsHistorical() { return isHistorical; }
+    public void setIsHistorical(Boolean isHistorical) { this.isHistorical = isHistorical; }
+
+    public Boolean getIsHidden() { return isHidden; }
+    public void setIsHidden(Boolean isHidden) { this.isHidden = isHidden; }
 }

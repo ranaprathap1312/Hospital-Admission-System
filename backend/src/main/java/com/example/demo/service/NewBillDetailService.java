@@ -57,6 +57,8 @@ public class NewBillDetailService {
     @Autowired private RejectedBillRepository rejectedBillRepository;
     @Autowired private BillSectionOfficerBillRepository billSectionOfficerBillRepository;
     @Autowired private DeletedBillRepository deletedBillRepository;
+    @Autowired private com.example.demo.repository.BillForwardingAuditRepository billForwardingAuditRepository;
+    @Autowired private AssistantDatabaseService assistantDatabaseService;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -729,8 +731,94 @@ public class NewBillDetailService {
         }
     }
 
+    public static String normalizeInvoiceNo(String invoiceNo) {
+        if (invoiceNo == null) return "";
+        return invoiceNo.trim().replaceAll("\\s*[|/]\\s*", "-").replaceAll("\\s+", "").toUpperCase();
+    }
+
+    public String resolveCompanyCode(String explicitCode, String companyNameAndAddress) {
+        if (explicitCode != null && !explicitCode.trim().isEmpty()) {
+            return explicitCode.trim().toUpperCase();
+        }
+        if (companyNameAndAddress == null || companyNameAndAddress.trim().isEmpty()) {
+            return "";
+        }
+        String rawName = companyNameAndAddress.split(",")[0].trim();
+        String normName = rawName.replaceAll("\\s+", " ").toUpperCase();
+        String inputCore = getCoreCompanyName(companyNameAndAddress);
+        List<Company> companies = companyRepository.findAll();
+        for (Company c : companies) {
+            if (c.getName() == null) continue;
+            String cName = c.getName().split(",")[0].trim().replaceAll("\\s+", " ").toUpperCase();
+            if (cName.equals(normName) || (!inputCore.isBlank() && getCoreCompanyName(c.getName()).equalsIgnoreCase(inputCore))) {
+                if (c.getCompanyCode() != null && !c.getCompanyCode().trim().isEmpty()) {
+                    return c.getCompanyCode().trim().toUpperCase();
+                }
+                if (c.getId() != null) {
+                    return "COMP-" + String.format("%04d", c.getId());
+                }
+            }
+        }
+        return "";
+    }
+
+    private boolean isBillLiveInDbMaster(NewBillDetail b) {
+        if (b == null) return false;
+        return !Boolean.FALSE.equals(b.getIsLiveDbMaster())
+                && !Boolean.TRUE.equals(b.getIsDeleted())
+                && !Boolean.TRUE.equals(b.getIsArchived())
+                && !Boolean.TRUE.equals(b.getIsHistorical())
+                && !Boolean.TRUE.equals(b.getIsHidden());
+    }
+
+    @Transactional
     public NewBillDetail saveBillDetail(NewBillDetail billDetail, MultipartFile invoiceFile, MultipartFile supplyOrderFile) throws IOException {
+        // 1. Idempotency check for safe network retries
+        if (billDetail.getIdempotencyKey() != null && !billDetail.getIdempotencyKey().trim().isEmpty()) {
+            String key = billDetail.getIdempotencyKey().trim();
+            Optional<NewBillDetail> existingByIdemp = repository.findByIdempotencyKey(key);
+            if (existingByIdemp.isPresent()) {
+                return existingByIdemp.get();
+            }
+            billDetail.setIdempotencyKey(key);
+        } else {
+            billDetail.setIdempotencyKey("IDEMP-" + java.util.UUID.randomUUID().toString());
+        }
+
+        if (billDetail.getTransactionId() == null || billDetail.getTransactionId().trim().isEmpty()) {
+            billDetail.setTransactionId("TXN-" + java.util.UUID.randomUUID().toString());
+        }
+
         cleanCompanyAddress(billDetail);
+        String resolvedCode = resolveCompanyCode(billDetail.getCompanyCode(), billDetail.getCompanyNameAndAddress());
+        if (!resolvedCode.isEmpty()) {
+            billDetail.setCompanyCode(resolvedCode);
+        }
+        String normInv = normalizeInvoiceNo(billDetail.getInvoiceNo());
+        if (!normInv.isEmpty()) {
+            billDetail.setInvoiceNo(normInv);
+        }
+
+        // 2. PostgreSQL transaction-scoped advisory lock for (Company Code + Invoice Number)
+        if (!resolvedCode.isEmpty() && !normInv.isEmpty()) {
+            try {
+                entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
+                        .setParameter("lockKey", "DB_MASTER|" + resolvedCode + "|" + normInv)
+                        .getSingleResult();
+            } catch (Exception ignored) {
+                // Fallback for non-PostgreSQL test environments; unique index & @Transactional still protect
+            }
+        }
+
+        // 3. LIVE DB Master Duplicate Validation (Company Code + Invoice Number ONLY)
+        Optional<NewBillDetail> liveDup = getDuplicateInvoice(normInv, billDetail.getCompanyNameAndAddress(), resolvedCode);
+        if (liveDup.isPresent()) {
+            NewBillDetail dup = liveDup.get();
+            throw new DuplicateInvoiceException(
+                    "DUPLICATE INVOICE ERROR: Company Code (" + resolvedCode + ") + Invoice Number (" + normInv + ") already exists in LIVE DB Master (Bill Reg No: " + dup.getBillRegisterNo() + ").",
+                    dup, "DB_MASTER");
+        }
+
         int targetYear = extractYearFromBill(billDetail);
         int seq = extractSeqFromRegNo(billDetail.getBillRegisterNo(), targetYear);
 
@@ -745,45 +833,55 @@ public class NewBillDetailService {
         }
 
         if (repository.findByBillRegisterNo(billDetail.getBillRegisterNo()).isPresent()) {
-            // If conflict, assign next available sequence for that year
             billDetail.setBillRegisterNo(generateNextBillRegisterNoForYear(targetYear));
         }
 
-        if (checkDuplicateExists(billDetail.getInvoiceNo(), billDetail.getCompanyNameAndAddress(), null)) {
-            throw new RuntimeException("DUPLICATE INVOICE ERROR: This Invoice Number already exists for the selected company! / நகல் விலைப்பட்டியல் பிழை: இந்த விலைப்பட்டியல் எண் ஏற்கனவே இந்த நிறுவனத்திற்குப் பதிவாகியுள்ளது!");
+        if (invoiceFile != null && !invoiceFile.isEmpty()) {
+            billDetail.setAttachedInvoiceName(invoiceFile.getOriginalFilename());
+            billDetail.setAttachedInvoiceType(invoiceFile.getContentType());
+            billDetail.setAttachedInvoiceData(invoiceFile.getBytes());
         }
 
-    if (invoiceFile != null && !invoiceFile.isEmpty()) {
-        billDetail.setAttachedInvoiceName(invoiceFile.getOriginalFilename());
-        billDetail.setAttachedInvoiceType(invoiceFile.getContentType());
-        billDetail.setAttachedInvoiceData(invoiceFile.getBytes());
-    }
+        if (supplyOrderFile != null && !supplyOrderFile.isEmpty()) {
+            billDetail.setAttachedSupplyOrderName(supplyOrderFile.getOriginalFilename());
+            billDetail.setAttachedSupplyOrderType(supplyOrderFile.getContentType());
+            billDetail.setAttachedSupplyOrderData(supplyOrderFile.getBytes());
+        }
 
-    if (supplyOrderFile != null && !supplyOrderFile.isEmpty()) {
-        billDetail.setAttachedSupplyOrderName(supplyOrderFile.getOriginalFilename());
-        billDetail.setAttachedSupplyOrderType(supplyOrderFile.getContentType());
-        billDetail.setAttachedSupplyOrderData(supplyOrderFile.getBytes());
-    }
+        billDetail.setCreatedAt(LocalDateTime.now());
+        billDetail.setUpdatedAt(LocalDateTime.now());
+        billDetail.setIsLiveDbMaster(true);
+        billDetail.setIsDeleted(false);
+        billDetail.setIsArchived(false);
+        billDetail.setIsHistorical(false);
+        billDetail.setIsHidden(false);
 
-    billDetail.setCreatedAt(LocalDateTime.now());
-    billDetail.setUpdatedAt(LocalDateTime.now());
-    
-    String targetSO = billDetail.getTargetStockOfficer();
-    if (targetSO == null || targetSO.trim().isEmpty()) {
-        targetSO = billDetail.getBillForwardTo();
-    }
-    if (targetSO == null || targetSO.trim().isEmpty()) {
-        targetSO = "Stock Officer-1";
-    }
-    
-    billDetail.setTargetStockOfficer(targetSO);
-    billDetail.setBillForwardTo(targetSO);
-    billDetail.setCurrentStage("REGISTERING");
-    billDetail.setBillStatus("REGISTERING");
-    billDetail.setPendingPaid("Process");
+        String targetSO = billDetail.getTargetStockOfficer();
+        if (targetSO == null || targetSO.trim().isEmpty()) {
+            targetSO = billDetail.getBillForwardTo();
+        }
+        if (targetSO == null || targetSO.trim().isEmpty()) {
+            targetSO = "Stock Officer-1";
+        }
 
-    return repository.save(billDetail);
-}
+        billDetail.setTargetStockOfficer(targetSO);
+        billDetail.setBillForwardTo(targetSO);
+        billDetail.setCurrentStage("REGISTERING");
+        billDetail.setBillStatus("REGISTERING");
+        billDetail.setPendingPaid("Process");
+
+        try {
+            return repository.saveAndFlush(billDetail);
+        } catch (org.springframework.dao.DataIntegrityViolationException dive) {
+            Optional<NewBillDetail> retryDup = repository.findByIdempotencyKey(billDetail.getIdempotencyKey());
+            if (retryDup.isPresent()) {
+                return retryDup.get();
+            }
+            throw new DuplicateInvoiceException(
+                    "DUPLICATE INVOICE ERROR: Company Code (" + resolvedCode + ") + Invoice Number (" + normInv + ") already exists in LIVE DB Master.",
+                    resolvedCode, normInv, "DB_MASTER", "");
+        }
+    }
 
     @Transactional
     public List<NewBillDetail> saveBulkBills(List<NewBillDetail> bills) {
@@ -964,91 +1062,233 @@ public class NewBillDetailService {
         return "";
     }
 
-    private static String normalizeCompanyCodeKey(String code) {
-        if (code == null) return "";
-        String upper = code.trim().toUpperCase();
-        if (upper.isEmpty()) return "";
-        String stripped = upper.replaceFirst("^(COMP-|C)0*", "").replaceFirst("^0+", "");
-        if (!stripped.isEmpty() && stripped.matches("\\d+")) {
-            return stripped;
-        }
-        return upper.replaceAll("[^A-Z0-9]", "");
-    }
-
-    private String resolveBillCompanyCode(String companyCode, String companyName) {
-        if (companyCode != null && !companyCode.isBlank()) {
-            return normalizeCompanyCodeKey(companyCode);
-        }
-        if (companyName == null || companyName.isBlank()) return "";
-        String baseName = companyName.split(",")[0].trim();
-        try {
-            Company found = companyRepository.findByNameIgnoreCase(baseName);
-            if (found != null) {
-                String code = (found.getCompanyCode() != null && !found.getCompanyCode().isBlank())
-                        ? found.getCompanyCode()
-                        : (found.getId() != null ? String.valueOf(found.getId()) : "");
-                return normalizeCompanyCodeKey(code);
-            }
-        } catch (Exception ignored) {}
-        return "";
-    }
-
-    private static String normalizeInvoiceCoreAcrossYears(String invoiceNo) {
-        if (invoiceNo == null) return "";
-        String cleaned = invoiceNo.trim().toUpperCase().replaceAll("\\s*[|/]\\s*", "-").replaceAll("\\s+", "");
-        if (cleaned.isEmpty()) return "";
-        return cleaned.replaceAll("[^A-Z0-9]", "");
-    }
-
-    private boolean checkDuplicateExists(String invoiceNo, String companyCode, String companyName, Long excludeId) {
-        if (invoiceNo == null || invoiceNo.isBlank()) return false;
-        String inputInvCore = normalizeInvoiceCoreAcrossYears(invoiceNo);
-        if (inputInvCore.isEmpty()) return false;
-        List<NewBillDetail> allBills = repository.findAll();
-        if (allBills.isEmpty()) return false;
-
-        String inputCode = resolveBillCompanyCode(companyCode, companyName);
-        String inputCore = getCoreCompanyName(companyName);
-
-        return allBills.stream().anyMatch(b -> {
-            if (excludeId != null && b.getId() != null && b.getId().equals(excludeId)) return false;
-            String billInvCore = normalizeInvoiceCoreAcrossYears(b.getInvoiceNo());
-            if (!inputInvCore.equals(billInvCore)) return false;
-            String billCode = resolveBillCompanyCode(b.getCompanyCode(), b.getCompanyNameAndAddress());
-            // Step 1: Company Code comparison (primary — Financial Year NOT considered)
-            if (!inputCode.isEmpty() && !billCode.isEmpty()) {
-                return inputCode.equals(billCode);
-            }
-            // Fallback for legacy records without Company Code
-            if (inputCore.isBlank()) return false;
-            return getCoreCompanyName(b.getCompanyNameAndAddress()).equalsIgnoreCase(inputCore);
-        });
-    }
-
     private boolean checkDuplicateExists(String invoiceNo, String companyName, Long excludeId) {
-        return checkDuplicateExists(invoiceNo, null, companyName, excludeId);
+        return getDuplicateInvoice(invoiceNo, companyName, null)
+                .filter(b -> excludeId == null || !b.getId().equals(excludeId))
+                .isPresent();
     }
 
-    // ── Check if an invoice number is a duplicate for a given company ──────────
+    // ── Check if an invoice number is a duplicate for a given company (LIVE DB Master ONLY) ──────────
     public boolean isInvoiceDuplicate(String invoiceNo, String companyName) {
-        return checkDuplicateExists(invoiceNo, companyName, null);
+        return getDuplicateInvoice(invoiceNo, companyName, null).isPresent();
     }
 
     public Optional<NewBillDetail> getDuplicateInvoice(String invoiceNo, String companyName) {
-        if (invoiceNo == null || invoiceNo.isBlank()) return Optional.empty();
-        List<NewBillDetail> sameInvoiceBills = repository.findByInvoiceNoIgnoreCase(invoiceNo.trim());
-        if (sameInvoiceBills.isEmpty()) return Optional.empty();
-        
-        if (companyName == null || companyName.isBlank()) {
-            return Optional.of(sameInvoiceBills.get(0));
+        return getDuplicateInvoice(invoiceNo, companyName, null);
+    }
+
+    public Optional<NewBillDetail> getDuplicateInvoice(String invoiceNo, String companyName, String companyCode) {
+        String normInv = normalizeInvoiceNo(invoiceNo);
+        if (normInv.isEmpty()) return Optional.empty();
+
+        String resolvedCode = resolveCompanyCode(companyCode, companyName);
+        if (!resolvedCode.isEmpty()) {
+            List<NewBillDetail> codeMatches = repository.findLiveDuplicatesByCompanyCodeAndInvoiceNo(resolvedCode, normInv);
+            if (!codeMatches.isEmpty()) {
+                return Optional.of(codeMatches.get(0));
+            }
+            // Also check legacy live rows that have companyName matching this companyCode's company, if company_code wasn't backfilled yet
+            List<NewBillDetail> sameInvoiceBills = repository.findByInvoiceNoIgnoreCase(normInv);
+            for (NewBillDetail b : sameInvoiceBills) {
+                if (!isBillLiveInDbMaster(b)) continue;
+                String rowCode = resolveCompanyCode(b.getCompanyCode(), b.getCompanyNameAndAddress());
+                if (resolvedCode.equalsIgnoreCase(rowCode)) {
+                    return Optional.of(b);
+                }
+            }
+            return Optional.empty();
         }
-        
+
+        if (companyName == null || companyName.isBlank()) {
+            return Optional.empty();
+        }
+
+        List<NewBillDetail> sameInvoiceBills = repository.findByInvoiceNoIgnoreCase(normInv);
         String inputCore = getCoreCompanyName(companyName);
         if (inputCore.isBlank()) return Optional.empty();
-        
+
         return sameInvoiceBills.stream()
-            .filter(b -> getCoreCompanyName(b.getCompanyNameAndAddress()).equalsIgnoreCase(inputCore))
-            .findFirst();
+                .filter(this::isBillLiveInDbMaster)
+                .filter(b -> getCoreCompanyName(b.getCompanyNameAndAddress()).equalsIgnoreCase(inputCore))
+                .findFirst();
+    }
+
+    /**
+     * Atomic, concurrency-safe forwarding from New Bill Details to B1 or CMCHIS Assistant.
+     * - Never deletes permanent DB Master records in new_bill_details.
+     * - Checks destination assistant's LIVE Pending + Paid records ONLY (isolated B1 vs CMCHIS).
+     * - Stores separate forwarding audit in bill_forwarding_audit.
+     * - Removes from New Bill Details active queue ONLY after destination commit succeeds.
+     */
+    @Transactional
+    public java.util.Map<String, Object> forwardBillsAtomic(
+            List<Long> ids, List<String> regNos, String targetAssistant, String requestId, String forwardedBy) {
+
+        String cleanTarget = "CMCHIS".equalsIgnoreCase(targetAssistant) || "A4".equalsIgnoreCase(targetAssistant) ? "CMCHIS" : "B1";
+        String stageCode = "CMCHIS".equals(cleanTarget) ? "A4" : "A1";
+        String effectiveReqId = (requestId != null && !requestId.trim().isEmpty()) ? requestId.trim() : "REQ-" + java.util.UUID.randomUUID();
+        String actor = (forwardedBy != null && !forwardedBy.trim().isEmpty()) ? forwardedBy.trim() : "Billing Entry Staff";
+
+        java.util.Set<Long> idSet = new java.util.LinkedHashSet<>();
+        if (ids != null) ids.stream().filter(java.util.Objects::nonNull).forEach(idSet::add);
+        java.util.Set<String> regSet = new java.util.LinkedHashSet<>();
+        if (regNos != null) regNos.stream().filter(r -> r != null && !r.trim().isEmpty()).map(String::trim).forEach(regSet::add);
+
+        List<NewBillDetail> targetBills = new java.util.ArrayList<>();
+        if (!idSet.isEmpty()) {
+            targetBills.addAll(repository.findAllById(idSet));
+        }
+        for (String r : regSet) {
+            repository.findByBillRegisterNo(r).ifPresent(b -> {
+                if (targetBills.stream().noneMatch(tb -> tb.getId().equals(b.getId()))) {
+                    targetBills.add(b);
+                }
+            });
+        }
+
+        java.util.Map<String, Object> response = new java.util.LinkedHashMap<>();
+        if (targetBills.isEmpty()) {
+            response.put("success", false);
+            response.put("duplicate", false);
+            response.put("message", "No matching bills found to forward.");
+            return response;
+        }
+
+        List<java.util.Map<String, Object>> forwardedList = new java.util.ArrayList<>();
+        LocalDateTime now = LocalDateTime.now();
+
+        for (NewBillDetail bill : targetBills) {
+            String regNo = bill.getBillRegisterNo();
+            String compCode = resolveCompanyCode(bill.getCompanyCode(), bill.getCompanyNameAndAddress());
+            String normInv = normalizeInvoiceNo(bill.getInvoiceNo());
+
+            // 1. Idempotency check on (requestId, billRegisterNo)
+            Optional<com.example.demo.entity.BillForwardingAudit> existingAudit =
+                    billForwardingAuditRepository.findByRequestIdAndBillRegisterNo(effectiveReqId, regNo);
+            if (existingAudit.isPresent() && "SUCCESS".equalsIgnoreCase(existingAudit.get().getForwardStatus())) {
+                forwardedList.add(java.util.Map.of(
+                        "billRegisterNo", regNo,
+                        "transactionId", existingAudit.get().getTransactionId(),
+                        "requestId", effectiveReqId,
+                        "idempotentReplay", true
+                ));
+                continue;
+            }
+
+            String txId = "FWD-" + java.util.UUID.randomUUID().toString();
+            com.example.demo.entity.BillForwardingAudit audit = existingAudit.orElseGet(com.example.demo.entity.BillForwardingAudit::new);
+            audit.setBillId(bill.getId());
+            audit.setBillRegisterNo(regNo);
+            audit.setCompanyCode(compCode);
+            audit.setInvoiceNo(normInv);
+            audit.setForwardStatus("PENDING");
+            audit.setForwardedTo(cleanTarget);
+            audit.setTransactionId(txId);
+            audit.setRequestId(effectiveReqId);
+            audit.setCreatedAt(audit.getCreatedAt() != null ? audit.getCreatedAt() : now);
+            audit.setUpdatedAt(now);
+            billForwardingAuditRepository.saveAndFlush(audit);
+
+            // 2. Also check JPA active A1/A4 table for LIVE duplicate in destination assistant ONLY
+            String jpaEntity = "CMCHIS".equals(cleanTarget) ? "A4" : "A1";
+            if (!compCode.isEmpty() && !normInv.isEmpty()) {
+                Long jpaDupCount = entityManager.createQuery(
+                        "SELECT COUNT(x) FROM " + jpaEntity + " x WHERE " +
+                        "COALESCE(x.isLive, true) = true AND COALESCE(x.isDeleted, false) = false AND " +
+                        "COALESCE(x.isArchived, false) = false AND COALESCE(x.isHistorical, false) = false AND " +
+                        "COALESCE(x.isHidden, false) = false AND " +
+                        "UPPER(COALESCE(x.status, '')) NOT LIKE 'RETURNED%' AND " +
+                        "UPPER(COALESCE(x.status, '')) NOT LIKE '%PUSHBACK%' AND " +
+                        "UPPER(TRIM(COALESCE(x.companyCode, ''))) = :code AND " +
+                        "UPPER(TRIM(COALESCE(x.invoiceNo, ''))) = :inv", Long.class)
+                        .setParameter("code", compCode)
+                        .setParameter("inv", normInv)
+                        .getSingleResult();
+                if (jpaDupCount != null && jpaDupCount > 0) {
+                    audit.setForwardStatus("DUPLICATE_REJECTED");
+                    audit.setErrorMessage("Duplicate Invoice in " + cleanTarget + " LIVE records (" + compCode + " / " + normInv + ")");
+                    audit.setUpdatedAt(LocalDateTime.now());
+                    billForwardingAuditRepository.saveAndFlush(audit);
+
+                    response.put("success", false);
+                    response.put("duplicate", true);
+                    response.put("assistantType", cleanTarget);
+                    response.put("companyCode", compCode);
+                    response.put("invoiceNo", normInv);
+                    response.put("message", "Duplicate Invoice detected in " + cleanTarget + " Assistant LIVE records (" + compCode + " / " + normInv + "). Bill retained in New Bill Details.");
+                    return response;
+                }
+            }
+
+            // 3. Atomically validate & insert in destination assistant's independent database (Pending + Paid LIVE check)
+            java.util.Map<String, Object> destPayload = new java.util.LinkedHashMap<>();
+            destPayload.put("billRegisterNo", regNo);
+            destPayload.put("companyCode", compCode);
+            destPayload.put("companyName", bill.getCompanyNameAndAddress() != null ? bill.getCompanyNameAndAddress().split(",")[0].trim() : "");
+            destPayload.put("companyAddress", bill.getCompanyNameAndAddress() != null && bill.getCompanyNameAndAddress().contains(",") ? bill.getCompanyNameAndAddress().substring(bill.getCompanyNameAndAddress().indexOf(",") + 1).trim() : "");
+            destPayload.put("invoiceNo", normInv);
+            destPayload.put("invoiceDate", bill.getInvoiceDate() != null ? bill.getInvoiceDate().toString() : "");
+            destPayload.put("receivedDate", bill.getReceivedDate() != null ? bill.getReceivedDate().toString() : "");
+            destPayload.put("amount", bill.getAmount() != null ? bill.getAmount() : 0.0);
+            destPayload.put("supplyOrderNo", bill.getSupplyOrderNo() != null ? bill.getSupplyOrderNo() : "");
+            destPayload.put("supplyOrderDate", bill.getSupplyOrderDate() != null ? bill.getSupplyOrderDate().toString() : "");
+            destPayload.put("status", "FORWARDED_TO_" + stageCode);
+            destPayload.put("transactionId", txId);
+            destPayload.put("requestId", effectiveReqId);
+
+            java.util.Map<String, Object> destResult = assistantDatabaseService.forwardBillToAssistantAtomic(cleanTarget, destPayload);
+            if (!Boolean.TRUE.equals(destResult.get("success"))) {
+                boolean isDup = Boolean.TRUE.equals(destResult.get("duplicate"));
+                audit.setForwardStatus(isDup ? "DUPLICATE_REJECTED" : "FAILED");
+                audit.setErrorMessage(String.valueOf(destResult.getOrDefault("message", "Destination forward failed")));
+                audit.setUpdatedAt(LocalDateTime.now());
+                billForwardingAuditRepository.saveAndFlush(audit);
+
+                // Bill MUST remain in New Bill Details on failure/duplicate
+                response.putAll(destResult);
+                response.put("success", false);
+                return response;
+            }
+
+            // 4. Destination confirmed commit -> update DB Master forwarding state (NEVER delete DB Master record!)
+            bill.setCompanyCode(compCode);
+            bill.setCurrentStage(stageCode);
+            bill.setBillStatus("FORWARDED_TO_" + stageCode);
+            bill.setPendingPaid("Pending");
+            if ("CMCHIS".equals(cleanTarget)) {
+                if (bill.getCmchisReceivedAt() == null) bill.setCmchisReceivedAt(now);
+            } else {
+                if (bill.getB1ReceivedAt() == null) bill.setB1ReceivedAt(now);
+            }
+            bill.setUpdatedAt(now);
+            repository.saveAndFlush(bill);
+
+            // 5. Mark audit SUCCESS
+            audit.setForwardStatus("SUCCESS");
+            audit.setForwardedAt(now);
+            audit.setUpdatedAt(now);
+            billForwardingAuditRepository.saveAndFlush(audit);
+
+            forwardedList.add(java.util.Map.of(
+                    "billRegisterNo", regNo,
+                    "companyCode", compCode,
+                    "invoiceNo", normInv,
+                    "forwardedTo", cleanTarget,
+                    "forwardStatus", "SUCCESS",
+                    "forwardedAt", now.toString(),
+                    "transactionId", txId,
+                    "requestId", effectiveReqId
+            ));
+        }
+
+        response.put("success", true);
+        response.put("duplicate", false);
+        response.put("forwardedTo", cleanTarget);
+        response.put("forwardedCount", forwardedList.size());
+        response.put("requestId", effectiveReqId);
+        response.put("forwardedBills", forwardedList);
+        response.put("message", forwardedList.size() + " bill(s) forwarded to " + cleanTarget + " successfully. DB Master records preserved permanently.");
+        return response;
     }
 
     @Transactional
@@ -1160,9 +1400,9 @@ public class NewBillDetailService {
             if (payload.containsKey("supplyTo"))
                 bill.setSupplyTo(payload.get("supplyTo") != null ? payload.get("supplyTo").toString() : null);
 
-            // ── Duplicate invoice check excluding this bill ID (Company Code + Invoice No) ──
-            if (checkDuplicateExists(bill.getInvoiceNo(), bill.getCompanyCode(), bill.getCompanyNameAndAddress(), id)) {
-                throw new RuntimeException("DUPLICATE INVOICE ERROR: This Invoice Number already exists for the selected company code! / நகல் விலைப்பட்டியல் பிழை: இந்த விலைப்பட்டியல் எண் ஏற்கனவே இந்த நிறுவனத்திற்குப் பதிவாகியுள்ளது!");
+            // ── Duplicate invoice check excluding this bill ID ────────────────
+            if (checkDuplicateExists(bill.getInvoiceNo(), bill.getCompanyNameAndAddress(), id)) {
+                throw new RuntimeException("DUPLICATE INVOICE ERROR: This Invoice Number already exists for the selected company! / நகல் விலைப்பட்டியல் பிழை: இந்த விலைப்பட்டியல் எண் ஏற்கனவே இந்த நிறுவனத்திற்குப் பதிவாகியுள்ளது!");
             }
 
             bill.setUpdatedAt(LocalDateTime.now());

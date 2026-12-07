@@ -1,8 +1,6 @@
 package com.example.demo.service;
 
 import com.example.demo.config.AssistantDatabaseConfig;
-import com.example.demo.entity.Company;
-import com.example.demo.repository.CompanyRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
@@ -26,9 +24,6 @@ public class AssistantDatabaseService {
 
     @Autowired
     private AssistantDatabaseConfig dbConfig;
-
-    @Autowired
-    private CompanyRepository companyRepository;
 
     @PostConstruct
     public void init() {
@@ -129,20 +124,23 @@ public class AssistantDatabaseService {
                     + ");";
             stmt.execute(createAuditSql);
 
-            // Ensure Company Master reference columns exist on both pending & paid tables
-            String[] extraCols = {
-                    "company_code VARCHAR(100)",
-                    "gst_number VARCHAR(50)",
-                    "bank_account_number VARCHAR(100)",
-                    "ifsc_code VARCHAR(50)",
-                    "bank_name VARCHAR(255)"
-            };
-            for (String colDef : extraCols) {
+            // 4. Ensure Live Duplicate Validation columns & partial unique indexes on Pending & Paid tables
+            for (String tbl : new String[]{prefix + "pending_bills", prefix + "paid_bills"}) {
                 try {
-                    stmt.execute("ALTER TABLE " + prefix + "pending_bills ADD COLUMN IF NOT EXISTS " + colDef + ";");
-                } catch (Exception ignored) {}
-                try {
-                    stmt.execute("ALTER TABLE " + prefix + "paid_bills ADD COLUMN IF NOT EXISTS " + colDef + ";");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS company_code VARCHAR(100);");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS transaction_id VARCHAR(100);");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS request_id VARCHAR(150);");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_live BOOLEAN DEFAULT TRUE;");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT FALSE;");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_archived BOOLEAN DEFAULT FALSE;");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_historical BOOLEAN DEFAULT FALSE;");
+                    stmt.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_hidden BOOLEAN DEFAULT FALSE;");
+                    stmt.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_" + tbl + "_live_comp_inv ON " + tbl
+                            + " (UPPER(TRIM(company_code)), UPPER(TRIM(invoice_no))) "
+                            + "WHERE COALESCE(is_live, TRUE) = TRUE AND COALESCE(is_deleted, FALSE) = FALSE "
+                            + "AND COALESCE(is_archived, FALSE) = FALSE AND COALESCE(is_historical, FALSE) = FALSE "
+                            + "AND COALESCE(is_hidden, FALSE) = FALSE AND company_code IS NOT NULL AND TRIM(company_code) <> '' "
+                            + "AND invoice_no IS NOT NULL AND TRIM(invoice_no) <> '';");
                 } catch (Exception ignored) {}
             }
 
@@ -244,18 +242,6 @@ public class AssistantDatabaseService {
                 billMap.put("invoiceDate", rs.getString("invoice_date"));
                 billMap.put("companyName", rs.getString("company_name"));
                 billMap.put("address", rs.getString("company_address"));
-                try {
-                    String cc = rs.getString("company_code");
-                    if (cc != null && !cc.isBlank()) billMap.put("companyCode", cc);
-                    String gst = rs.getString("gst_number");
-                    if (gst != null && !gst.isBlank()) billMap.put("gstNumber", gst);
-                    String bank = rs.getString("bank_account_number");
-                    if (bank != null && !bank.isBlank()) billMap.put("bankAccountNumber", bank);
-                    String ifsc = rs.getString("ifsc_code");
-                    if (ifsc != null && !ifsc.isBlank()) billMap.put("ifscCode", ifsc);
-                    String bName = rs.getString("bank_name");
-                    if (bName != null && !bName.isBlank()) billMap.put("bankName", bName);
-                } catch (SQLException ignored) {}
                 billMap.put("amount", rs.getBigDecimal("amount"));
                 billMap.put("pendingDays", rs.getInt("pending_days"));
                 billMap.put("runningTotal", rs.getBigDecimal("running_total"));
@@ -283,10 +269,6 @@ public class AssistantDatabaseService {
         String invoiceDate = String.valueOf(bill.getOrDefault("invoiceDate", "")).trim();
         String companyName = String.valueOf(bill.getOrDefault("companyName", "")).trim();
         String address = String.valueOf(bill.getOrDefault("address", bill.getOrDefault("companyAddress", ""))).trim();
-        String companyCode = String.valueOf(bill.getOrDefault("companyCode", "")).trim().toUpperCase();
-        String gstNumber = String.valueOf(bill.getOrDefault("gstNumber", bill.getOrDefault("companyGst", ""))).trim().toUpperCase();
-        String bankAccountNumber = String.valueOf(bill.getOrDefault("bankAccountNumber", bill.getOrDefault("companyBank", ""))).trim();
-        String ifscCode = String.valueOf(bill.getOrDefault("ifscCode", bill.getOrDefault("companyIfsc", ""))).trim().toUpperCase();
         
         BigDecimal amount = BigDecimal.ZERO;
         try {
@@ -313,9 +295,8 @@ public class AssistantDatabaseService {
 
         String sql = "INSERT INTO " + prefix + "pending_bills "
                 + "(bill_register_no, received_date, br_date, invoice_no, invoice_date, company_name, company_address, "
-                + "company_code, gst_number, bank_account_number, ifsc_code, "
                 + "amount, pending_days, status, batch_no, supply_order_no, supply_order_date, bill_forward_to, bill_data_json, updated_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) "
                 + "ON CONFLICT (bill_register_no) DO UPDATE SET "
                 + "received_date = EXCLUDED.received_date, "
                 + "br_date = EXCLUDED.br_date, "
@@ -323,10 +304,6 @@ public class AssistantDatabaseService {
                 + "invoice_date = EXCLUDED.invoice_date, "
                 + "company_name = EXCLUDED.company_name, "
                 + "company_address = EXCLUDED.company_address, "
-                + "company_code = COALESCE(NULLIF(EXCLUDED.company_code, ''), " + prefix + "pending_bills.company_code), "
-                + "gst_number = COALESCE(NULLIF(EXCLUDED.gst_number, ''), " + prefix + "pending_bills.gst_number), "
-                + "bank_account_number = COALESCE(NULLIF(EXCLUDED.bank_account_number, ''), " + prefix + "pending_bills.bank_account_number), "
-                + "ifsc_code = COALESCE(NULLIF(EXCLUDED.ifsc_code, ''), " + prefix + "pending_bills.ifsc_code), "
                 + "amount = EXCLUDED.amount, "
                 + "pending_days = EXCLUDED.pending_days, "
                 + "status = EXCLUDED.status, "
@@ -345,18 +322,14 @@ public class AssistantDatabaseService {
             ps.setString(5, invoiceDate);
             ps.setString(6, companyName);
             ps.setString(7, address);
-            ps.setString(8, companyCode);
-            ps.setString(9, gstNumber);
-            ps.setString(10, bankAccountNumber);
-            ps.setString(11, ifscCode);
-            ps.setBigDecimal(12, amount);
-            ps.setInt(13, pendingDays);
-            ps.setString(14, status);
-            ps.setString(15, batchNo);
-            ps.setString(16, supplyOrderNo);
-            ps.setString(17, supplyOrderDate);
-            ps.setString(18, forwardTo);
-            ps.setString(19, json);
+            ps.setBigDecimal(8, amount);
+            ps.setInt(9, pendingDays);
+            ps.setString(10, status);
+            ps.setString(11, batchNo);
+            ps.setString(12, supplyOrderNo);
+            ps.setString(13, supplyOrderDate);
+            ps.setString(14, forwardTo);
+            ps.setString(15, json);
             ps.executeUpdate();
 
             recordAudit(clean, regNo, "SAVE_PENDING", "SYSTEM", "Saved pending bill " + regNo + " into " + prefix + "pending_bills");
@@ -364,6 +337,223 @@ public class AssistantDatabaseService {
         } catch (SQLException e) {
             log.error("Failed to save pending bill {} for {}: {}", regNo, clean, e.getMessage());
             return false;
+        }
+    }
+
+    /**
+     * Checks LIVE Pending Bills and LIVE Paid Bills ONLY in the specified assistant's independent database.
+     * Excludes deleted, hidden, removed, archived, historical, and returned/pushed-back records.
+     */
+    public Map<String, Object> checkLiveDuplicateInAssistant(String assistantType, String companyCode, String invoiceNo) {
+        String clean = normalizeAssistantType(assistantType);
+        String prefix = getPrefix(clean);
+        DataSource ds = getDataSource(clean);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("duplicate", false);
+        result.put("assistantType", clean);
+
+        if (companyCode == null || companyCode.trim().isEmpty() || invoiceNo == null || invoiceNo.trim().isEmpty()) {
+            return result;
+        }
+
+        String normCode = companyCode.trim().toUpperCase();
+        String normInv = invoiceNo.trim().toUpperCase();
+
+        try (Connection conn = ds.getConnection()) {
+            return checkLiveDuplicateOnConnection(conn, clean, prefix, normCode, normInv);
+        } catch (SQLException e) {
+            log.error("Error checking live duplicate in {} for {} / {}: {}", clean, normCode, normInv, e.getMessage());
+            throw new RuntimeException("Database error during " + clean + " live duplicate check: " + e.getMessage(), e);
+        }
+    }
+
+    private Map<String, Object> checkLiveDuplicateOnConnection(Connection conn, String clean, String prefix, String normCode, String normInv) throws SQLException {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("duplicate", false);
+        result.put("assistantType", clean);
+
+        String pendingSql = "SELECT bill_register_no, company_code, invoice_no, status FROM " + prefix + "pending_bills "
+                + "WHERE COALESCE(is_live, TRUE) = TRUE "
+                + "AND COALESCE(is_deleted, FALSE) = FALSE "
+                + "AND COALESCE(is_archived, FALSE) = FALSE "
+                + "AND COALESCE(is_historical, FALSE) = FALSE "
+                + "AND COALESCE(is_hidden, FALSE) = FALSE "
+                + "AND UPPER(COALESCE(status, '')) NOT LIKE 'RETURNED%' "
+                + "AND UPPER(COALESCE(status, '')) NOT LIKE '%PUSHBACK%' "
+                + "AND UPPER(TRIM(COALESCE(company_code, ''))) = ? "
+                + "AND UPPER(TRIM(COALESCE(invoice_no, ''))) = ? LIMIT 1";
+
+        try (PreparedStatement ps = conn.prepareStatement(pendingSql)) {
+            ps.setString(1, normCode);
+            ps.setString(2, normInv);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    result.put("duplicate", true);
+                    result.put("location", "PENDING");
+                    result.put("billRegisterNo", rs.getString("bill_register_no"));
+                    result.put("companyCode", rs.getString("company_code"));
+                    result.put("invoiceNo", rs.getString("invoice_no"));
+                    result.put("message", "Duplicate Invoice detected in " + clean + " Assistant LIVE Pending Bills (" + normCode + " / " + normInv + ").");
+                    return result;
+                }
+            }
+        }
+
+        String paidSql = "SELECT bill_register_no, company_code, invoice_no, status FROM " + prefix + "paid_bills "
+                + "WHERE COALESCE(is_live, TRUE) = TRUE "
+                + "AND COALESCE(is_deleted, FALSE) = FALSE "
+                + "AND COALESCE(is_archived, FALSE) = FALSE "
+                + "AND COALESCE(is_historical, FALSE) = FALSE "
+                + "AND COALESCE(is_hidden, FALSE) = FALSE "
+                + "AND UPPER(TRIM(COALESCE(company_code, ''))) = ? "
+                + "AND UPPER(TRIM(COALESCE(invoice_no, ''))) = ? LIMIT 1";
+
+        try (PreparedStatement ps = conn.prepareStatement(paidSql)) {
+            ps.setString(1, normCode);
+            ps.setString(2, normInv);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    result.put("duplicate", true);
+                    result.put("location", "PAID");
+                    result.put("billRegisterNo", rs.getString("bill_register_no"));
+                    result.put("companyCode", rs.getString("company_code"));
+                    result.put("invoiceNo", rs.getString("invoice_no"));
+                    result.put("message", "Duplicate Invoice detected in " + clean + " Assistant LIVE Paid Bills (" + normCode + " / " + normInv + ").");
+                    return result;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /**
+     * Atomically validates LIVE Pending + Paid duplicates in the target assistant's independent database
+     * and inserts into target pending_bills within a single transaction.
+     */
+    public Map<String, Object> forwardBillToAssistantAtomic(String assistantType, Map<String, Object> bill) {
+        String clean = normalizeAssistantType(assistantType);
+        String prefix = getPrefix(clean);
+        DataSource ds = getDataSource(clean);
+
+        String regNo = String.valueOf(bill.getOrDefault("billRegisterNo", "")).trim();
+        String companyCode = String.valueOf(bill.getOrDefault("companyCode", "")).trim().toUpperCase();
+        String invoiceNo = String.valueOf(bill.getOrDefault("invoiceNo", "")).trim();
+        String normInv = invoiceNo.toUpperCase();
+        String txId = String.valueOf(bill.getOrDefault("transactionId", UUID.randomUUID().toString())).trim();
+        String reqId = String.valueOf(bill.getOrDefault("requestId", UUID.randomUUID().toString())).trim();
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        if (regNo.isEmpty()) {
+            res.put("success", false);
+            res.put("duplicate", false);
+            res.put("message", "Bill Register No is required.");
+            return res;
+        }
+
+        try (Connection conn = ds.getConnection()) {
+            boolean origAutoCommit = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                // Concurrency lock on (assistant + companyCode + invoiceNo) in PostgreSQL
+                if (!companyCode.isEmpty() && !normInv.isEmpty()) {
+                    try (PreparedStatement lockPs = conn.prepareStatement("SELECT pg_advisory_xact_lock(hashtext(?))")) {
+                        lockPs.setString(1, clean + "|" + companyCode + "|" + normInv);
+                        lockPs.execute();
+                    } catch (SQLException ignored) {
+                        // Non-PostgreSQL test DBs may not have pg_advisory_xact_lock; unique index still protects
+                    }
+
+                    Map<String, Object> dup = checkLiveDuplicateOnConnection(conn, clean, prefix, companyCode, normInv);
+                    if (Boolean.TRUE.equals(dup.get("duplicate"))) {
+                        conn.rollback();
+                        res.putAll(dup);
+                        res.put("success", false);
+                        return res;
+                    }
+                }
+
+                String receivedDate = String.valueOf(bill.getOrDefault("receivedDate", "")).trim();
+                String brDate = String.valueOf(bill.getOrDefault("brDate", receivedDate)).trim();
+                String invoiceDate = String.valueOf(bill.getOrDefault("invoiceDate", "")).trim();
+                String companyName = String.valueOf(bill.getOrDefault("companyName", "")).trim();
+                String address = String.valueOf(bill.getOrDefault("address", bill.getOrDefault("companyAddress", ""))).trim();
+
+                BigDecimal amount = BigDecimal.ZERO;
+                try {
+                    Object amtObj = bill.get("amount");
+                    if (amtObj != null) amount = new BigDecimal(amtObj.toString());
+                } catch (Exception ignored) {}
+
+                String status = String.valueOf(bill.getOrDefault("status", "FORWARDED_TO_" + ("B1".equals(clean) ? "A1" : "A4"))).trim();
+                String batchNo = String.valueOf(bill.getOrDefault("batchNo", "")).trim();
+                String supplyOrderNo = String.valueOf(bill.getOrDefault("supplyOrderNo", "")).trim();
+                String supplyOrderDate = String.valueOf(bill.getOrDefault("supplyOrderDate", "")).trim();
+                String forwardTo = String.valueOf(bill.getOrDefault("billForwardTo", clean)).trim();
+
+                String json = "";
+                try { json = objectMapper.writeValueAsString(bill); } catch (Exception ignored) {}
+
+                String sql = "INSERT INTO " + prefix + "pending_bills "
+                        + "(bill_register_no, received_date, br_date, invoice_no, invoice_date, company_code, company_name, company_address, "
+                        + "amount, pending_days, status, batch_no, supply_order_no, supply_order_date, bill_forward_to, "
+                        + "transaction_id, request_id, is_live, is_deleted, is_archived, is_historical, is_hidden, bill_data_json, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, TRUE, FALSE, FALSE, FALSE, FALSE, ?, CURRENT_TIMESTAMP) "
+                        + "ON CONFLICT (bill_register_no) DO UPDATE SET "
+                        + "company_code = EXCLUDED.company_code, invoice_no = EXCLUDED.invoice_no, "
+                        + "status = EXCLUDED.status, transaction_id = EXCLUDED.transaction_id, request_id = EXCLUDED.request_id, "
+                        + "is_live = TRUE, is_deleted = FALSE, is_archived = FALSE, is_historical = FALSE, is_hidden = FALSE, "
+                        + "bill_data_json = EXCLUDED.bill_data_json, updated_at = CURRENT_TIMESTAMP;";
+
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    ps.setString(1, regNo);
+                    ps.setString(2, receivedDate);
+                    ps.setString(3, brDate);
+                    ps.setString(4, invoiceNo);
+                    ps.setString(5, invoiceDate);
+                    ps.setString(6, companyCode);
+                    ps.setString(7, companyName);
+                    ps.setString(8, address);
+                    ps.setBigDecimal(9, amount);
+                    ps.setString(10, status);
+                    ps.setString(11, batchNo);
+                    ps.setString(12, supplyOrderNo);
+                    ps.setString(13, supplyOrderDate);
+                    ps.setString(14, forwardTo);
+                    ps.setString(15, txId);
+                    ps.setString(16, reqId);
+                    ps.setString(17, json);
+                    ps.executeUpdate();
+                }
+
+                conn.commit();
+                recordAudit(clean, regNo, "ATOMIC_FORWARD", "SYSTEM", "Atomically forwarded " + regNo + " (" + companyCode + " / " + invoiceNo + ") tx=" + txId);
+                res.put("success", true);
+                res.put("duplicate", false);
+                res.put("assistantType", clean);
+                res.put("billRegisterNo", regNo);
+                res.put("transactionId", txId);
+                res.put("requestId", reqId);
+                return res;
+            } catch (SQLException ex) {
+                conn.rollback();
+                if ("23505".equals(ex.getSQLState())) {
+                    res.put("success", false);
+                    res.put("duplicate", true);
+                    res.put("assistantType", clean);
+                    res.put("message", "Duplicate Invoice detected in " + clean + " Assistant LIVE records (" + companyCode + " / " + normInv + ").");
+                    return res;
+                }
+                throw ex;
+            } finally {
+                try { conn.setAutoCommit(origAutoCommit); } catch (SQLException ignored) {}
+            }
+        } catch (SQLException e) {
+            log.error("Atomic forward failed for {} ({}): {}", regNo, clean, e.getMessage());
+            res.put("success", false);
+            res.put("duplicate", false);
+            res.put("message", "Destination database error: " + e.getMessage());
+            return res;
         }
     }
 
@@ -396,18 +586,6 @@ public class AssistantDatabaseService {
                 billMap.put("invoiceDate", rs.getString("invoice_date"));
                 billMap.put("companyName", rs.getString("company_name"));
                 billMap.put("address", rs.getString("company_address"));
-                try {
-                    String cc = rs.getString("company_code");
-                    if (cc != null && !cc.isBlank()) billMap.put("companyCode", cc);
-                    String gst = rs.getString("gst_number");
-                    if (gst != null && !gst.isBlank()) billMap.put("gstNumber", gst);
-                    String bank = rs.getString("bank_account_number");
-                    if (bank != null && !bank.isBlank()) billMap.put("bankAccountNumber", bank);
-                    String ifsc = rs.getString("ifsc_code");
-                    if (ifsc != null && !ifsc.isBlank()) billMap.put("ifscCode", ifsc);
-                    String bName = rs.getString("bank_name");
-                    if (bName != null && !bName.isBlank()) billMap.put("bankName", bName);
-                } catch (SQLException ignored) {}
                 billMap.put("amount", rs.getBigDecimal("amount"));
                 billMap.put("chequeNo", rs.getString("cheque_no"));
                 billMap.put("chequeDate", rs.getString("cheque_date"));
@@ -437,10 +615,6 @@ public class AssistantDatabaseService {
         String invoiceDate = String.valueOf(bill.getOrDefault("invoiceDate", "")).trim();
         String companyName = String.valueOf(bill.getOrDefault("companyName", "")).trim();
         String address = String.valueOf(bill.getOrDefault("address", bill.getOrDefault("companyAddress", ""))).trim();
-        String companyCode = String.valueOf(bill.getOrDefault("companyCode", "")).trim().toUpperCase();
-        String gstNumber = String.valueOf(bill.getOrDefault("gstNumber", bill.getOrDefault("companyGst", ""))).trim().toUpperCase();
-        String bankAccountNumber = String.valueOf(bill.getOrDefault("bankAccountNumber", bill.getOrDefault("companyBank", ""))).trim();
-        String ifscCode = String.valueOf(bill.getOrDefault("ifscCode", bill.getOrDefault("companyIfsc", ""))).trim().toUpperCase();
 
         BigDecimal amount = BigDecimal.ZERO;
         try {
@@ -462,9 +636,8 @@ public class AssistantDatabaseService {
 
         String sql = "INSERT INTO " + prefix + "paid_bills "
                 + "(bill_register_no, received_date, br_date, invoice_no, invoice_date, company_name, company_address, "
-                + "company_code, gst_number, bank_account_number, ifsc_code, "
                 + "amount, cheque_no, cheque_date, paid_date, voucher_no, batch_no, status, bill_data_json, updated_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) "
                 + "ON CONFLICT (bill_register_no) DO UPDATE SET "
                 + "received_date = EXCLUDED.received_date, "
                 + "br_date = EXCLUDED.br_date, "
@@ -472,10 +645,6 @@ public class AssistantDatabaseService {
                 + "invoice_date = EXCLUDED.invoice_date, "
                 + "company_name = EXCLUDED.company_name, "
                 + "company_address = EXCLUDED.company_address, "
-                + "company_code = COALESCE(NULLIF(EXCLUDED.company_code, ''), " + prefix + "paid_bills.company_code), "
-                + "gst_number = COALESCE(NULLIF(EXCLUDED.gst_number, ''), " + prefix + "paid_bills.gst_number), "
-                + "bank_account_number = COALESCE(NULLIF(EXCLUDED.bank_account_number, ''), " + prefix + "paid_bills.bank_account_number), "
-                + "ifsc_code = COALESCE(NULLIF(EXCLUDED.ifsc_code, ''), " + prefix + "paid_bills.ifsc_code), "
                 + "amount = EXCLUDED.amount, "
                 + "cheque_no = EXCLUDED.cheque_no, "
                 + "cheque_date = EXCLUDED.cheque_date, "
@@ -494,18 +663,14 @@ public class AssistantDatabaseService {
             ps.setString(5, invoiceDate);
             ps.setString(6, companyName);
             ps.setString(7, address);
-            ps.setString(8, companyCode);
-            ps.setString(9, gstNumber);
-            ps.setString(10, bankAccountNumber);
-            ps.setString(11, ifscCode);
-            ps.setBigDecimal(12, amount);
-            ps.setString(13, chequeNo);
-            ps.setString(14, chequeDate);
-            ps.setString(15, paidDate);
-            ps.setString(16, voucherNo);
-            ps.setString(17, batchNo);
-            ps.setString(18, status);
-            ps.setString(19, json);
+            ps.setBigDecimal(8, amount);
+            ps.setString(9, chequeNo);
+            ps.setString(10, chequeDate);
+            ps.setString(11, paidDate);
+            ps.setString(12, voucherNo);
+            ps.setString(13, batchNo);
+            ps.setString(14, status);
+            ps.setString(15, json);
             ps.executeUpdate();
 
             // Also delete from pending_bills in the same assistant database
@@ -720,164 +885,5 @@ public class AssistantDatabaseService {
         result.put("databaseName", dbConfig.getDatabaseName(clean));
         result.put("message", "Database successfully restored into " + clean + " independent permanent storage.");
         return result;
-    }
-
-    public List<Map<String, Object>> getLiveScopeBills() {
-        List<Map<String, Object>> all = new ArrayList<>();
-
-        List<Map<String, Object>> b1Pending = getPendingBills("B1");
-        b1Pending.forEach(b -> {
-            b.put("dashboardScope", "B1");
-            b.put("currentStatus", "Pending");
-        });
-        all.addAll(b1Pending);
-
-        List<Map<String, Object>> b1Paid = getPaidBills("B1");
-        b1Paid.forEach(b -> {
-            b.put("dashboardScope", "B1");
-            b.put("currentStatus", "Paid");
-        });
-        all.addAll(b1Paid);
-
-        List<Map<String, Object>> cmchisPending = getPendingBills("CMCHIS");
-        cmchisPending.forEach(b -> {
-            b.put("dashboardScope", "CMCHIS");
-            b.put("currentStatus", "Pending");
-        });
-        all.addAll(cmchisPending);
-
-        List<Map<String, Object>> cmchisPaid = getPaidBills("CMCHIS");
-        cmchisPaid.forEach(b -> {
-            b.put("dashboardScope", "CMCHIS");
-            b.put("currentStatus", "Paid");
-        });
-        all.addAll(cmchisPaid);
-
-        return all;
-    }
-
-    private String normalizeComparisonKey(String s) {
-        if (s == null) return "";
-        return s.trim().toUpperCase().replaceAll("[^A-Z0-9]", "");
-    }
-
-    /**
-     * Calendar Year Duplicate Invoice Validation:
-     * Preserves the 4-digit Calendar Year prefix auto-derived from the Voucher/Invoice Date
-     * (e.g. "2024-633" vs "2025-633") without using Financial Year.
-     */
-    private String normalizeInvoiceCoreAcrossYears(String invoiceNo) {
-        if (invoiceNo == null) return "";
-        String cleaned = invoiceNo.trim().toUpperCase().replaceAll("\\s*[|/]\\s*", "-").replaceAll("\\s+", "");
-        if (cleaned.isEmpty()) return "";
-        return cleaned.replaceAll("[^A-Z0-9]", "");
-    }
-
-    private String normalizeCompanyCode(String code) {
-        if (code == null) return "";
-        String upper = code.trim().toUpperCase();
-        if (upper.isEmpty()) return "";
-        // Normalize "956", "C0956", "COMP-0956", "COMP-956" to a consistent canonical comparison key
-        String stripped = upper.replaceFirst("^(COMP-|C)0*", "").replaceFirst("^0+", "");
-        if (!stripped.isEmpty() && stripped.matches("\\d+")) {
-            return stripped;
-        }
-        return upper.replaceAll("[^A-Z0-9]", "");
-    }
-
-    private String resolveCompanyCodeFromMaster(String companyCode, String companyName, List<Company> allCompanies) {
-        if (companyCode != null && !companyCode.trim().isEmpty()) {
-            return normalizeCompanyCode(companyCode);
-        }
-        if (companyName == null || companyName.trim().isEmpty() || allCompanies == null || allCompanies.isEmpty()) {
-            return "";
-        }
-        String baseName = companyName.split(",")[0].trim();
-        String normBase = normalizeComparisonKey(baseName);
-        if (normBase.isEmpty()) return "";
-        for (Company c : allCompanies) {
-            if (c == null || c.getName() == null) continue;
-            String cBase = c.getName().split(",")[0].trim();
-            if (normalizeComparisonKey(cBase).equals(normBase)) {
-                String cCode = (c.getCompanyCode() != null && !c.getCompanyCode().isBlank())
-                        ? c.getCompanyCode()
-                        : (c.getId() != null ? String.valueOf(c.getId()) : "");
-                return normalizeCompanyCode(cCode);
-            }
-        }
-        return "";
-    }
-
-    public Map<String, Object> checkDuplicate(String companyName, String invoiceNo) {
-        return checkDuplicate("", companyName, invoiceNo);
-    }
-
-    public Map<String, Object> checkDuplicate(String companyCode, String companyName, String invoiceNo) {
-        Map<String, Object> res = new LinkedHashMap<>();
-        res.put("duplicate", false);
-
-        if (invoiceNo == null || invoiceNo.trim().isEmpty()) {
-            return res;
-        }
-
-        List<Company> masterCompanies = Collections.emptyList();
-        try {
-            if (companyRepository != null) {
-                masterCompanies = companyRepository.findAll();
-            }
-        } catch (Exception ignored) {}
-
-        // Validation Sequence:
-        // Step 1: First Search — Company Code
-        // Step 2: Second Search — Invoice / Voucher Number (Financial Year NOT considered — applies across all years)
-        String normInputCode = resolveCompanyCodeFromMaster(companyCode, companyName, masterCompanies);
-        String normInv = normalizeInvoiceCoreAcrossYears(invoiceNo);
-        String normComp = normalizeComparisonKey(companyName != null ? companyName.split(",")[0] : "");
-
-        List<Map<String, Object>> scopeBills = getLiveScopeBills();
-        for (Map<String, Object> b : scopeBills) {
-            String bRawCode = String.valueOf(b.getOrDefault("companyCode", "")).trim();
-            String bRawName = String.valueOf(b.getOrDefault("companyName", "")).trim();
-            String normBillCode = resolveCompanyCodeFromMaster(bRawCode, bRawName, masterCompanies);
-
-            // Step 1: Company Code check (primary)
-            boolean companyMatches;
-            if (!normInputCode.isEmpty() && !normBillCode.isEmpty()) {
-                // Strictly compare by Company Code — different Company Code is NEVER a duplicate even with same Invoice No
-                companyMatches = normInputCode.equals(normBillCode);
-            } else if (!normInputCode.isEmpty() || !normBillCode.isEmpty()) {
-                // One side has a code and the other is an unmatched legacy record — compare base name fallback
-                String bComp = normalizeComparisonKey(bRawName.split(",")[0]);
-                companyMatches = !normComp.isEmpty() && !bComp.isEmpty() && normComp.equals(bComp);
-            } else {
-                String bComp = normalizeComparisonKey(bRawName.split(",")[0]);
-                companyMatches = !normComp.isEmpty() && !bComp.isEmpty() && normComp.equals(bComp);
-            }
-
-            if (!companyMatches) {
-                continue;
-            }
-
-            // Step 2: Invoice / Voucher Number check (across all financial years)
-            String bInv = normalizeInvoiceCoreAcrossYears(String.valueOf(b.getOrDefault("invoiceNo", "")));
-            String bVoucher = normalizeInvoiceCoreAcrossYears(String.valueOf(b.getOrDefault("voucherNo", "")));
-
-            if (!normInv.isEmpty() && (normInv.equals(bInv) || (!bVoucher.isEmpty() && normInv.equals(bVoucher)))) {
-                res.put("duplicate", true);
-                res.put("existingBillReferenceNo", b.getOrDefault("billRegisterNo", ""));
-                res.put("companyCode", !bRawCode.isEmpty() ? bRawCode : normBillCode);
-                res.put("gstNumber", b.getOrDefault("gstNumber", ""));
-                res.put("supplierName", b.getOrDefault("companyName", ""));
-                res.put("invoiceNo", b.getOrDefault("invoiceNo", ""));
-                res.put("currentStatus", b.getOrDefault("currentStatus", "Pending"));
-                res.put("dashboardScope", b.getOrDefault("dashboardScope", ""));
-                res.put("billEntryDate", b.getOrDefault("brDate", b.getOrDefault("receivedDate", b.getOrDefault("invoiceDate", ""))));
-                res.put("paidDate", b.getOrDefault("paidDate", ""));
-                res.put("amount", b.getOrDefault("amount", 0));
-                res.put("rawBill", b);
-                return res;
-            }
-        }
-        return res;
     }
 }

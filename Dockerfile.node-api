@@ -1,0 +1,8 @@
+FROM node:20-alpine
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit
+COPY api ./api
+COPY api-server.mjs ./
+EXPOSE 3001
+CMD ["node", "api-server.mjs"]

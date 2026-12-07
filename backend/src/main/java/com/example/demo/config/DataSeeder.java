@@ -167,6 +167,37 @@ public class DataSeeder implements CommandLineRunner {
             System.err.println("Startup Migration notice for received_at: " + e.getMessage());
         }
 
+        // Billing Entry - DB Master Auto Save, Idempotency & Live Duplicate Registry indexes
+        try {
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS company_code VARCHAR(100);");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS transaction_id VARCHAR(100);");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(150);");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS is_live_db_master BOOLEAN DEFAULT TRUE;");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT FALSE;");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS is_archived BOOLEAN DEFAULT FALSE;");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS is_historical BOOLEAN DEFAULT FALSE;");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS is_hidden BOOLEAN DEFAULT FALSE;");
+
+            for (String tbl : new String[]{"a1", "a4"}) {
+                try {
+                    jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS company_code VARCHAR(100);");
+                    jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS transaction_id VARCHAR(100);");
+                    jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS request_id VARCHAR(150);");
+                    jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_live BOOLEAN DEFAULT TRUE;");
+                    jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT FALSE;");
+                    jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_archived BOOLEAN DEFAULT FALSE;");
+                    jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_historical BOOLEAN DEFAULT FALSE;");
+                    jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_hidden BOOLEAN DEFAULT FALSE;");
+                } catch (Exception ignored) {}
+            }
+
+            jdbcTemplate.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_new_bill_details_idempotency_key ON new_bill_details (idempotency_key) WHERE idempotency_key IS NOT NULL AND idempotency_key <> '';");
+            jdbcTemplate.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_new_bill_details_transaction_id ON new_bill_details (transaction_id) WHERE transaction_id IS NOT NULL AND transaction_id <> '';");
+            jdbcTemplate.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_new_bill_details_live_company_invoice ON new_bill_details (UPPER(TRIM(company_code)), UPPER(TRIM(invoice_no))) WHERE COALESCE(is_live_db_master, TRUE) = TRUE AND COALESCE(is_deleted, FALSE) = FALSE AND COALESCE(is_archived, FALSE) = FALSE AND COALESCE(is_historical, FALSE) = FALSE AND COALESCE(is_hidden, FALSE) = FALSE AND company_code IS NOT NULL AND TRIM(company_code) <> '' AND invoice_no IS NOT NULL AND TRIM(invoice_no) <> '';");
+        } catch (Exception e) {
+            System.out.println("Startup Migration notice for live duplicate registry: " + e.getMessage());
+        }
+
         // Backfill existing records
         try {
             String[] destTables = {"mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "general_side_discharge", "x6", "x7"};

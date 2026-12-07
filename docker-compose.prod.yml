@@ -19,10 +19,26 @@ services:
     container_name: hospital_backend_prod
     restart: always
     environment:
-      DB_URL: jdbc:postgresql://db:5432/hospital_db
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/hospital_db
       DB_USERNAME: postgres
       DB_PASSWORD: ${DB_PASSWORD:-Rajaji123}
       PORT: 8080
+    depends_on:
+      - db
+    networks:
+      - hospital_network
+
+  node-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.node-api
+    container_name: hospital_node_api_prod
+    restart: always
+    environment:
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD:-Rajaji123}@db:5432/hospital_db
+      DB_SSL: "false"
+      BACKEND_API_URL: http://backend:8080
+      PORT: 3001
     depends_on:
       - db
     networks:
@@ -35,11 +51,13 @@ services:
     volumes:
       - ./frontend/dist:/usr/share/nginx/html
       - ./nginx.prod.conf:/etc/nginx/conf.d/default.conf
+      - /etc/letsencrypt:/etc/letsencrypt:ro
     ports:
       - "80:80"
       - "443:443"
     depends_on:
       - backend
+      - node-api
     networks:
       - hospital_network
 
