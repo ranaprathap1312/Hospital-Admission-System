@@ -16,4 +16,8 @@ jobs:
           host: 37.27.31.200
           username: root
           password: ${{ secrets.HETZNER_PASSWORD }}
-          script: /root/Hospital-Admission-System/deploy.sh
+          script: |
+            cd /root/Hospital-Admission-System
+            git fetch origin main
+            git reset --hard origin/main
+            tr -d '\r' < /root/Hospital-Admission-System/deploy.sh | sh
