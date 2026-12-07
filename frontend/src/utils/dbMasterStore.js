@@ -1,6 +1,6 @@
 import { DB_MASTER_521_RECORDS } from '../data/dbMaster521Records';
 
-const STORAGE_KEY = 'ghvdm_db_master_auto_save_v2_478';
+const STORAGE_KEY = 'ghvdm_db_master_auto_save_v3_482';
 const CHANNEL_NAME = 'ghvdm_db_master_sync';
 
 const normReg = (v) => String(v || '').trim().toUpperCase();
