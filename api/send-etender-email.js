@@ -25,7 +25,7 @@ function getEmailLogPool() {
   if (!emailLogPool) {
     emailLogPool = new Pool({
       connectionString: DATABASE_URL,
-      ssl: { rejectUnauthorized: false },
+      ssl: process.env.DB_SSL === 'false' ? false : { rejectUnauthorized: false },
       max: 4,
       idleTimeoutMillis: 15000,
       connectionTimeoutMillis: 8000,
