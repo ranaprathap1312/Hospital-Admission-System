@@ -3259,15 +3259,48 @@ export default function ManualTenderDashboard({
         return scaled;
       };
 
-      const renderDynamicAutoFitTable = ({ sectionLabel, headers, bodyRows, alignments, minWidths, maxWidths, isFirstSection }) => {
+      const renderDynamicAutoFitTable = ({ sectionLabel, headers, bodyRows, alignments, minWidths, maxWidths, isFirstSection, companyColStart = -1, companyColCount = 0 }) => {
         if (!isFirstSection) {
           doc.addPage();
         }
-        const fontSizePt = headers.length >= 13 ? 7.2 : headers.length >= 10 ? 7.8 : 8.4;
+        const fontSizePt = headers.length >= 13 ? 7.0 : headers.length >= 10 ? 7.6 : 8.2;
         const colWidths = computeDynamicWidths({ headers, bodyRows, minWidths, maxWidths, fontSizePt });
 
         const bodyDisplayRows = bodyRows.map((r) => r.map((v) => (hasNonAscii(v) ? '' : v)));
-        const headDisplayRows = [headers.map((h) => (hasNonAscii(h) ? '' : h))];
+
+        // Build 2-row repeating table header (Main Column Headers + "Quoted Rate by Companies" group header + Company 1..N)
+        let headDisplayRows;
+        if (companyColStart >= 0 && companyColCount > 0) {
+          const topRow = [];
+          const subRow = [];
+          for (let i = 0; i < headers.length; i++) {
+            if (i === companyColStart) {
+              topRow.push({
+                content: 'Quoted Rate by Companies (Rs.)',
+                colSpan: companyColCount,
+                styles: { halign: 'center', valign: 'middle', fillColor: [5, 46, 92], textColor: [255, 255, 255], fontStyle: 'bold' },
+              });
+              for (let j = 0; j < companyColCount; j++) {
+                const compHdr = headers[companyColStart + j];
+                subRow.push({
+                  content: hasNonAscii(compHdr) ? '' : compHdr,
+                  styles: { halign: 'center', valign: 'middle', fillColor: [11, 79, 138], textColor: [255, 255, 255], fontStyle: 'bold' },
+                });
+              }
+              i += companyColCount - 1;
+            } else {
+              const hText = headers[i];
+              topRow.push({
+                content: hasNonAscii(hText) ? '' : hText,
+                rowSpan: 2,
+                styles: { halign: 'center', valign: 'middle' },
+              });
+            }
+          }
+          headDisplayRows = [topRow, subRow];
+        } else {
+          headDisplayRows = [headers.map((h) => (hasNonAscii(h) ? '' : h))];
+        }
 
         autoTable(doc, {
           startY: 29.5,
@@ -3290,7 +3323,7 @@ export default function ManualTenderDashboard({
           headStyles: {
             fillColor: [5, 46, 92],
             textColor: [255, 255, 255],
-            fontSize: Math.max(6.8, fontSizePt - 0.2),
+            fontSize: Math.max(6.6, fontSizePt - 0.2),
             halign: 'center',
             valign: 'middle',
             lineColor: [255, 255, 255],
@@ -3312,19 +3345,23 @@ export default function ManualTenderDashboard({
           },
           didDrawCell: (data) => {
             if (data.section === 'head') {
-              const origHdr = headers[data.column.index];
-              if (hasNonAscii(origHdr)) {
-                const img = renderCrispTextImage({
-                  text: String(origHdr).replace(/\n/g, ' '),
-                  widthMm: Math.max(6, data.cell.width - 1),
-                  heightMm: Math.max(4, data.cell.height - 0.8),
-                  fontSizePt: Math.max(6.8, fontSizePt - 0.2),
-                  bold: true,
-                  color: '#ffffff',
-                  bgColor: '#052e5c',
-                  align: 'center',
-                });
-                doc.addImage(img, 'PNG', data.cell.x + 0.5, data.cell.y + 0.4, data.cell.width - 1, data.cell.height - 0.8);
+              const isCompanyGroupRow = companyColStart >= 0 && companyColCount > 0 && data.row.index === 0 && data.column.index === companyColStart;
+              if (!isCompanyGroupRow) {
+                const origHdr = headers[data.column.index];
+                if (hasNonAscii(origHdr)) {
+                  const isSubCompRow = companyColStart >= 0 && data.row.index === 1;
+                  const img = renderCrispTextImage({
+                    text: String(origHdr).replace(/\n/g, ' '),
+                    widthMm: Math.max(6, data.cell.width - 1),
+                    heightMm: Math.max(4, data.cell.height - 0.8),
+                    fontSizePt: Math.max(6.6, fontSizePt - 0.2),
+                    bold: true,
+                    color: '#ffffff',
+                    bgColor: isSubCompRow ? '#0b4f8a' : '#052e5c',
+                    align: 'center',
+                  });
+                  doc.addImage(img, 'PNG', data.cell.x + 0.5, data.cell.y + 0.4, data.cell.width - 1, data.cell.height - 0.8);
+                }
               }
             } else if (data.section === 'body') {
               const origVal = bodyRows[data.row.index]?.[data.column.index];
@@ -3346,17 +3383,17 @@ export default function ManualTenderDashboard({
       };
 
       // If up to 8 companies in Landscape, render ALL columns in ONE unified Dynamic Auto-Fit table across pages!
-      // If > 8 companies, split companies into clean chunks of 7 per section while keeping Full Item Name & repeating headers.
+      // If > 8 companies, split companies into clean chunks of 6 per section while ALWAYS repeating ALL required columns & headers on every page.
       const MAX_UNIFIED_COMPS = useLandscape ? 8 : 3;
       if (comps.length <= MAX_UNIFIED_COMPS) {
         const headers = [
           'Sl.\nNo.',
           'Item Name',
           'Unit',
-          'Req.\nQty.',
+          'Required\nQty.',
           'TNMSC\nRate (₹)',
           'Old\nRate (₹)',
-          ...comps.map((c, i) => `Company ${i + 1}\n${String(c.name || '').trim().slice(0, 7)}`),
+          ...comps.map((c, i) => `Company ${i + 1}\n${String(c.name || '').trim().slice(0, 10)}`),
           'Lowest\nRate (₹)',
           'Selected\nCompany',
         ];
@@ -3398,71 +3435,67 @@ export default function ManualTenderDashboard({
           minWidths,
           maxWidths,
           isFirstSection: true,
+          companyColStart: 6,
+          companyColCount: comps.length,
         });
       } else {
-        // Multi-section chunking for 9+ companies (still 100% Dynamic Auto-Fit & Full Item Name)
-        const CHUNK_SIZE = 7;
+        // Multi-section chunking for 9+ companies — ALWAYS repeat Sl.No., Item Name, Unit, Required Qty, TNMSC Rate, Old Rate, Company Headers, Lowest Rate & Selected Company on EVERY page!
+        const CHUNK_SIZE = 6;
         const totalChunks = Math.ceil(comps.length / CHUNK_SIZE);
         for (let ci = 0; ci < totalChunks; ci++) {
           const chunkComps = comps.slice(ci * CHUNK_SIZE, (ci + 1) * CHUNK_SIZE);
           const isFirst = ci === 0;
-          const isLast = ci === totalChunks - 1;
           const headers = [
             'Sl.\nNo.',
             'Item Name',
-            ...(isFirst ? ['Unit', 'Qty', 'TNMSC\nRate', 'Old\nRate'] : []),
-            ...chunkComps.map((c, i) => `Company ${ci * CHUNK_SIZE + i + 1}\n${String(c.name || '').trim().slice(0, 7)}`),
-            ...(isLast ? ['Lowest\nRate', 'Selected\nCompany'] : []),
+            'Unit',
+            'Required\nQty.',
+            'TNMSC\nRate (₹)',
+            'Old\nRate (₹)',
+            ...chunkComps.map((c, i) => `Company ${ci * CHUNK_SIZE + i + 1}\n${String(c.name || '').trim().slice(0, 10)}`),
+            'Lowest\nRate (₹)',
+            'Selected\nCompany',
           ];
           const alignments = [
             'center',
             'left',
-            ...(isFirst ? ['center', 'center', 'right', 'right'] : []),
+            'center',
+            'center',
+            'right',
+            'right',
             ...chunkComps.map(() => 'right'),
-            ...(isLast ? ['right', 'left'] : []),
+            'right',
+            'left',
           ];
-          const minWidths = [
-            9,
-            28,
-            ...(isFirst ? [10, 10, 15, 15] : []),
-            ...chunkComps.map(() => 16),
-            ...(isLast ? [16, 22] : []),
-          ];
-          const maxWidths = [
-            13,
-            72,
-            ...(isFirst ? [15, 14, 24, 24] : []),
-            ...chunkComps.map(() => 34),
-            ...(isLast ? [26, 38] : []),
-          ];
+          const minWidths = [9, 24, 9, 9, 13, 13, ...chunkComps.map(() => 14), 14, 18];
+          const maxWidths = [12, 54, 13, 13, 20, 20, ...chunkComps.map(() => 28), 22, 32];
           const bodyRows = rows.map((r, idx) => [
             String(idx + 1),
             String(r.itemName || '').trim(),
-            ...(isFirst
-              ? [String(r.unit || 'No'), String(r.requiredQty ?? 0), fmtAmtPdf(r.tnmscRate || 0), fmtAmtPdf(r.oldRate || 0)]
-              : []),
+            String(r.unit || 'No'),
+            String(r.requiredQty ?? 0),
+            fmtAmtPdf(r.tnmscRate || 0),
+            fmtAmtPdf(r.oldRate || 0),
             ...chunkComps.map((c) => {
               const rawVal = currentManualRecord.ratesMap?.[c.id]?.[r.id];
               const n = rawVal !== undefined && rawVal !== '' && !Number.isNaN(Number(rawVal)) ? Number(rawVal) : 0;
               return fmtAmtPdf(n);
             }),
-            ...(isLast
-              ? [
-                  r.lowestRate !== null && Number(r.lowestRate) > 0 ? fmtAmtPdf(r.lowestRate) : '-',
-                  String(r.selectedCompanyName || r.lowestCompany || '-').trim(),
-                ]
-              : []),
+            r.lowestRate !== null && Number(r.lowestRate) > 0 ? fmtAmtPdf(r.lowestRate) : '-',
+            String(r.selectedCompanyName || r.lowestCompany || '-').trim(),
           ]);
           const startNum = ci * CHUNK_SIZE + 1;
           const endNum = Math.min(comps.length, (ci + 1) * CHUNK_SIZE);
           renderDynamicAutoFitTable({
-            sectionLabel: `PART ${ci + 1}: COMPANIES ${startNum} TO ${endNum}${isLast ? ' & L1 RESULT' : ''}`,
+            sectionLabel: `PART ${ci + 1}: COMPANIES ${startNum} TO ${endNum}`,
             headers,
             bodyRows,
             alignments,
             minWidths,
             maxWidths,
             isFirstSection: isFirst,
+            companyColStart: 6,
+            companyColCount: chunkComps.length,
           });
         }
       }
@@ -7338,8 +7371,40 @@ export default function ManualTenderDashboard({
           </div>
         )}
 
-        <div ref={compTableScrollRef} style={{ overflowX: 'auto' }}>
+        <style>{`
+          .quotation-print-main-header-row { display: none; }
+          @media print {
+            @page { size: A4 landscape; margin: 8mm; }
+            .quotation-comparison-print-wrap {
+              overflow: visible !important;
+              max-height: none !important;
+            }
+            .quotation-comparison-print-table {
+              width: 100% !important;
+              border-collapse: collapse !important;
+              font-size: 7.5pt !important;
+            }
+            .quotation-comparison-print-table thead {
+              display: table-header-group !important;
+              position: static !important;
+            }
+            .quotation-comparison-print-table tr {
+              break-inside: avoid !important;
+              page-break-inside: avoid !important;
+            }
+            .quotation-print-main-header-row {
+              display: table-row !important;
+            }
+            .quotation-comparison-print-table th,
+            .quotation-comparison-print-table td {
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+          }
+        `}</style>
+        <div ref={compTableScrollRef} className="quotation-comparison-print-wrap" style={{ overflowX: 'auto' }}>
         <table
+          className="quotation-comparison-print-table"
           style={{
             width: '100%',
             borderCollapse: 'collapse',
@@ -7348,6 +7413,26 @@ export default function ManualTenderDashboard({
           }}
         >
           <thead>
+            {/* Print-only Main Header Row — repeats automatically on EVERY printed page */}
+            <tr className="quotation-print-main-header-row">
+              <th
+                colSpan={8 + Math.max(1, (currentManualRecord.companies || []).length)}
+                style={{
+                  backgroundColor: '#052e5c',
+                  color: '#ffffff',
+                  padding: '8px 12px',
+                  border: '1px solid #475569',
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontSize: '11pt', fontWeight: 900, letterSpacing: '0.4px' }}>
+                  GOVERNMENT HOSPITAL, VIRUDHACHALAM — CUDDALORE DISTRICT
+                </div>
+                <div style={{ fontSize: '8.5pt', fontWeight: 700, color: '#fde047', marginTop: '2px' }}>
+                  QUOTATION COMPARISON STATEMENT {currentManualRecord.referenceNo ? `• Ref: ${currentManualRecord.referenceNo}` : ''} {currentManualRecord.quotationTitle ? `• ${currentManualRecord.quotationTitle}` : ''}
+                </div>
+              </th>
+            </tr>
             <tr>
               <th
                 rowSpan={2}
