@@ -416,7 +416,7 @@ export default function DischargeStandalonePage() {
     return settingsDate ? formatIsoToDmyDash(settingsDate) : formatIsoToDmyDash(getTodayIsoDate());
   });
   const [dischargeTime, setDischargeTime] = useState('12:30 PM');
-  const [dischargeType, setDischargeType] = useState('Normal Discharge');
+  const [dischargeType, setDischargeType] = useState('');
   
   // Discharge Modals & submission state
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -1891,7 +1891,7 @@ export default function DischargeStandalonePage() {
     setSuccessData(null);
     setPatientData(null);
     setIpNumber('');
-    setDischargeType('Normal Discharge');
+    setDischargeType('');
     setDisSlideStep(1);
     setDisConfirmChecked(true);
     syncServerDateTime();
@@ -1929,7 +1929,7 @@ export default function DischargeStandalonePage() {
   // Ensure default Discharge Type is "Normal Discharge" for radio card UI
   useEffect(() => {
     if (!dischargeType) {
-      setDischargeType('Normal Discharge');
+      setDischargeType('');
     }
   }, [dischargeType]);
 
@@ -4553,13 +4553,14 @@ export default function DischargeStandalonePage() {
                     borderRadius: '10px',
                     border: '2px solid #93c5fd',
                     backgroundColor: '#eff6ff',
-                    color: '#0f172a',
+                    color: dischargeType ? '#0f172a' : '#64748b',
                     fontSize: '1.05rem',
                     fontWeight: 900,
                     cursor: 'pointer',
                     outline: 'none'
                   }}
                 >
+                  <option value="">Select</option>
                   {DISCHARGE_TYPE_CARDS.map((dt) => (
                     <option key={dt.value} value={dt.value}>
                       {dt.en}
@@ -4577,7 +4578,7 @@ export default function DischargeStandalonePage() {
                   style={{ width: '24px', height: '24px', accentColor: '#1d4ed8', cursor: 'pointer', flexShrink: 0 }}
                 />
                 <div style={{ backgroundColor: '#dbeafe', color: '#0f2d5c', border: '1px solid #93c5fd', borderRadius: '8px', padding: '0.45rem 0.95rem', fontWeight: 900, fontSize: '0.92rem' }}>
-                  {dischargeType}
+                  {dischargeType || 'Select'}
                 </div>
                 <div style={{ width: '1px', height: '28px', backgroundColor: '#cbd5e1' }} />
                 <div style={{ fontSize: '0.94rem', fontWeight: 800, color: '#0f172a' }}>
