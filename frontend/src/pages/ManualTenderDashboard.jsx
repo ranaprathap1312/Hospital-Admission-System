@@ -6267,8 +6267,19 @@ export default function ManualTenderDashboard({
               <button
                 type="button"
                 disabled={currentManualRecord.isClearedState}
-                onClick={() => setIsComparativeFullScreen((prev) => !prev)}
-                title="Open Comparative Statement & Quick Entry in Full Screen"
+                onClick={() => {
+                  setIsComparativeFullScreen((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      setQeMiniScreenOpen(false);
+                      if (!currentManualRecord.isLocked) {
+                        setIsEditingComparativeColumns(true);
+                      }
+                    }
+                    return next;
+                  });
+                }}
+                title="Open Quotation Table in Full Screen Editable Mode"
                 style={{
                   width: '100%',
                   backgroundColor: currentManualRecord.isClearedState ? '#94a3b8' : '#0f294a',
@@ -6396,6 +6407,7 @@ export default function ManualTenderDashboard({
         </div>
       ) : !currentManualRecord.isComparativeHidden || Boolean(refProp) ? (
         <div
+          className={isComparativeFullScreen ? 'quotation-fullscreen-print-root' : undefined}
           style={
             isComparativeFullScreen
               ? {
@@ -6414,10 +6426,11 @@ export default function ManualTenderDashboard({
         >
           {isComparativeFullScreen && (
             <div
+              className="quotation-no-print"
               style={{
                 background: 'linear-gradient(135deg, #052e5c 0%, #1e3a8a 100%)',
                 color: '#ffffff',
-                padding: '0.6rem 1.1rem',
+                padding: '0.55rem 1rem',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -6428,14 +6441,51 @@ export default function ManualTenderDashboard({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-                <span style={{ fontWeight: '900', fontSize: '1.02rem' }}>
-                  GOVERNMENT HOSPITAL, VIRUDHACHALAM — COMPARATIVE STATEMENT – QUICK ENTRY
+                <span style={{ fontWeight: '900', fontSize: '1rem' }}>
+                  GOVERNMENT HOSPITAL, VIRUDHACHALAM — QUOTATION COMPARISON TABLE (FULL SCREEN EDITABLE)
                 </span>
                 <span style={{ backgroundColor: '#facc15', color: '#052e5c', padding: '0.18rem 0.65rem', borderRadius: '999px', fontWeight: '900', fontSize: '0.78rem' }}>
                   {currentManualRecord.referenceNo}
                 </span>
+                {!currentManualRecord.isLocked && (
+                  <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '0.16rem 0.6rem', borderRadius: '999px', fontWeight: '800', fontSize: '0.74rem' }}>
+                    ✎ Editable Mode Active
+                  </span>
+                )}
               </div>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                {!refProp && !currentManualRecord.isLocked && (
+                  <button
+                    type="button"
+                    disabled={isSavingBottomHalf}
+                    onClick={handleSaveBottomSectionToSql}
+                    style={{
+                      backgroundColor: isBottomHalfAlreadySaved ? '#0d9488' : '#16a34a',
+                      color: '#ffffff',
+                      border: '2px solid #86efac',
+                      borderRadius: '6px',
+                      padding: '0.36rem 0.9rem',
+                      fontWeight: '900',
+                      fontSize: '0.82rem',
+                      cursor: isSavingBottomHalf ? 'wait' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      boxShadow: '0 2px 6px rgba(22, 163, 74, 0.35)',
+                    }}
+                    title="Save / Update Quotation Table changes to Database"
+                  >
+                    <Save size={14} /> {isSavingBottomHalf ? 'Saving...' : isBottomHalfAlreadySaved ? 'Saved ✓' : 'Save / Update'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.38rem 0.8rem', fontWeight: '800', fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                  title="Print Quotation Table (Header repeats on every page)"
+                >
+                  <Printer size={14} /> Print
+                </button>
                 <button
                   type="button"
                   onClick={handleDownloadComparativeExcel}
@@ -6461,7 +6511,14 @@ export default function ManualTenderDashboard({
               </div>
             </div>
           )}
-          <div style={isComparativeFullScreen ? { flex: '1 1 auto', display: 'flex', flexDirection: 'column', padding: '0.7rem 1rem', overflow: 'auto', minHeight: 0 } : undefined}>
+          <div
+            className={isComparativeFullScreen ? 'quotation-fullscreen-print-body' : undefined}
+            style={
+              isComparativeFullScreen
+                ? { flex: '1 1 auto', display: 'flex', flexDirection: 'column', padding: '0.5rem 0.75rem', overflow: 'hidden', minHeight: 0 }
+                : undefined
+            }
+          >
           {/* 3 INPUT METHODS LAUNCHER BAR (Clicking any opens the Top Half-Height Mini Input Screen) */}
           {!refProp && !currentManualRecord.isClearedState && Array.isArray(computedRows) && computedRows.length > 0 && !isComparativeFullScreen && (
             <div
@@ -6543,7 +6600,7 @@ export default function ManualTenderDashboard({
 
           {/* Left & Right Side Navigation Arrows Row (Single Row immediately above Comparative Statement Table) */}
           {!refProp && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '0.55rem' }}>
+            <div className="quotation-no-print" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '0.5rem', flexShrink: 0 }}>
               <button
                 type="button"
                 onClick={() => compTableScrollRef.current?.scrollBy({ left: -420, behavior: 'smooth' })}
@@ -6564,8 +6621,8 @@ export default function ManualTenderDashboard({
             </div>
           )}
 
-          {/* MINI INPUT SCREEN — Exact Bilingual Design (Opens Top Half-Height on clicking any Input Method, or Inline in Full Screen) */}
-          {!currentManualRecord.isClearedState && Array.isArray(computedRows) && computedRows.length > 0 && (qeMiniScreenOpen || isComparativeFullScreen) && (() => {
+          {/* MINI INPUT SCREEN — Exact Bilingual Design (Opens Top Half-Height on clicking any Input Method; kept closed in Full Screen so full Quotation Table fills monitor) */}
+          {!currentManualRecord.isClearedState && Array.isArray(computedRows) && computedRows.length > 0 && qeMiniScreenOpen && (() => {
             const activeQeComp = (currentManualRecord.companies || []).find((c) => String(c.id) === String(qeCompanyId)) || (currentManualRecord.companies || [])[0];
             const compFullLabel = activeQeComp ? String(activeQeComp.name || activeQeComp.label || 'Company') : 'Company';
             const activeIdx = computedRows.findIndex((r) => String(r.id) === String(qeSelectedItemObj?.id));
@@ -7373,11 +7430,29 @@ export default function ManualTenderDashboard({
 
         <style>{`
           .quotation-print-main-header-row { display: none; }
+          .quotation-fullscreen-table-wrap .quotation-comparison-print-table thead {
+            position: sticky;
+            top: 0;
+            z-index: 15;
+          }
           @media print {
-            @page { size: A4 landscape; margin: 8mm; }
-            .quotation-comparison-print-wrap {
-              overflow: visible !important;
+            @page { size: A4 landscape; margin: 6mm; }
+            .quotation-no-print {
+              display: none !important;
+            }
+            .quotation-fullscreen-print-root,
+            .quotation-fullscreen-print-body,
+            .quotation-comparison-print-wrap,
+            .quotation-fullscreen-table-wrap {
+              position: static !important;
+              inset: auto !important;
+              width: 100% !important;
+              height: auto !important;
               max-height: none !important;
+              overflow: visible !important;
+              display: block !important;
+              padding: 0 !important;
+              margin: 0 !important;
             }
             .quotation-comparison-print-table {
               width: 100% !important;
@@ -7388,7 +7463,13 @@ export default function ManualTenderDashboard({
               display: table-header-group !important;
               position: static !important;
             }
-            .quotation-comparison-print-table tr {
+            .quotation-comparison-print-table thead tr,
+            .quotation-comparison-print-table thead th {
+              position: static !important;
+              break-inside: avoid !important;
+              page-break-inside: avoid !important;
+            }
+            .quotation-comparison-print-table tbody tr {
               break-inside: avoid !important;
               page-break-inside: avoid !important;
             }
@@ -7400,9 +7481,25 @@ export default function ManualTenderDashboard({
               -webkit-print-color-adjust: exact !important;
               print-color-adjust: exact !important;
             }
+            .quotation-comparison-print-table input {
+              border: none !important;
+              background: transparent !important;
+              box-shadow: none !important;
+              padding: 1px 2px !important;
+              font-size: 7.5pt !important;
+              color: #0f172a !important;
+            }
           }
         `}</style>
-        <div ref={compTableScrollRef} className="quotation-comparison-print-wrap" style={{ overflowX: 'auto' }}>
+        <div
+          ref={compTableScrollRef}
+          className={`quotation-comparison-print-wrap${isComparativeFullScreen ? ' quotation-fullscreen-table-wrap' : ''}`}
+          style={
+            isComparativeFullScreen
+              ? { flex: '1 1 auto', minHeight: 0, overflow: 'auto', backgroundColor: '#ffffff', borderRadius: '6px', boxShadow: '0 2px 10px rgba(15, 23, 42, 0.12)' }
+              : { overflowX: 'auto' }
+          }
+        >
         <table
           className="quotation-comparison-print-table"
           style={{
@@ -7635,6 +7732,7 @@ export default function ManualTenderDashboard({
                       {!refProp && !currentManualRecord.isLocked && (
                         <button
                           type="button"
+                          className="quotation-no-print"
                           onClick={() => handleRemoveCompany(comp.id, comp.name)}
                           title={`Remove ${comp.name}`}
                           style={{
@@ -7736,6 +7834,7 @@ export default function ManualTenderDashboard({
                         {!refProp && (
                           <button
                             type="button"
+                            className="quotation-no-print"
                             onClick={(ev) => {
                               ev.stopPropagation();
                               setViewFullItemNameModal({
