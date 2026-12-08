@@ -464,6 +464,7 @@ export default function DischargeStandalonePage() {
   const disCardTopRef = useRef(null);
   const disSelectedWardSectionRef = useRef(null);
   const disIpSectionRef = useRef(null);
+  const fullScreenIpOverlayRef = useRef(null);
   const disTypeSectionRef = useRef(null);
   const isFetchingPatientsRef = useRef(false);
   const lastDataSignatureRef = useRef('');
@@ -476,7 +477,11 @@ export default function DischargeStandalonePage() {
       if (disSelectedWardSectionRef.current && !disSelectedWardSectionRef.current.contains(target)) {
         setIsSelectedWardListOpen(false);
       }
-      if (disIpSectionRef.current && !disIpSectionRef.current.contains(target)) {
+      if (
+        disIpSectionRef.current &&
+        !disIpSectionRef.current.contains(target) &&
+        (!fullScreenIpOverlayRef.current || !fullScreenIpOverlayRef.current.contains(target))
+      ) {
         setIsDropdownOpen(false);
       }
       if (disTypeSectionRef.current && !disTypeSectionRef.current.contains(target)) {
@@ -4180,7 +4185,7 @@ export default function DischargeStandalonePage() {
                 </div>
                 <div>
                   <h2 style={{ margin: 0, fontSize: '1.18rem', fontWeight: 900, color: '#0f172a', lineHeight: 1.2 }}>
-                    Patient Discharge / <span style={{ color: '#1e3a8a' }}>நோயாளர் டிஸ்சார்ஜ்</span>
+                    Patient Discharge
                   </h2>
                 </div>
               </div>
@@ -4218,17 +4223,17 @@ export default function DischargeStandalonePage() {
                 <span style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: '#1d4ed8', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.95rem' }}>
                   📋
                 </span>
-                <span>Step 1/3 – Discharge Details / <span style={{ color: '#1d4ed8' }}>டிஸ்சார்ஜ் விவரம்</span></span>
+                <span>Discharge Details</span>
               </div>
 
-              {/* Row 1: Ward / வார்டு *  +  Temp.Act.Patient : 289 */}
+              {/* Row 1: Ward *  +  Temp.Act.Patient */}
               <div ref={disSelectedWardSectionRef} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.85rem' }}>
                 <div style={{ width: '46px', height: '46px', borderRadius: '10px', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: '1.45rem', flexShrink: 0 }}>
                   <Bed size={22} />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <label style={{ display: 'block', fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.35rem' }}>
-                    Ward / வார்டு <span style={{ color: '#dc2626' }}>*</span>
+                    Ward <span style={{ color: '#dc2626' }}>*</span>
                   </label>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', alignItems: 'stretch' }}>
                     <div style={{ position: 'relative' }}>
@@ -4256,7 +4261,7 @@ export default function DischargeStandalonePage() {
                           boxSizing: 'border-box'
                         }}
                       >
-                        <span>{selectedWard || '-- Select Ward / வார்டு தேர்வு செய்க --'}</span>
+                        <span>{selectedWard || '-- Select Ward --'}</span>
                         {isSelectedWardListOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
                       </button>
 
@@ -4345,7 +4350,7 @@ export default function DischargeStandalonePage() {
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <label style={{ display: 'block', fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.35rem' }}>
-                    IP Number / IP எண் <span style={{ color: '#dc2626' }}>*</span>
+                    IP Number <span style={{ color: '#dc2626' }}>*</span>
                   </label>
                   <div style={{ display: 'flex', alignItems: 'stretch', gap: '0.6rem' }}>
                     <div
@@ -4485,7 +4490,7 @@ export default function DischargeStandalonePage() {
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <label style={{ display: 'block', fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.35rem' }}>
-                    Discharge Date / டிஸ்சார்ஜ் தேதி <span style={{ color: '#dc2626' }}>*</span>
+                    Discharge Date <span style={{ color: '#dc2626' }}>*</span>
                   </label>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', alignItems: 'center' }}>
                     <div
@@ -4534,10 +4539,10 @@ export default function DischargeStandalonePage() {
                 </div>
               </div>
 
-              {/* Row 4: Discharge Type / டிஸ்சார்ஜ் வகை * (Full-Width Dropdown) */}
+              {/* Row 4: Discharge Type * (Full-Width Dropdown — English Only) */}
               <div>
                 <label style={{ display: 'block', fontSize: '0.94rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.35rem' }}>
-                  Discharge Type / டிஸ்சார்ஜ் வகை <span style={{ color: '#dc2626' }}>*</span>
+                  Discharge Type <span style={{ color: '#dc2626' }}>*</span>
                 </label>
                 <select
                   value={dischargeType}
@@ -4557,13 +4562,13 @@ export default function DischargeStandalonePage() {
                 >
                   {DISCHARGE_TYPE_CARDS.map((dt) => (
                     <option key={dt.value} value={dt.value}>
-                      {dt.en} / {dt.ta}
+                      {dt.en}
                     </option>
                   ))}
                 </select>
               </div>
 
-              {/* Row 5: Confirmation Checkbox + Selected Type Pill */}
+              {/* Row 5: Confirmation Checkbox + Selected Type Pill (English Only) */}
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '1rem', padding: '0.65rem 0.85rem', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px' }}>
                 <input
                   type="checkbox"
@@ -4571,22 +4576,16 @@ export default function DischargeStandalonePage() {
                   onChange={(e) => setDisConfirmChecked(e.target.checked)}
                   style={{ width: '24px', height: '24px', accentColor: '#1d4ed8', cursor: 'pointer', flexShrink: 0 }}
                 />
-                <div style={{ backgroundColor: '#dbeafe', color: '#0f2d5c', border: '1px solid #93c5fd', borderRadius: '8px', padding: '0.4rem 0.9rem', fontWeight: 900, fontSize: '0.88rem', lineHeight: 1.25 }}>
-                  <div>{dischargeType}</div>
-                  <div style={{ fontSize: '0.8rem', color: '#1e3a8a' }}>
-                    {(DISCHARGE_TYPE_CARDS.find((c) => c.value === dischargeType) || {}).ta || ''}
-                  </div>
+                <div style={{ backgroundColor: '#dbeafe', color: '#0f2d5c', border: '1px solid #93c5fd', borderRadius: '8px', padding: '0.45rem 0.95rem', fontWeight: 900, fontSize: '0.92rem' }}>
+                  {dischargeType}
                 </div>
-                <div style={{ width: '1px', height: '34px', backgroundColor: '#cbd5e1' }} />
-                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.35 }}>
-                  <div>I confirm the above details are correct.</div>
-                  <div style={{ fontSize: '0.86rem', color: '#334155' }}>
-                    மேலுள்ள விவரங்கள் சரியானவை என்பதை உறுதி செய்கிறேன்.
-                  </div>
+                <div style={{ width: '1px', height: '28px', backgroundColor: '#cbd5e1' }} />
+                <div style={{ fontSize: '0.94rem', fontWeight: 800, color: '#0f172a' }}>
+                  I confirm the above details are correct.
                 </div>
               </div>
 
-              {/* Row 6: Full-Width Save / சேமி & Cancel / ரத்து Buttons */}
+              {/* Row 6: Full-Width Save & Cancel Buttons (English Only) */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', paddingTop: '0.2rem' }}>
                 <button
                   type="button"
@@ -4609,7 +4608,7 @@ export default function DischargeStandalonePage() {
                   }}
                 >
                   <Save size={20} />
-                  <span>{isSubmitting ? 'Saving...' : 'Save / சேமி'}</span>
+                  <span>{isSubmitting ? 'Saving...' : 'Save'}</span>
                 </button>
 
                 <button
@@ -4632,7 +4631,7 @@ export default function DischargeStandalonePage() {
                   }}
                 >
                   <X size={20} />
-                  <span>Cancel / ரத்து</span>
+                  <span>Cancel</span>
                 </button>
               </div>
             </div>
@@ -4988,6 +4987,8 @@ export default function DischargeStandalonePage() {
       {/* FULL-SCREEN TOUCH PATIENT SELECTION OVERLAY (2026- Auto Prefix + 4-Digit Only Filter) */}
       {isDropdownOpen && (
         <div
+          ref={fullScreenIpOverlayRef}
+          onMouseDown={(e) => e.stopPropagation()}
           style={{
             position: 'fixed',
             inset: 0,
