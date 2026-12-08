@@ -2054,125 +2054,157 @@ export default function DischargeStandalonePage() {
             <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.35rem' }}>
               Ward / வார்டு <span style={{ color: '#dc2626' }}>*</span>
             </label>
-            <div style={{ position: 'relative' }}>
-              <button
-                type="button"
-                role="combobox"
-                aria-expanded={isSelectedWardListOpen}
-                onClick={() => {
-                  setIsDropdownOpen(false);
-                  setIsDischargeTypeListOpen(false);
-                  setIsSelectedWardListOpen(prev => !prev);
-                }}
-                style={{
-                  width: '100%',
-                  padding: '0.7rem 0.9rem',
-                  borderRadius: '10px',
-                  border: isSelectedWardListOpen ? '2px solid #1d4ed8' : '1.5px solid #cbd5e1',
-                  fontSize: '0.96rem',
-                  fontWeight: 800,
-                  backgroundColor: '#f8fafc',
-                  color: '#0f172a',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  boxSizing: 'border-box'
-                }}
-              >
-                <span style={{ color: selectedWard ? '#0f172a' : '#64748b' }}>
-                  {selectedWard || '-- Select Ward / வார்டு தேர்வு செய்க --'}
-                </span>
-                {isSelectedWardListOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-              </button>
-
-              {isSelectedWardListOpen && (
-                <div
-                  className="gh-listbox-dropdown"
+            <div style={{ display: 'flex', alignItems: 'stretch', gap: '0.45rem', position: 'relative' }}>
+              <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+                <button
+                  type="button"
+                  role="combobox"
+                  aria-expanded={isSelectedWardListOpen}
+                  onClick={() => {
+                    setIsDropdownOpen(false);
+                    setIsDischargeTypeListOpen(false);
+                    setIsSelectedWardListOpen(prev => !prev);
+                  }}
                   style={{
-                    position: 'absolute',
-                    top: 'calc(100% + 4px)',
-                    left: 0,
-                    right: 0,
-                    zIndex: 95,
-                    backgroundColor: '#ffffff',
-                    border: '2px solid #1d4ed8',
+                    width: '100%',
+                    padding: '0.7rem 0.85rem',
                     borderRadius: '10px',
-                    boxShadow: '0 12px 24px rgba(15, 23, 42, 0.2)',
-                    maxHeight: '280px',
-                    overflowY: 'auto'
+                    border: isSelectedWardListOpen ? '2px solid #1d4ed8' : '1.5px solid #cbd5e1',
+                    fontSize: '0.94rem',
+                    fontWeight: 800,
+                    backgroundColor: '#f8fafc',
+                    color: '#0f172a',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    boxSizing: 'border-box'
                   }}
                 >
-                  {STANDARD_WARD_LIST.map((w) => {
-                    const isCurrentSelected = selectedWard === w;
-                    return (
-                      <div
-                        key={w}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          handleSelectWardChange(w);
-                        }}
-                        style={{
-                          padding: '0.62rem 0.95rem',
-                          cursor: 'pointer',
-                          borderBottom: '1px solid #f1f5f9',
-                          fontSize: '0.93rem',
-                          fontWeight: isCurrentSelected ? 800 : 600,
-                          backgroundColor: isCurrentSelected ? '#eff6ff' : '#ffffff',
-                          color: isCurrentSelected ? '#1d4ed8' : '#0f172a',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between'
-                        }}
-                      >
-                        <span>{w}</span>
-                        {isCurrentSelected && <span style={{ color: '#1d4ed8', fontWeight: 900 }}>✓</span>}
-                      </div>
-                    );
-                  })}
+                  <span style={{ color: selectedWard ? '#0f172a' : '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {selectedWard || '-- Select Ward --'}
+                  </span>
+                  {isSelectedWardListOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                </button>
 
-                  {/* Separate Temporary Active Patients Label inside Ward Selection */}
+                {isSelectedWardListOpen && (
                   <div
+                    className="gh-listbox-dropdown"
                     style={{
-                      padding: '0.45rem 0.95rem',
-                      backgroundColor: '#fef3c7',
-                      borderTop: '2px solid #f59e0b',
-                      borderBottom: '1px solid #fcd34d',
-                      fontSize: '0.72rem',
-                      fontWeight: 900,
-                      color: '#92400e',
-                      letterSpacing: '0.4px',
-                      textTransform: 'uppercase'
+                      position: 'absolute',
+                      top: 'calc(100% + 4px)',
+                      left: 0,
+                      right: 0,
+                      zIndex: 95,
+                      backgroundColor: '#ffffff',
+                      border: '2px solid #1d4ed8',
+                      borderRadius: '10px',
+                      boxShadow: '0 12px 24px rgba(15, 23, 42, 0.2)',
+                      maxHeight: '280px',
+                      overflowY: 'auto'
                     }}
                   >
-                    Temporary Active Patients (Discharge Not Allowed)
+                    {STANDARD_WARD_LIST.map((w) => {
+                      const isCurrentSelected = selectedWard === w;
+                      return (
+                        <div
+                          key={w}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            handleSelectWardChange(w);
+                          }}
+                          style={{
+                            padding: '0.62rem 0.95rem',
+                            cursor: 'pointer',
+                            borderBottom: '1px solid #f1f5f9',
+                            fontSize: '0.93rem',
+                            fontWeight: isCurrentSelected ? 800 : 600,
+                            backgroundColor: isCurrentSelected ? '#eff6ff' : '#ffffff',
+                            color: isCurrentSelected ? '#1d4ed8' : '#0f172a',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between'
+                          }}
+                        >
+                          <span>{w}</span>
+                          {isCurrentSelected && <span style={{ color: '#1d4ed8', fontWeight: 900 }}>✓</span>}
+                        </div>
+                      );
+                    })}
+
+                    {/* Separate Temporary Active Patients Label inside Ward Selection — View Table opens full table modal */}
+                    <div
+                      style={{
+                        padding: '0.45rem 0.95rem',
+                        backgroundColor: '#fef3c7',
+                        borderTop: '2px solid #f59e0b',
+                        borderBottom: '1px solid #fcd34d',
+                        fontSize: '0.72rem',
+                        fontWeight: 900,
+                        color: '#92400e',
+                        letterSpacing: '0.4px',
+                        textTransform: 'uppercase'
+                      }}
+                    >
+                      Temporary Active Patients (Discharge Not Allowed)
+                    </div>
+                    <div
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setIsSelectedWardListOpen(false);
+                        setIsDropdownOpen(false);
+                        handleOpenTemporaryActiveModal();
+                      }}
+                      style={{
+                        padding: '0.65rem 0.95rem',
+                        cursor: 'pointer',
+                        fontSize: '0.9rem',
+                        fontWeight: 800,
+                        backgroundColor: '#fffbeb',
+                        color: '#b45309',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between'
+                      }}
+                    >
+                      <span>⏱️ Temporary Active Patients ({wcTempActiveList.length})</span>
+                      <span style={{ fontSize: '0.72rem', fontWeight: 800, backgroundColor: '#fee2e2', color: '#b91c1c', padding: '2px 7px', borderRadius: '999px' }}>
+                        View Table
+                      </span>
+                    </div>
                   </div>
-                  <div
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      setIsSelectedWardListOpen(false);
-                      setIsDropdownOpen(false);
-                      setShowTempActiveSectionInDischarge(true);
-                    }}
-                    style={{
-                      padding: '0.65rem 0.95rem',
-                      cursor: 'pointer',
-                      fontSize: '0.9rem',
-                      fontWeight: 800,
-                      backgroundColor: '#fffbeb',
-                      color: '#b45309',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between'
-                    }}
-                  >
-                    <span>⏱️ Temporary Active Patients ({wcTempActiveList.length})</span>
-                    <span style={{ fontSize: '0.72rem', fontWeight: 800, backgroundColor: '#fee2e2', color: '#b91c1c', padding: '2px 7px', borderRadius: '999px' }}>
-                      View Table
-                    </span>
-                  </div>
-                </div>
-              )}
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSelectedWardListOpen(false);
+                  setIsDropdownOpen(false);
+                  handleOpenTemporaryActiveModal();
+                }}
+                title="View Full Temporary Active Patients Table"
+                style={{
+                  padding: '0 0.72rem',
+                  borderRadius: '10px',
+                  border: '1.5px solid #f59e0b',
+                  backgroundColor: '#fffbeb',
+                  color: '#b45309',
+                  fontSize: '0.78rem',
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  flexShrink: 0
+                }}
+              >
+                <span>Temp.Act.Patient</span>
+                <span style={{ backgroundColor: '#fee2e2', color: '#b91c1c', padding: '1px 6px', borderRadius: '999px', fontSize: '0.72rem' }}>
+                  {wcTempActiveList.length}
+                </span>
+              </button>
             </div>
           </div>
         </div>
@@ -4807,7 +4839,7 @@ export default function DischargeStandalonePage() {
             position: 'fixed',
             inset: 0,
             backgroundColor: '#f8fafc',
-            zIndex: 10085,
+            zIndex: 20000,
             display: 'flex',
             flexDirection: 'column'
           }}
@@ -4957,6 +4989,36 @@ export default function DischargeStandalonePage() {
                   Clear
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (filteredDischargeIpPatients.length === 1) {
+                    const p = filteredDischargeIpPatients[0];
+                    const cleanId = (p.patientId || p.ipNumber || '').replace(`${ipPrefix}`, '').replace(/\D/g, '');
+                    setIpNumber(cleanId);
+                    setIsDropdownOpen(false);
+                    setIpFourDigitSearch('');
+                    handleFindPatient(null, p);
+                  } else if (ipFullScreenInputRef.current) {
+                    ipFullScreenInputRef.current.focus();
+                  }
+                }}
+                style={{
+                  padding: '0 1.1rem',
+                  backgroundColor: '#1d4ed8',
+                  color: '#ffffff',
+                  border: 'none',
+                  fontWeight: 800,
+                  fontSize: '0.92rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+              >
+                <Search size={17} />
+                <span>Search</span>
+              </button>
             </div>
 
             <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#1e3a8a' }}>
