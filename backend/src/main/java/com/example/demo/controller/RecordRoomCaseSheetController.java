@@ -212,4 +212,69 @@ public class RecordRoomCaseSheetController {
                 .body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Failed to save case sheet receiving entry."));
         }
     }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<Map<String, Object>> updateReceived(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        try {
+            String receivingDate = body.getOrDefault("receivingDate", "").trim();
+            String dischargeType = body.getOrDefault("dischargeType", "").trim();
+            String normPrefix = normalizePrefix(body.getOrDefault("prefixCode", ""));
+            String destTable = PREFIX_TABLE_MAP.get(normPrefix);
+            String serialFrom = body.getOrDefault("serialFrom", "").trim();
+            String serialTo = body.getOrDefault("serialTo", "").trim();
+            String ipFrom = body.getOrDefault("ipFrom", "").trim();
+            String patientNameFrom = body.getOrDefault("patientNameFrom", "").trim();
+            String ipTo = body.getOrDefault("ipTo", "").trim();
+            String patientNameTo = body.getOrDefault("patientNameTo", "").trim();
+            String boxNumber = body.getOrDefault("boxNumber", "").trim();
+            String cupboardNumber = body.getOrDefault("cupboardNumber", "").trim();
+            String layerNumber = body.getOrDefault("layerNumber", "").trim();
+
+            if (destTable == null) {
+                return ResponseEntity.badRequest().body(Map.of(
+                    "error", "Invalid Prefix. Only existing Antigravity prefixes (GEN-, MAT-, MLC-, INSU-, DEA-) are allowed."
+                ));
+            }
+            if (receivingDate.isEmpty() || dischargeType.isEmpty()
+                    || serialFrom.isEmpty() || serialTo.isEmpty()
+                    || boxNumber.isEmpty() || cupboardNumber.isEmpty() || layerNumber.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of(
+                    "error", "Please fill all mandatory Receiving Date, Case Sheet Serial No. (From-To), and Storage Location fields."
+                ));
+            }
+
+            int updated = jdbcTemplate.update(
+                "UPDATE record_room_case_sheet_received SET "
+                + "receiving_date = ?, discharge_type = ?, prefix_code = ?, destination_table = ?, "
+                + "serial_from = ?, serial_to = ?, ip_from = ?, patient_name_from = ?, ip_to = ?, patient_name_to = ?, "
+                + "box_number = ?, cupboard_number = ?, layer_number = ? WHERE id = ?",
+                receivingDate, dischargeType, normPrefix, destTable,
+                serialFrom, serialTo, ipFrom, patientNameFrom, ipTo, patientNameTo,
+                boxNumber, cupboardNumber, layerNumber, id
+            );
+            if (updated == 0) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Record not found."));
+            }
+
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("id", id);
+            out.put("receivingDate", receivingDate);
+            out.put("dischargeType", dischargeType);
+            out.put("prefixCode", normPrefix);
+            out.put("destinationTable", destTable);
+            out.put("serialFrom", serialFrom);
+            out.put("serialTo", serialTo);
+            out.put("ipFrom", ipFrom);
+            out.put("patientNameFrom", patientNameFrom);
+            out.put("ipTo", ipTo);
+            out.put("patientNameTo", patientNameTo);
+            out.put("boxNumber", boxNumber);
+            out.put("cupboardNumber", cupboardNumber);
+            out.put("layerNumber", layerNumber);
+            return ResponseEntity.ok(out);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Failed to update case sheet receiving entry."));
+        }
+    }
 }

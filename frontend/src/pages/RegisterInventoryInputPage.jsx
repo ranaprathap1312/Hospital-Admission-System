@@ -11,7 +11,19 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import tnLogo from '../../asserts/tn_logo.jpg';
 
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
 const DEPARTMENTS_LIST = [
+  'M1 Ward',
+  'M2 Ward',
+  'F1 Ward',
+  'F2 Ward',
+  'Labour Ward',
+  'PS Ward',
+  'Children Ward',
+  'Eye Ward',
+  'HD Unit',
+  'Maternity Ward',
   'Administration',
   'Accounts',
   'Accounts / Billing',
@@ -40,6 +52,11 @@ const WARDS_LIST = [
   'F1 Ward',
   'F2 Ward',
   'Labour Ward',
+  'PS Ward',
+  'Children Ward',
+  'Eye Ward',
+  'HD Unit',
+  'Maternity Ward',
   'Male Medical Ward - 1',
   'Male Medical Ward - 2',
   'Female Medical Ward - 1',
@@ -64,6 +81,7 @@ const DESIGNATIONS_LIST = [
   'Nursing Superintendent',
   'Nursing Officer',
   'Staff Nurse',
+  'Test Staff Nurse',
   'Office Superintendent',
   'Junior Administrative Officer (JAO)',
   'Store Keeper',
@@ -187,7 +205,7 @@ const RegisterInventoryInputPage = () => {
   const fetchMasterRecords = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/record-room-inventory');
+      const res = await fetch(`${API_BASE_URL}/api/record-room-inventory`);
       if (res.ok) {
         const data = await res.json();
         if (data && Array.isArray(data.records)) {
@@ -414,7 +432,7 @@ const RegisterInventoryInputPage = () => {
           source: entryDeviceMode === 'COMPUTER' ? 'REGISTER_INPUT_COMPUTER' : 'REGISTER_INPUT'
         };
 
-        const res = await fetch('/api/record-room-inventory', {
+        const res = await fetch(`${API_BASE_URL}/api/record-room-inventory`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)

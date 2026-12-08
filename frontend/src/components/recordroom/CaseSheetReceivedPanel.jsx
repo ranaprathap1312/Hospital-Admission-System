@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Calendar, Save, RotateCcw, X, Info, User, FileText, Box, Archive, Layers, CheckCircle2, RefreshCw, Printer } from 'lucide-react';
+import { Calendar, Save, RotateCcw, X, Info, User, FileText, Box, Archive, Layers, CheckCircle2, RefreshCw, Printer, Search, Edit3 } from 'lucide-react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -45,6 +45,10 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [toastMsg, setToastMsg] = useState('');
+  const [editingId, setEditingId] = useState(null);
+  const [searchModalOpen, setSearchModalOpen] = useState(false);
+  const [searchBoxQuery, setSearchBoxQuery] = useState('');
+  const [searchTextQuery, setSearchTextQuery] = useState('');
   const [receivedList, setReceivedList] = useState(() => {
     try {
       const raw = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) || '[]');
@@ -101,6 +105,7 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
   };
 
   const handleClearCaseSheetOnly = () => {
+    setEditingId(null);
     setSerialFrom('');
     setSerialTo('');
     setIpFrom('');
@@ -112,6 +117,52 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
       if (serialFromInputRef.current) serialFromInputRef.current.focus();
     }, 40);
   };
+
+  const handleLoadForEdit = (row) => {
+    if (!row) return;
+    setEditingId(row.id ?? null);
+    setReceivingDate(row.receivingDate || getTodayIso());
+    setPrefixCode(row.prefixCode || 'GEN-');
+    setSerialFrom(String(row.serialFrom || ''));
+    setSerialTo(String(row.serialTo || ''));
+    setIpFrom(String(row.ipFrom || ''));
+    setPatientNameFrom(String(row.patientNameFrom || ''));
+    setIpTo(String(row.ipTo || ''));
+    setPatientNameTo(String(row.patientNameTo || ''));
+    setBoxNumber(String(row.boxNumber || '1'));
+    setCupboardNumber(String(row.cupboardNumber || '1'));
+    setLayerNumber(String(row.layerNumber || '1'));
+    setErrorMsg('');
+    setSearchModalOpen(false);
+    showToast(`✎ Loaded Box No. ${row.boxNumber} (${row.prefixCode}${row.serialFrom}–${row.serialTo}) for editing.`);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const filteredSearchRows = receivedList.filter((row) => {
+    const bq = searchBoxQuery.trim().toLowerCase();
+    const tq = searchTextQuery.trim().toLowerCase();
+    if (bq && !String(row.boxNumber || '').toLowerCase().includes(bq)) return false;
+    if (tq) {
+      const hay = [
+        row.boxNumber,
+        row.cupboardNumber,
+        row.layerNumber,
+        row.prefixCode,
+        row.serialFrom,
+        row.serialTo,
+        row.ipFrom,
+        row.patientNameFrom,
+        row.ipTo,
+        row.patientNameTo,
+        row.receivingDate
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(tq)) return false;
+    }
+    return true;
+  });
 
   const handlePrintStorageLabel = (bNo = boxNumber, cNo = cupboardNumber, lNo = layerNumber) => {
     const safeBox = String(bNo || '1').replace(/[<>&"]/g, '');
@@ -295,15 +346,21 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
     };
 
     setSaving(true);
+    const isEditing = editingId !== null && !String(editingId).startsWith('local-');
     try {
-      const res = await fetch(`${API_BASE_URL}/api/record-room/case-sheet-received`, {
-        method: 'POST',
+      const url = isEditing
+        ? `${API_BASE_URL}/api/record-room/case-sheet-received/${editingId}`
+        : `${API_BASE_URL}/api/record-room/case-sheet-received`;
+      const res = await fetch(url, {
+        method: isEditing ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
       if (res.ok) {
         const saved = await res.json();
-        const nextList = [saved, ...receivedList];
+        const nextList = editingId !== null
+          ? receivedList.map((r) => (String(r.id) === String(editingId) ? saved : r))
+          : [saved, ...receivedList];
         setReceivedList(nextList);
         localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(nextList));
       } else {
@@ -313,23 +370,33 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
           setSaving(false);
           return;
         }
-        // Fallback local save while backend deploys
-        const localItem = { id: `local-${Date.now()}`, ...payload };
-        const nextList = [localItem, ...receivedList];
+        const localItem = { id: editingId || `local-${Date.now()}`, ...payload };
+        const nextList = editingId !== null
+          ? receivedList.map((r) => (String(r.id) === String(editingId) ? localItem : r))
+          : [localItem, ...receivedList];
         setReceivedList(nextList);
         localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(nextList));
       }
 
       // Workflow 2 -> 3 -> 4 -> 2:
-      // Keep Receiving Date, Discharge Type, and Storage Location ready; clear Case Sheet range & auto-focus Serial From!
-      showToast(`✓ Saved Case Sheet ${prefixCode} (${serialFrom} – ${serialTo}) → Ready for next entry!`);
+      showToast(
+        editingId !== null
+          ? `✓ Updated Box No. ${boxNumber} (${prefixCode}${serialFrom} – ${serialTo})!`
+          : `✓ Saved Case Sheet ${prefixCode} (${serialFrom} – ${serialTo}) → Ready for next entry!`
+      );
       handleClearCaseSheetOnly();
     } catch {
-      const localItem = { id: `local-${Date.now()}`, ...payload };
-      const nextList = [localItem, ...receivedList];
+      const localItem = { id: editingId || `local-${Date.now()}`, ...payload };
+      const nextList = editingId !== null
+        ? receivedList.map((r) => (String(r.id) === String(editingId) ? localItem : r))
+        : [localItem, ...receivedList];
       setReceivedList(nextList);
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(nextList));
-      showToast(`✓ Saved locally (${prefixCode} ${serialFrom} – ${serialTo}) → Ready for next entry!`);
+      showToast(
+        editingId !== null
+          ? `✓ Updated locally (Box No. ${boxNumber})!`
+          : `✓ Saved locally (${prefixCode} ${serialFrom} – ${serialTo}) → Ready for next entry!`
+      );
       handleClearCaseSheetOnly();
     } finally {
       setSaving(false);
@@ -361,23 +428,64 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
         </div>
 
         <div style={{ padding: '1.1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {/* STEP 1 (TOP): Receiving Date */}
-          <div style={{ backgroundColor: '#fef9c3', border: '1.5px solid #fde047', borderRadius: '9px', padding: '0.7rem 1rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '14px' }}>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontWeight: 900, fontSize: '0.92rem', color: '#0f2d5c' }}>
-              <Calendar size={18} color="#1d4ed8" />
-              <span>Receiving Date / பெறுதல் தேதி <span style={{ color: '#dc2626' }}>*</span></span>
-            </label>
-            <input
-              type="date"
-              value={receivingDate}
-              onChange={(e) => setReceivingDate(e.target.value)}
-              required
-              style={{ padding: '0.48rem 0.8rem', borderRadius: '7px', border: '1.5px solid #94a3b8', fontSize: '0.95rem', fontWeight: 800, color: '#0f172a', backgroundColor: '#ffffff' }}
-            />
-            <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#854d0e' }}>
-              ({formatIsoToDmy(receivingDate)})
-            </span>
+          {/* STEP 1 (TOP): Receiving Date + Search Register (Box No.) */}
+          <div style={{ backgroundColor: '#fef9c3', border: '1.5px solid #fde047', borderRadius: '9px', padding: '0.7rem 1rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '14px' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontWeight: 900, fontSize: '0.92rem', color: '#0f2d5c' }}>
+                <Calendar size={18} color="#1d4ed8" />
+                <span>Receiving Date / பெறுதல் தேதி <span style={{ color: '#dc2626' }}>*</span></span>
+              </label>
+              <input
+                type="date"
+                value={receivingDate}
+                onChange={(e) => setReceivingDate(e.target.value)}
+                required
+                style={{ padding: '0.48rem 0.8rem', borderRadius: '7px', border: '1.5px solid #94a3b8', fontSize: '0.95rem', fontWeight: 800, color: '#0f172a', backgroundColor: '#ffffff' }}
+              />
+              <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#854d0e' }}>
+                ({formatIsoToDmy(receivingDate)})
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSearchModalOpen(true)}
+              style={{
+                backgroundColor: '#0f172a',
+                color: '#ffffff',
+                border: '1.5px solid #334155',
+                borderRadius: '8px',
+                padding: '0.48rem 1rem',
+                fontWeight: 800,
+                fontSize: '0.84rem',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                boxShadow: '0 2px 8px rgba(15, 23, 42, 0.25)'
+              }}
+              title="Search saved Case Sheet entries by Box No. / Serial No. / IP No."
+            >
+              <Search size={16} />
+              <span style={{ textAlign: 'left', lineHeight: 1.15 }}>
+                Search Register
+                <span style={{ display: 'block', fontSize: '0.7rem', color: '#cbd5e1', fontWeight: 700 }}>(பதிவேடு தேடல் — Box No.)</span>
+              </span>
+            </button>
           </div>
+
+          {editingId !== null && (
+            <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #3b82f6', borderRadius: '8px', padding: '0.55rem 0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', color: '#1e3a8a', fontWeight: 800, fontSize: '0.85rem' }}>
+              <span>✎ Editing Saved Record (Box No. {boxNumber} • {prefixCode}{serialFrom} – {serialTo})</span>
+              <button
+                type="button"
+                onClick={handleClearCaseSheetOnly}
+                style={{ backgroundColor: '#ffffff', color: '#dc2626', border: '1.5px solid #fca5a5', borderRadius: '6px', padding: '3px 10px', fontWeight: 800, fontSize: '0.78rem', cursor: 'pointer' }}
+              >
+                Cancel Edit
+              </button>
+            </div>
+          )}
 
           {/* SECTION 1 (Step 2 in 2->3->4->2): Case Sheet Details */}
           <div style={{ border: '1.5px solid #bfdbfe', borderRadius: '10px', overflow: 'hidden' }}>
@@ -534,39 +642,57 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
                 <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '4px' }}>
                   <Box size={15} color="#1d4ed8" /> Box No. / பெட்டி எண் <span style={{ color: '#dc2626' }}>*</span>
                 </label>
-                <select
+                <input
+                  type="text"
+                  list="rr-box-options"
                   value={boxNumber}
+                  onFocus={(e) => e.target.select()}
                   onChange={(e) => setBoxNumber(e.target.value)}
-                  style={{ width: '100%', padding: '0.52rem 0.7rem', borderRadius: '7px', border: '1.5px solid #94a3b8', fontSize: '0.92rem', fontWeight: 800, backgroundColor: '#ffffff' }}
-                >
-                  {BOX_OPTIONS.map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
+                  placeholder="Type or select Box No."
+                  required
+                  style={{ width: '100%', padding: '0.52rem 0.7rem', borderRadius: '7px', border: '1.5px solid #2563eb', fontSize: '0.92rem', fontWeight: 800, backgroundColor: '#ffffff', color: '#0f172a', boxSizing: 'border-box' }}
+                />
+                <datalist id="rr-box-options">
+                  {BOX_OPTIONS.map((n) => <option key={n} value={n} />)}
+                </datalist>
               </div>
 
               <div>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '4px' }}>
                   <Archive size={15} color="#1d4ed8" /> Cupboard No. / அலமாரி எண் <span style={{ color: '#dc2626' }}>*</span>
                 </label>
-                <select
+                <input
+                  type="text"
+                  list="rr-cupboard-options"
                   value={cupboardNumber}
+                  onFocus={(e) => e.target.select()}
                   onChange={(e) => setCupboardNumber(e.target.value)}
-                  style={{ width: '100%', padding: '0.52rem 0.7rem', borderRadius: '7px', border: '1.5px solid #94a3b8', fontSize: '0.92rem', fontWeight: 800, backgroundColor: '#ffffff' }}
-                >
-                  {CUPBOARD_OPTIONS.map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
+                  placeholder="Type or select Cupboard No."
+                  required
+                  style={{ width: '100%', padding: '0.52rem 0.7rem', borderRadius: '7px', border: '1.5px solid #94a3b8', fontSize: '0.92rem', fontWeight: 800, backgroundColor: '#ffffff', color: '#0f172a', boxSizing: 'border-box' }}
+                />
+                <datalist id="rr-cupboard-options">
+                  {CUPBOARD_OPTIONS.map((n) => <option key={n} value={n} />)}
+                </datalist>
               </div>
 
               <div>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '4px' }}>
                   <Layers size={15} color="#1d4ed8" /> Layer No. / அடுக்கு எண் <span style={{ color: '#dc2626' }}>*</span>
                 </label>
-                <select
+                <input
+                  type="text"
+                  list="rr-layer-options"
                   value={layerNumber}
+                  onFocus={(e) => e.target.select()}
                   onChange={(e) => setLayerNumber(e.target.value)}
-                  style={{ width: '100%', padding: '0.52rem 0.7rem', borderRadius: '7px', border: '1.5px solid #94a3b8', fontSize: '0.92rem', fontWeight: 800, backgroundColor: '#ffffff' }}
-                >
-                  {LAYER_OPTIONS.map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
+                  placeholder="Type or select Layer No."
+                  required
+                  style={{ width: '100%', padding: '0.52rem 0.7rem', borderRadius: '7px', border: '1.5px solid #94a3b8', fontSize: '0.92rem', fontWeight: 800, backgroundColor: '#ffffff', color: '#0f172a', boxSizing: 'border-box' }}
+                />
+                <datalist id="rr-layer-options">
+                  {LAYER_OPTIONS.map((n) => <option key={n} value={n} />)}
+                </datalist>
               </div>
             </div>
           </div>
@@ -611,7 +737,7 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
               }}
             >
               <Save size={17} />
-              <span>{saving ? 'Saving...' : 'Save / பதிவு'}</span>
+              <span>{saving ? 'Saving...' : editingId !== null ? 'Update / புதுப்பி' : 'Save / பதிவு'}</span>
             </button>
 
             <button
@@ -709,18 +835,19 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
                 <th style={{ padding: '7px 10px' }}>From IP / Name</th>
                 <th style={{ padding: '7px 10px' }}>To IP / Name</th>
                 <th style={{ padding: '7px 10px' }}>Storage (Box / Cupboard / Layer)</th>
+                <th style={{ padding: '7px 10px', textAlign: 'center' }}>Action</th>
               </tr>
             </thead>
             <tbody>
               {receivedList.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontWeight: 600 }}>
+                  <td colSpan={8} style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontWeight: 600 }}>
                     No Case Sheet Received entries recorded yet.
                   </td>
                 </tr>
               ) : (
                 receivedList.map((row, idx) => (
-                  <tr key={row.id || idx} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                  <tr key={row.id || idx} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: String(editingId) === String(row.id) ? '#eff6ff' : idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
                     <td style={{ padding: '7px 10px', fontWeight: 700, color: '#64748b' }}>{idx + 1}</td>
                     <td style={{ padding: '7px 10px', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatIsoToDmy(row.receivingDate)}</td>
                     <td style={{ padding: '7px 10px', fontWeight: 800, color: '#1d4ed8' }}>{row.prefixCode}</td>
@@ -736,6 +863,23 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
                     <td style={{ padding: '7px 10px', fontWeight: 800, color: '#166534', whiteSpace: 'nowrap' }}>
                       Box {row.boxNumber} • Cupboard {row.cupboardNumber} • Layer {row.layerNumber}
                     </td>
+                    <td style={{ padding: '7px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleLoadForEdit(row)}
+                        style={{ backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd', borderRadius: '6px', padding: '3px 9px', fontSize: '0.76rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', marginRight: '5px' }}
+                      >
+                        <Edit3 size={12} /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePrintStorageLabel(row.boxNumber, row.cupboardNumber, row.layerNumber)}
+                        style={{ backgroundColor: '#fef9c3', color: '#854d0e', border: '1px solid #facc15', borderRadius: '6px', padding: '3px 8px', fontSize: '0.76rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        title="Print Storage Label"
+                      >
+                        <Printer size={12} /> Label
+                      </button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -743,6 +887,121 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
           </table>
         </div>
       </div>
+
+      {/* Search Register (Box No.) Modal */}
+      {searchModalOpen && (
+        <div
+          onClick={() => setSearchModalOpen(false)}
+          style={{ position: 'fixed', inset: 0, zIndex: 10050, backgroundColor: 'rgba(15, 23, 42, 0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: 'min(980px, 96vw)', maxHeight: '88vh', backgroundColor: '#ffffff', borderRadius: '12px', border: '2px solid #1d4ed8', boxShadow: '0 20px 50px rgba(0,0,0,0.35)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+          >
+            <div style={{ background: 'linear-gradient(90deg, #0f172a 0%, #1e3a8a 100%)', color: '#ffffff', padding: '0.8rem 1.1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 900, fontSize: '1rem' }}>
+                <Search size={18} />
+                <span>Search Register (பதிவேடு தேடல்) — Search by Box No. / Serial No. / IP No.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSearchModalOpen(false)}
+                style={{ backgroundColor: 'rgba(255,255,255,0.18)', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontWeight: 900, cursor: 'pointer' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ padding: '0.85rem 1.1rem', backgroundColor: '#f8fafc', borderBottom: '1px solid #cbd5e1', display: 'grid', gridTemplateColumns: '220px 1fr auto', gap: '10px', alignItems: 'end' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '3px' }}>
+                  Box No. / பெட்டி எண்
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={searchBoxQuery}
+                  onChange={(e) => setSearchBoxQuery(e.target.value)}
+                  placeholder="Enter Box No. (e.g. 1, 12)..."
+                  style={{ width: '100%', padding: '0.48rem 0.7rem', borderRadius: '7px', border: '1.5px solid #2563eb', fontWeight: 800, fontSize: '0.9rem', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '3px' }}>
+                  Serial No. / IP No. / Patient Name / Prefix
+                </label>
+                <input
+                  type="text"
+                  value={searchTextQuery}
+                  onChange={(e) => setSearchTextQuery(e.target.value)}
+                  placeholder="Search GEN-, Serial No., IP No., or Patient Name..."
+                  style={{ width: '100%', padding: '0.48rem 0.7rem', borderRadius: '7px', border: '1.5px solid #94a3b8', fontWeight: 700, fontSize: '0.9rem', boxSizing: 'border-box' }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => { setSearchBoxQuery(''); setSearchTextQuery(''); }}
+                style={{ padding: '0.48rem 0.9rem', borderRadius: '7px', border: '1.5px solid #94a3b8', backgroundColor: '#ffffff', color: '#334155', fontWeight: 800, cursor: 'pointer' }}
+              >
+                Clear
+              </button>
+            </div>
+
+            <div style={{ flex: 1, overflow: 'auto', padding: '0.75rem 1.1rem' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#e2e8f0', color: '#0f2d5c' }}>
+                    <th style={{ padding: '7px 8px' }}>Box No.</th>
+                    <th style={{ padding: '7px 8px' }}>Cupboard / Layer</th>
+                    <th style={{ padding: '7px 8px' }}>Date</th>
+                    <th style={{ padding: '7px 8px' }}>Prefix &amp; Serial</th>
+                    <th style={{ padding: '7px 8px' }}>From / To IP &amp; Name</th>
+                    <th style={{ padding: '7px 8px', textAlign: 'center' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredSearchRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                        No matching Case Sheet Received records found.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredSearchRows.map((row, idx) => (
+                      <tr key={row.id || idx} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                        <td style={{ padding: '7px 8px', fontWeight: 900, color: '#1d4ed8', fontSize: '0.92rem' }}>Box {row.boxNumber}</td>
+                        <td style={{ padding: '7px 8px', fontWeight: 700, color: '#166534' }}>Cup {row.cupboardNumber} • Layer {row.layerNumber}</td>
+                        <td style={{ padding: '7px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatIsoToDmy(row.receivingDate)}</td>
+                        <td style={{ padding: '7px 8px', fontWeight: 800, fontFamily: 'monospace' }}>{row.prefixCode}{row.serialFrom} – {row.serialTo}</td>
+                        <td style={{ padding: '7px 8px' }}>
+                          <div><strong>{row.ipFrom || '—'}</strong> {row.patientNameFrom ? `(${row.patientNameFrom})` : ''}</div>
+                          <div><strong>{row.ipTo || '—'}</strong> {row.patientNameTo ? `(${row.patientNameTo})` : ''}</div>
+                        </td>
+                        <td style={{ padding: '7px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleLoadForEdit(row)}
+                            style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', marginRight: '5px' }}
+                          >
+                            <Edit3 size={12} /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePrintStorageLabel(row.boxNumber, row.cupboardNumber, row.layerNumber)}
+                            style={{ backgroundColor: '#facc15', color: '#7c2d12', border: '1px solid #eab308', borderRadius: '6px', padding: '4px 9px', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                          >
+                            <Printer size={12} /> Label
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
