@@ -607,7 +607,7 @@ function AppLayout() {
             </PaidBillProtectedRoute>
           } />
 
-          {/* Dedicated Patient Summary Portal (Patient Records) */}
+          {/* Dedicated Patient Summary Portal (Replaced with Discharge Summary Entry) */}
           <Route path="/patient-search" element={<ErrorBoundary><PatientSearchPage /></ErrorBoundary>} />
           <Route path="/discharge-summary-entry" element={<ErrorBoundary><DischargeSummaryEntryPage /></ErrorBoundary>} />
           <Route path="/discharge-summary-entry/:patientId" element={<ErrorBoundary><DischargeSummaryEntryPage /></ErrorBoundary>} />
@@ -615,7 +615,7 @@ function AppLayout() {
           <Route path="/patient-summary-dashboard" element={
             <PatientSummaryProtectedRoute>
               <ErrorBoundary>
-                <PatientSummaryDashboard />
+                <DischargeSummaryEntryPage />
               </ErrorBoundary>
             </PatientSummaryProtectedRoute>
           } />

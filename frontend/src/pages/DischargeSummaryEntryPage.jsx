@@ -196,28 +196,40 @@ const DischargeSummaryEntryPage = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Load patient by route param if not passed via location.state
+  // Load patient by route param if not passed via location.state;
+  // if opened directly (e.g. from Patient Summary), auto-load the latest admitted patient
   useEffect(() => {
-    if (!routePatientId) return;
-    if (patient && String(patient.patientId) === decodeURIComponent(routePatientId)) return;
+    if (patient) return;
 
-    const loadById = async () => {
+    const loadInitial = async () => {
       setLoadingPatient(true);
       try {
-        const cleanId = decodeURIComponent(routePatientId);
-        const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${encodeURIComponent(cleanId)}`);
-        if (res.ok) {
-          const data = await res.json();
-          setPatient(data);
-          if (data.wardName) setSelectedWard(data.wardName);
-        } else {
-          // Fallback search via portal-search
+        if (routePatientId) {
+          const cleanId = decodeURIComponent(routePatientId);
+          const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${encodeURIComponent(cleanId)}`);
+          if (res.ok) {
+            const data = await res.json();
+            setPatient(data);
+            if (data.wardName) setSelectedWard(data.wardName);
+            return;
+          }
           const sRes = await fetch(`${API_BASE_URL}/api/patients/portal-search?scope=ALL&field=patientId&query=${encodeURIComponent(cleanId)}&size=1`);
           if (sRes.ok) {
             const sData = await sRes.json();
             if (Array.isArray(sData.content) && sData.content.length > 0) {
               setPatient(sData.content[0]);
               if (sData.content[0].wardName) setSelectedWard(sData.content[0].wardName);
+              return;
+            }
+          }
+        } else {
+          const latestRes = await fetch(`${API_BASE_URL}/api/patients/portal-search?scope=ACTIVE&sort=LATEST&size=1`);
+          if (latestRes.ok) {
+            const latestData = await latestRes.json();
+            if (Array.isArray(latestData.content) && latestData.content.length > 0) {
+              setPatient(latestData.content[0]);
+              if (latestData.content[0].wardName) setSelectedWard(latestData.content[0].wardName);
+              return;
             }
           }
         }
@@ -227,7 +239,7 @@ const DischargeSummaryEntryPage = () => {
         setLoadingPatient(false);
       }
     };
-    loadById();
+    loadInitial();
   }, [routePatientId]);
 
   // Load saved draft whenever active patient changes
