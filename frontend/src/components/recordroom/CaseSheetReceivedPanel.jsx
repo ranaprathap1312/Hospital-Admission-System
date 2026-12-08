@@ -3,13 +3,13 @@ import { Calendar, Save, RotateCcw, X, Info, User, FileText, Box, Archive, Layer
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-// Only existing Antigravity Prefixes / Codes (GEN, MAT, MLC, INSU, DEA)
+// Strictly ONLY the 5 existing Antigravity Prefixes & Destination Table Mapping
 const ANTIGRAVITY_DISCHARGE_TYPES = [
-  { prefix: 'MAT', label: 'MAT – Maternity / Labour Ward Case' },
-  { prefix: 'GEN', label: 'GEN – General Side Discharge' },
-  { prefix: 'MLC', label: 'MLC – Medico-Legal Case' },
-  { prefix: 'INSU', label: 'INSU – Insurance / CMCHIS Block Case' },
-  { prefix: 'DEA', label: 'DEA – Death Case' }
+  { prefix: 'GEN-', table: 'general_side_discharge', label: 'GEN- — General Side Discharge' },
+  { prefix: 'MAT-', table: 'maternity_block_discharge', label: 'MAT- — Maternity Block Discharge' },
+  { prefix: 'MLC-', table: 'mlc_discharge', label: 'MLC- — Medico-Legal Case (MLC)' },
+  { prefix: 'INSU-', table: 'insurance_block_discharge', label: 'INSU- — Insurance / CMCHIS Block Discharge' },
+  { prefix: 'DEA-', table: 'death_discharge', label: 'DEA- — Death Discharge' }
 ];
 
 const BOX_OPTIONS = Array.from({ length: 200 }, (_, i) => String(i + 1));
@@ -31,7 +31,7 @@ const formatIsoToDmy = (val) => {
 
 const CaseSheetReceivedPanel = ({ onClose }) => {
   const [receivingDate, setReceivingDate] = useState(getTodayIso());
-  const [prefixCode, setPrefixCode] = useState('MAT');
+  const [prefixCode, setPrefixCode] = useState('GEN-');
   const [serialFrom, setSerialFrom] = useState('');
   const [serialTo, setSerialTo] = useState('');
   const [ipFrom, setIpFrom] = useState('');
@@ -255,31 +255,41 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
                       <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#475569', marginBottom: '3px' }}>
                         From / முதல் எண் <span style={{ color: '#dc2626' }}>*</span>
                       </div>
-                      <input
-                        ref={serialFromInputRef}
-                        type="text"
-                        value={serialFrom}
-                        onChange={(e) => setSerialFrom(e.target.value)}
-                        onBlur={() => lookupSerial(prefixCode, serialFrom, 'FROM')}
-                        placeholder="e.g. 1"
-                        required
-                        style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '7px', border: '1.5px solid #94a3b8', fontSize: '0.95rem', fontWeight: 800, boxSizing: 'border-box' }}
-                      />
+                      <div style={{ display: 'flex', border: '1.5px solid #94a3b8', borderRadius: '7px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                        <span style={{ padding: '0.55rem 0.65rem', backgroundColor: '#e0f2fe', color: '#0f2d5c', fontFamily: 'monospace', fontWeight: 900, fontSize: '0.92rem', borderRight: '1px solid #93c5fd', userSelect: 'none' }}>
+                          {prefixCode}
+                        </span>
+                        <input
+                          ref={serialFromInputRef}
+                          type="text"
+                          value={serialFrom}
+                          onChange={(e) => setSerialFrom(e.target.value.replace(/\D/g, ''))}
+                          onBlur={() => lookupSerial(prefixCode, serialFrom, 'FROM')}
+                          placeholder="e.g. 1"
+                          required
+                          style={{ flex: 1, minWidth: 0, padding: '0.55rem 0.7rem', border: 'none', outline: 'none', fontSize: '0.95rem', fontWeight: 800, boxSizing: 'border-box' }}
+                        />
+                      </div>
                     </div>
                     <span style={{ fontWeight: 900, fontSize: '1.2rem', color: '#475569', marginTop: '18px' }}>—</span>
                     <div>
                       <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#475569', marginBottom: '3px' }}>
                         To / வரை எண் <span style={{ color: '#dc2626' }}>*</span>
                       </div>
-                      <input
-                        type="text"
-                        value={serialTo}
-                        onChange={(e) => setSerialTo(e.target.value)}
-                        onBlur={() => lookupSerial(prefixCode, serialTo, 'TO')}
-                        placeholder="e.g. 500"
-                        required
-                        style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '7px', border: '1.5px solid #94a3b8', fontSize: '0.95rem', fontWeight: 800, boxSizing: 'border-box' }}
-                      />
+                      <div style={{ display: 'flex', border: '1.5px solid #94a3b8', borderRadius: '7px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                        <span style={{ padding: '0.55rem 0.65rem', backgroundColor: '#e0f2fe', color: '#0f2d5c', fontFamily: 'monospace', fontWeight: 900, fontSize: '0.92rem', borderRight: '1px solid #93c5fd', userSelect: 'none' }}>
+                          {prefixCode}
+                        </span>
+                        <input
+                          type="text"
+                          value={serialTo}
+                          onChange={(e) => setSerialTo(e.target.value.replace(/\D/g, ''))}
+                          onBlur={() => lookupSerial(prefixCode, serialTo, 'TO')}
+                          placeholder="e.g. 500"
+                          required
+                          style={{ flex: 1, minWidth: 0, padding: '0.55rem 0.7rem', border: 'none', outline: 'none', fontSize: '0.95rem', fontWeight: 800, boxSizing: 'border-box' }}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -352,7 +362,7 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
                   Antigravity (ஆண்டிகிராவிட்டி) சாப்ட்வேர்-இல் ஏற்கனவே பயன்படுத்தப்படும் Prefix / Code மட்டுமே பயன்படுத்த வேண்டும்.
                 </p>
                 <p style={{ margin: 0, fontWeight: 600, color: '#475569' }}>
-                  Use only the existing Prefix / Codes available in the Antigravity software (e.g. MAT, INC, MLC, DTH, GEN, INS). Existing Admission &amp; Discharge records are never modified.
+                  Use only the 5 existing Antigravity Prefixes (<strong>GEN-, MAT-, MLC-, INSU-, DEA-</strong>). Each prefix maintains its own independent serial sequence. Existing Discharge Records &amp; IP Numbers are never modified.
                 </p>
               </div>
             </div>

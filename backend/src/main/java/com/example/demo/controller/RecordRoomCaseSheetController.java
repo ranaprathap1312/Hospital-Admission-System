@@ -13,8 +13,25 @@ import java.util.*;
 @RequestMapping("/api/record-room/case-sheet-received")
 public class RecordRoomCaseSheetController {
 
+    // Exact 5 Antigravity Prefix -> Destination Database Table mapping (no new prefixes allowed)
+    private static final Map<String, String> PREFIX_TABLE_MAP = new LinkedHashMap<>();
+    static {
+        PREFIX_TABLE_MAP.put("GEN-", "general_side_discharge");
+        PREFIX_TABLE_MAP.put("MAT-", "maternity_block_discharge");
+        PREFIX_TABLE_MAP.put("MLC-", "mlc_discharge");
+        PREFIX_TABLE_MAP.put("INSU-", "insurance_block_discharge");
+        PREFIX_TABLE_MAP.put("DEA-", "death_discharge");
+    }
+
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    private String normalizePrefix(String raw) {
+        if (raw == null) return "";
+        String clean = raw.trim().toUpperCase();
+        if (!clean.endsWith("-")) clean = clean + "-";
+        return clean;
+    }
 
     @PostConstruct
     public void initTable() {
@@ -25,6 +42,7 @@ public class RecordRoomCaseSheetController {
                 + "receiving_date VARCHAR(30) NOT NULL, "
                 + "discharge_type VARCHAR(120) NOT NULL, "
                 + "prefix_code VARCHAR(30) NOT NULL, "
+                + "destination_table VARCHAR(80), "
                 + "serial_from VARCHAR(50) NOT NULL, "
                 + "serial_to VARCHAR(50) NOT NULL, "
                 + "ip_from VARCHAR(80), "
@@ -37,6 +55,7 @@ public class RecordRoomCaseSheetController {
                 + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
                 + ")"
             );
+            jdbcTemplate.execute("ALTER TABLE record_room_case_sheet_received ADD COLUMN IF NOT EXISTS destination_table VARCHAR(80)");
         } catch (Exception e) {
             System.err.println("Error initializing record_room_case_sheet_received table: " + e.getMessage());
         }
@@ -46,7 +65,7 @@ public class RecordRoomCaseSheetController {
     public ResponseEntity<List<Map<String, Object>>> listReceived() {
         try {
             List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT id, receiving_date, discharge_type, prefix_code, serial_from, serial_to, "
+                "SELECT id, receiving_date, discharge_type, prefix_code, destination_table, serial_from, serial_to, "
                 + "ip_from, patient_name_from, ip_to, patient_name_to, box_number, cupboard_number, layer_number, created_at "
                 + "FROM record_room_case_sheet_received ORDER BY id DESC LIMIT 500"
             );
@@ -57,6 +76,7 @@ public class RecordRoomCaseSheetController {
                 m.put("receivingDate", r.get("receiving_date"));
                 m.put("dischargeType", r.get("discharge_type"));
                 m.put("prefixCode", r.get("prefix_code"));
+                m.put("destinationTable", r.get("destination_table"));
                 m.put("serialFrom", r.get("serial_from"));
                 m.put("serialTo", r.get("serial_to"));
                 m.put("ipFrom", r.get("ip_from"));
@@ -75,7 +95,7 @@ public class RecordRoomCaseSheetController {
         }
     }
 
-    // Read-only lookup of existing Antigravity IP Number & Patient Name by Prefix + Serial Number (never modifies existing records)
+    // Read-only lookup directly in the mapped Destination Table (GEN-, MAT-, MLC-, INSU-, DEA-) without modifying existing records
     @GetMapping("/lookup")
     public ResponseEntity<Map<String, Object>> lookupByPrefixAndSerial(
             @RequestParam String prefix,
@@ -83,19 +103,39 @@ public class RecordRoomCaseSheetController {
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("found", false);
         try {
-            String p = prefix == null ? "" : prefix.trim().toUpperCase();
+            String normPrefix = normalizePrefix(prefix);
+            String destTable = PREFIX_TABLE_MAP.get(normPrefix);
             String s = serial == null ? "" : serial.trim();
-            if (p.isEmpty() || s.isEmpty()) {
+            if (destTable == null || s.isEmpty()) {
                 return ResponseEntity.ok(resp);
             }
-            String exact1 = p + "-" + s;
-            String padded4 = p + "-" + String.format("%04d", s.matches("\\d+") ? Integer.parseInt(s) : 0);
+
+            // 1. Primary read-only lookup by serial ID in the exact destination table
+            if (s.matches("^\\d+$")) {
+                Long serialId = Long.parseLong(s);
+                try {
+                    List<Map<String, Object>> destRows = jdbcTemplate.queryForList(
+                        "SELECT id, custom_patient_id, patient_name FROM " + destTable + " WHERE id = ? LIMIT 1",
+                        serialId
+                    );
+                    if (!destRows.isEmpty()) {
+                        Map<String, Object> r = destRows.get(0);
+                        resp.put("found", true);
+                        resp.put("ipNumber", r.get("custom_patient_id"));
+                        resp.put("patientName", r.get("patient_name"));
+                        resp.put("dischargeNumber", normPrefix + serialId);
+                        resp.put("destinationTable", destTable);
+                        return ResponseEntity.ok(resp);
+                    }
+                } catch (Exception ignored) {}
+            }
+
+            // 2. Fallback read-only lookup in discharge_entry by exact prefix + serial
+            String exact = normPrefix + s;
             List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 "SELECT custom_patient_id, patient_name, discharge_number FROM discharge_entry "
-                + "WHERE UPPER(TRIM(COALESCE(discharge_number, ''))) IN (?, ?) "
-                + "OR UPPER(TRIM(COALESCE(discharge_number, ''))) LIKE ? "
-                + "ORDER BY id DESC LIMIT 1",
-                exact1, padded4, p + "-%" + s
+                + "WHERE UPPER(TRIM(COALESCE(discharge_number, ''))) = ? ORDER BY id DESC LIMIT 1",
+                exact
             );
             if (!rows.isEmpty()) {
                 Map<String, Object> r = rows.get(0);
@@ -103,6 +143,7 @@ public class RecordRoomCaseSheetController {
                 resp.put("ipNumber", r.get("custom_patient_id"));
                 resp.put("patientName", r.get("patient_name"));
                 resp.put("dischargeNumber", r.get("discharge_number"));
+                resp.put("destinationTable", destTable);
             }
             return ResponseEntity.ok(resp);
         } catch (Exception e) {
@@ -115,7 +156,8 @@ public class RecordRoomCaseSheetController {
         try {
             String receivingDate = body.getOrDefault("receivingDate", "").trim();
             String dischargeType = body.getOrDefault("dischargeType", "").trim();
-            String prefixCode = body.getOrDefault("prefixCode", "").trim().toUpperCase();
+            String normPrefix = normalizePrefix(body.getOrDefault("prefixCode", ""));
+            String destTable = PREFIX_TABLE_MAP.get(normPrefix);
             String serialFrom = body.getOrDefault("serialFrom", "").trim();
             String serialTo = body.getOrDefault("serialTo", "").trim();
             String ipFrom = body.getOrDefault("ipFrom", "").trim();
@@ -126,19 +168,26 @@ public class RecordRoomCaseSheetController {
             String cupboardNumber = body.getOrDefault("cupboardNumber", "").trim();
             String layerNumber = body.getOrDefault("layerNumber", "").trim();
 
-            if (receivingDate.isEmpty() || dischargeType.isEmpty() || prefixCode.isEmpty()
+            if (destTable == null) {
+                return ResponseEntity.badRequest().body(Map.of(
+                    "error", "Invalid Prefix. Only existing Antigravity prefixes (GEN-, MAT-, MLC-, INSU-, DEA-) are allowed."
+                ));
+            }
+            if (receivingDate.isEmpty() || dischargeType.isEmpty()
                     || serialFrom.isEmpty() || serialTo.isEmpty()
                     || boxNumber.isEmpty() || cupboardNumber.isEmpty() || layerNumber.isEmpty()) {
-                return ResponseEntity.badRequest().body(Map.of("error", "Please fill all mandatory Receiving Date, Case Sheet Serial No. (From-To), and Storage Location fields."));
+                return ResponseEntity.badRequest().body(Map.of(
+                    "error", "Please fill all mandatory Receiving Date, Case Sheet Serial No. (From-To), and Storage Location fields."
+                ));
             }
 
             Long newId = jdbcTemplate.queryForObject(
                 "INSERT INTO record_room_case_sheet_received "
-                + "(receiving_date, discharge_type, prefix_code, serial_from, serial_to, "
+                + "(receiving_date, discharge_type, prefix_code, destination_table, serial_from, serial_to, "
                 + "ip_from, patient_name_from, ip_to, patient_name_to, box_number, cupboard_number, layer_number) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                 Long.class,
-                receivingDate, dischargeType, prefixCode, serialFrom, serialTo,
+                receivingDate, dischargeType, normPrefix, destTable, serialFrom, serialTo,
                 ipFrom, patientNameFrom, ipTo, patientNameTo, boxNumber, cupboardNumber, layerNumber
             );
 
@@ -146,7 +195,8 @@ public class RecordRoomCaseSheetController {
             out.put("id", newId);
             out.put("receivingDate", receivingDate);
             out.put("dischargeType", dischargeType);
-            out.put("prefixCode", prefixCode);
+            out.put("prefixCode", normPrefix);
+            out.put("destinationTable", destTable);
             out.put("serialFrom", serialFrom);
             out.put("serialTo", serialTo);
             out.put("ipFrom", ipFrom);
