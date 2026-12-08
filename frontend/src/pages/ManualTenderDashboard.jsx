@@ -6626,8 +6626,8 @@ export default function ManualTenderDashboard({
             </div>
           )}
 
-          {/* MINI INPUT SCREEN — Exact Bilingual Design (Opens Top Half-Height on clicking any Input Method; kept closed in Full Screen so full Quotation Table fills monitor) */}
-          {!currentManualRecord.isClearedState && Array.isArray(computedRows) && computedRows.length > 0 && qeMiniScreenOpen && (() => {
+          {/* MINI INPUT SCREEN — Exact Bilingual Design (Opens ONLY in Live View !refProp; fits 100% visibly at 100% Browser Zoom) */}
+          {!refProp && !currentManualRecord.isClearedState && Array.isArray(computedRows) && computedRows.length > 0 && qeMiniScreenOpen && (() => {
             const activeQeComp = (currentManualRecord.companies || []).find((c) => String(c.id) === String(qeCompanyId)) || (currentManualRecord.companies || [])[0];
             const compFullLabel = activeQeComp ? String(activeQeComp.name || activeQeComp.label || 'Company') : 'Company';
             const activeIdx = computedRows.findIndex((r) => String(r.id) === String(qeSelectedItemObj?.id));
@@ -6652,24 +6652,23 @@ export default function ManualTenderDashboard({
               miniFrom && miniTo
                 ? `${miniFrom}  to  ${miniTo}`
                 : currentManualRecord.quotationPeriod || `FY ${currentManualRecord.financialYear || '2026-2027'}`;
-            const isFloatingMini = qeMiniScreenOpen && !isComparativeFullScreen;
+            const isFloatingMini = qeMiniScreenOpen && !isLiveFullScreen;
             return (
             <div
               style={
                 isFloatingMini
                   ? {
                       position: 'fixed',
-                      top: 0,
+                      top: '6px',
                       left: '50%',
                       transform: 'translateX(-50%)',
                       zIndex: 99985,
-                      width: 'min(1080px, 98vw)',
-                      maxHeight: '62vh',
-                      overflowY: 'auto',
+                      width: 'min(1120px, 98vw)',
+                      maxHeight: 'calc(100vh - 12px)',
+                      overflow: 'hidden',
                       backgroundColor: '#ffffff',
                       border: '2.5px solid #1e40af',
-                      borderTop: 'none',
-                      borderRadius: '0 0 16px 16px',
+                      borderRadius: '14px',
                       boxShadow: '0 18px 48px rgba(15, 23, 42, 0.38)',
                       display: 'flex',
                       flexDirection: 'column',
@@ -6679,7 +6678,7 @@ export default function ManualTenderDashboard({
                       backgroundColor: '#ffffff',
                       border: '2px solid #1e40af',
                       borderRadius: '14px',
-                      marginBottom: '0.85rem',
+                      marginBottom: '0.75rem',
                       boxShadow: '0 8px 24px rgba(15, 41, 74, 0.14)',
                       display: 'flex',
                       flexDirection: 'column',
@@ -6694,18 +6693,19 @@ export default function ManualTenderDashboard({
                 style={{
                   background: 'linear-gradient(90deg, #0b3b91 0%, #1d4ed8 55%, #0b3b91 100%)',
                   color: '#ffffff',
-                  padding: '0.6rem 1.15rem',
+                  padding: '0.45rem 1rem',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: '0.75rem',
+                  flexShrink: 0,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: '900', fontSize: '1.05rem', flexWrap: 'wrap' }}>
-                  <FileText size={20} />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '900', fontSize: '1.02rem', flexWrap: 'wrap' }}>
+                  <FileText size={19} />
                   <span>Comparative Statement – Input Entry (Mini Screen)</span>
                   <span style={{ opacity: 0.75 }}>|</span>
-                  <span style={{ color: '#e0f2fe', fontSize: '0.96rem' }}>ஒப்பீட்டு அறிக்கை – உள்ளீடு (சிறு திரை)</span>
+                  <span style={{ color: '#e0f2fe', fontSize: '0.94rem' }}>ஒப்பீட்டு அறிக்கை – உள்ளீடு (சிறு திரை)</span>
                 </div>
                 {isFloatingMini && (
                   <button
@@ -6719,7 +6719,7 @@ export default function ManualTenderDashboard({
                 )}
               </div>
 
-              <div style={{ padding: '0.75rem 1.1rem 0.9rem', display: 'flex', flexDirection: 'column', gap: '0.68rem' }}>
+              <div style={{ padding: '0.5rem 0.95rem 0.6rem', display: 'flex', flexDirection: 'column', gap: '0.45rem', flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }}>
                 {/* Row 1: Reference No.* & Period (Auto) */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '0.75rem', alignItems: 'center' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
@@ -7045,38 +7045,40 @@ export default function ManualTenderDashboard({
                   </div>
                 </div>
 
-                {/* Auto Fill Range Bar (Shown when Mode 3 Auto Fill Entry is active) */}
+                {/* Auto Fill Range Bar (Shown when Mode 3 Auto Fill Entry is active — both From & To are directly editable/typable) */}
                 {qeSearchMode === 'AUTO_FILL' && (
-                  <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '10px', padding: '0.45rem 0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem' }}>
-                    <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#14532d' }}>
+                  <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '10px', padding: '0.35rem 0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#14532d' }}>
                       ⚡ Auto Fill Range / தானியங்கி வரம்பு (1 – {computedRows.length}) :
                     </span>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <input
-                        type="number"
-                        min="1"
-                        max={computedRows.length}
+                        type="text"
+                        inputMode="numeric"
                         value={qeAutoStartSl}
-                        onChange={(e) => setQeAutoStartSl(e.target.value)}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => setQeAutoStartSl(e.target.value.replace(/\D/g, ''))}
                         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleStartAutoFillRange(); } }}
-                        placeholder="From"
-                        style={{ width: '82px', padding: '0.38rem', borderRadius: '6px', border: '1.5px solid #16a34a', fontWeight: '900', textAlign: 'center', fontSize: '0.9rem' }}
+                        placeholder="1"
+                        title="Type Start Sl.No. (ஆரம்ப வரிசை எண்)"
+                        style={{ width: '84px', padding: '0.32rem 0.45rem', borderRadius: '6px', border: '2px solid #16a34a', backgroundColor: '#ffffff', color: '#0f172a', fontWeight: '900', textAlign: 'center', fontSize: '0.92rem' }}
                       />
                       <span style={{ fontWeight: '800', color: '#14532d' }}>to</span>
                       <input
-                        type="number"
-                        min="1"
-                        max={computedRows.length}
+                        type="text"
+                        inputMode="numeric"
                         value={qeAutoEndSl}
-                        onChange={(e) => setQeAutoEndSl(e.target.value)}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => setQeAutoEndSl(e.target.value.replace(/\D/g, ''))}
                         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleStartAutoFillRange(); } }}
                         placeholder={String(computedRows.length)}
-                        style={{ width: '82px', padding: '0.38rem', borderRadius: '6px', border: '1.5px solid #16a34a', fontWeight: '900', textAlign: 'center', fontSize: '0.9rem' }}
+                        title="Type End Sl.No. (முடிவு வரிசை எண்)"
+                        style={{ width: '84px', padding: '0.32rem 0.45rem', borderRadius: '6px', border: '2px solid #16a34a', backgroundColor: '#ffffff', color: '#0f172a', fontWeight: '900', textAlign: 'center', fontSize: '0.92rem' }}
                       />
                       <button
                         type="button"
                         onClick={handleStartAutoFillRange}
-                        style={{ padding: '0.42rem 1rem', borderRadius: '7px', border: 'none', background: 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)', color: '#ffffff', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer' }}
+                        style={{ padding: '0.36rem 0.95rem', borderRadius: '7px', border: 'none', background: 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)', color: '#ffffff', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer' }}
                       >
                         ▶ Start Auto Fill
                       </button>
@@ -7143,16 +7145,16 @@ export default function ManualTenderDashboard({
                   style={{
                     backgroundColor: '#e0f2fe',
                     border: '2px solid #60a5fa',
-                    borderRadius: '12px',
-                    padding: '0.6rem 1rem',
+                    borderRadius: '10px',
+                    padding: '0.42rem 0.9rem',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     flexWrap: 'wrap',
-                    gap: '0.75rem',
+                    gap: '0.65rem',
                   }}
                 >
-                  <span style={{ fontWeight: '900', fontSize: '1.08rem', color: '#1e3a8a' }}>
+                  <span style={{ fontWeight: '900', fontSize: '1.05rem', color: '#1e3a8a' }}>
                     Enter விலைப்புள்ளி Rate (₹)
                   </span>
                   <span style={{ fontWeight: '900', color: '#1e3a8a' }}>|</span>
@@ -7160,10 +7162,10 @@ export default function ManualTenderDashboard({
                     style={{
                       background: 'linear-gradient(180deg, #1d4ed8 0%, #0b3b91 100%)',
                       color: '#ffffff',
-                      padding: '0.35rem 1.15rem',
+                      padding: '0.3rem 1rem',
                       borderRadius: '7px',
                       fontWeight: '900',
-                      fontSize: '0.92rem',
+                      fontSize: '0.9rem',
                       letterSpacing: '0.02em',
                     }}
                   >
@@ -7185,13 +7187,13 @@ export default function ManualTenderDashboard({
                     }}
                     placeholder="0.00"
                     style={{
-                      width: '210px',
-                      padding: '0.45rem 0.9rem',
+                      width: '200px',
+                      padding: '0.34rem 0.8rem',
                       borderRadius: '9px',
                       border: '2.5px solid #2563eb',
                       backgroundColor: '#ffffff',
                       fontWeight: '900',
-                      fontSize: '1.4rem',
+                      fontSize: '1.32rem',
                       textAlign: 'center',
                       color: '#0f172a',
                       boxShadow: '0 2px 10px rgba(37, 99, 235, 0.16)',
@@ -7238,7 +7240,7 @@ export default function ManualTenderDashboard({
                 )}
 
                 {/* Row 7: 4 Large Bilingual Action Buttons (Previous | Save (Enter) | Clear (F4) | Close (Esc)) */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.75rem', marginTop: '0.1rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(150px, 1fr))', gap: '0.6rem', marginTop: '0.05rem', flexShrink: 0 }}>
                   <button
                     type="button"
                     onClick={() => {
@@ -7246,7 +7248,7 @@ export default function ManualTenderDashboard({
                       qeSelectItemRow(computedRows[prevIdx], prevIdx);
                     }}
                     style={{
-                      padding: '0.55rem 1rem',
+                      padding: '0.44rem 0.85rem',
                       borderRadius: '10px',
                       border: '2px solid #60a5fa',
                       backgroundColor: '#eff6ff',
@@ -7257,7 +7259,7 @@ export default function ManualTenderDashboard({
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      gap: '0.55rem',
+                      gap: '0.5rem',
                     }}
                   >
                     <ArrowLeft size={18} color="#1d4ed8" />
@@ -7272,22 +7274,22 @@ export default function ManualTenderDashboard({
                     disabled={Boolean(currentManualRecord.isLocked)}
                     onClick={handleQeQuickSave}
                     style={{
-                      padding: '0.55rem 1rem',
+                      padding: '0.44rem 0.85rem',
                       borderRadius: '10px',
                       border: '2px solid #15803d',
                       background: currentManualRecord.isLocked ? '#94a3b8' : 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
                       color: '#ffffff',
                       fontWeight: '900',
-                      fontSize: '0.96rem',
+                      fontSize: '0.95rem',
                       cursor: currentManualRecord.isLocked ? 'not-allowed' : 'pointer',
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      gap: '0.55rem',
+                      gap: '0.5rem',
                       boxShadow: currentManualRecord.isLocked ? 'none' : '0 4px 12px rgba(21, 128, 61, 0.35)',
                     }}
                   >
-                    <Save size={20} />
+                    <Save size={19} />
                     <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: 1.15 }}>
                       <span>Save <span style={{ color: '#fef08a' }}>(Enter)</span></span>
                       <span style={{ fontSize: '0.78rem', color: '#dcfce7' }}>(சேமிக்க)</span>
@@ -7302,7 +7304,7 @@ export default function ManualTenderDashboard({
                       qeFocusAmount();
                     }}
                     style={{
-                      padding: '0.55rem 1rem',
+                      padding: '0.44rem 0.85rem',
                       borderRadius: '10px',
                       border: '2px solid #94a3b8',
                       backgroundColor: '#f8fafc',
@@ -7313,7 +7315,7 @@ export default function ManualTenderDashboard({
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      gap: '0.55rem',
+                      gap: '0.5rem',
                     }}
                   >
                     <X size={18} color="#334155" />
@@ -7330,7 +7332,7 @@ export default function ManualTenderDashboard({
                       if (isComparativeFullScreen) setIsComparativeFullScreen(false);
                     }}
                     style={{
-                      padding: '0.55rem 1rem',
+                      padding: '0.44rem 0.85rem',
                       borderRadius: '10px',
                       border: '2px solid #fca5a5',
                       backgroundColor: '#fef2f2',
@@ -7341,7 +7343,7 @@ export default function ManualTenderDashboard({
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      gap: '0.55rem',
+                      gap: '0.5rem',
                     }}
                   >
                     <X size={18} color="#dc2626" />
