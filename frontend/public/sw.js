@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hospital-app-v631';
+const CACHE_NAME = 'hospital-app-v632';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
