@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Calendar, Save, RotateCcw, X, Info, User, FileText, Box, Archive, Layers, CheckCircle2, RefreshCw } from 'lucide-react';
+import { Calendar, Save, RotateCcw, X, Info, User, FileText, Box, Archive, Layers, CheckCircle2, RefreshCw, Printer } from 'lucide-react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -111,6 +111,162 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
     setTimeout(() => {
       if (serialFromInputRef.current) serialFromInputRef.current.focus();
     }, 40);
+  };
+
+  const handlePrintStorageLabel = (bNo = boxNumber, cNo = cupboardNumber, lNo = layerNumber) => {
+    const safeBox = String(bNo || '1').replace(/[<>&"]/g, '');
+    const safeCup = String(cNo || '1').replace(/[<>&"]/g, '');
+    const safeLay = String(lNo || '1').replace(/[<>&"]/g, '');
+
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>PATIENT CASE SHEET - STORAGE LABEL</title>
+  <style>
+    @page { size: A4 landscape; margin: 12mm; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
+      background: #ffffff;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+    }
+    .label-card {
+      width: 100%;
+      max-width: 960px;
+      border: 4px solid #0a2472;
+      border-radius: 16px;
+      padding: 20px;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .header-bar {
+      background: #062170;
+      color: #ffffff;
+      text-align: center;
+      font-size: 40px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      padding: 16px 20px;
+      border-radius: 14px;
+      text-transform: uppercase;
+    }
+    .row-card {
+      border: 3.5px solid #0a2472;
+      border-radius: 16px;
+      padding: 16px 20px;
+      display: grid;
+      grid-template-columns: 112px 1fr 1.1fr;
+      align-items: center;
+      gap: 18px;
+      background: #ffffff;
+    }
+    .icon-box {
+      width: 104px;
+      height: 104px;
+      border-radius: 18px;
+      background: #bae6fd;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .field-title {
+      background: #e0f2fe;
+      padding: 14px 18px;
+      border-radius: 10px;
+      font-size: 40px;
+      font-weight: 900;
+      color: #062170;
+      letter-spacing: 0.5px;
+      white-space: nowrap;
+    }
+    .field-title .star {
+      color: #dc2626;
+      margin-left: 4px;
+    }
+    .value-box {
+      border: 3.5px solid #0a2472;
+      border-radius: 18px;
+      padding: 10px 24px;
+      text-align: center;
+      font-size: 86px;
+      font-weight: 900;
+      color: #062170;
+      line-height: 1.05;
+      background: #ffffff;
+    }
+    @media print {
+      body { padding: 0; min-height: auto; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <div class="label-card">
+    <div class="header-bar">PATIENT CASE SHEET – STORAGE LABEL</div>
+
+    <div class="row-card">
+      <div class="icon-box">
+        <svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="#062170" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="4" width="20" height="5" rx="1" fill="#ffffff"></rect>
+          <path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9" fill="#ffffff"></path>
+          <path d="M10 13h4"></path>
+        </svg>
+      </div>
+      <div class="field-title">BOX NO.<span class="star">*</span></div>
+      <div class="value-box">${safeBox}</div>
+    </div>
+
+    <div class="row-card">
+      <div class="icon-box">
+        <svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="#062170" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="17" rx="2" fill="#ffffff"></rect>
+          <line x1="3" y1="7" x2="21" y2="7"></line>
+          <line x1="12" y1="7" x2="12" y2="20"></line>
+          <line x1="9" y1="12" x2="9" y2="15"></line>
+          <line x1="15" y1="12" x2="15" y2="15"></line>
+          <line x1="6" y1="20" x2="6" y2="22"></line>
+          <line x1="18" y1="20" x2="18" y2="22"></line>
+        </svg>
+      </div>
+      <div class="field-title">CUPBOARD NO.<span class="star">*</span></div>
+      <div class="value-box">${safeCup}</div>
+    </div>
+
+    <div class="row-card">
+      <div class="icon-box">
+        <svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="#062170" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="12 2 2 7 12 12 22 7 12 2" fill="#ffffff"></polygon>
+          <polyline points="2 12 12 17 22 12"></polyline>
+          <polyline points="2 17 12 22 22 17"></polyline>
+        </svg>
+      </div>
+      <div class="field-title">LAYER NO.<span class="star">*</span></div>
+      <div class="value-box">${safeLay}</div>
+    </div>
+  </div>
+  <script>
+    window.onload = function() {
+      setTimeout(function() { window.print(); }, 180);
+    };
+  </script>
+</body>
+</html>`;
+
+    const win = window.open('', '_blank', 'width=1050,height=740');
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+    } else {
+      showToast('Please allow pop-ups in your browser to print the Storage Label.');
+    }
   };
 
   const handleSave = async (e) => {
@@ -501,6 +657,28 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
                 <span>Close / மூடு</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => handlePrintStorageLabel(boxNumber, cupboardNumber, layerNumber)}
+              style={{
+                backgroundColor: '#facc15',
+                color: '#7c2d12',
+                border: '2px solid #dc2626',
+                borderRadius: '8px',
+                padding: '0.68rem 1.8rem',
+                fontSize: '0.95rem',
+                fontWeight: 900,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                boxShadow: '0 3px 10px rgba(234, 179, 8, 0.35)'
+              }}
+            >
+              <Printer size={17} />
+              <span>Label Print</span>
+            </button>
           </div>
         </div>
       </form>
