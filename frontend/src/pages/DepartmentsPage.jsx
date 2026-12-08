@@ -24,7 +24,8 @@ import {
   BookOpen,
   ArrowRightLeft,
   Home,
-  Printer
+  Printer,
+  Search
 } from 'lucide-react';
 import MonthlyDietSheetModal from '../components/diet/MonthlyDietSheetModal';
 import './DepartmentsPage.css';
@@ -124,10 +125,10 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
 
         {/* Content Body */}
         <div className="dept-body">
-          {/* Section 1: Patient Management (Admission, OP Registration, Discharge, Ward Change) */}
+          {/* Section 1: Patient Management (Admission, Patient Search, OP Registration, Discharge, Ward Change, Patient Summary) */}
           <div className="dept-section">
             <h2 className="dept-section-title">1. PATIENT MANAGEMENT</h2>
-            <div className="dept-grid dept-grid-4">
+            <div className="dept-grid dept-grid-6">
               <div className="dept-item-card" onClick={() => navigate('/login')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#dcfce7', color: '#16a34a' }}>
                   <Hospital size={22} />
@@ -137,6 +138,26 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
                   <p className="dept-item-subtitle">Admission Department</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
+
+              <div
+                className="dept-item-card"
+                onClick={() => navigate('/patient-search')}
+                style={{
+                  backgroundColor: '#f0fdfa',
+                  borderColor: '#2dd4bf'
+                }}
+              >
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#ccfbf1', color: '#0f766e' }}>
+                  <Search size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title" style={{ color: '#134e4a', fontWeight: 800 }}>Patient Search</h3>
+                  <p className="dept-item-subtitle" style={{ color: '#0f766e', fontWeight: 600 }}>நோயாளர் தேடல்</p>
+                </div>
+                <div className="dept-item-arrow" style={{ borderColor: '#2dd4bf', color: '#0f766e' }}>
+                  <ChevronRight size={16} />
+                </div>
               </div>
 
               <div
@@ -198,13 +219,40 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
+
+              <div
+                className="dept-item-card"
+                onClick={() => {
+                  if (localStorage.getItem('patientSummaryToken')) {
+                    navigate('/patient-summary-dashboard');
+                  } else {
+                    navigate('/patient-summary-login');
+                  }
+                }}
+                style={{
+                  backgroundColor: '#0066b2',
+                  borderColor: '#005299',
+                  color: '#ffffff'
+                }}
+              >
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: 'rgba(255,255,255,0.18)', color: '#ffffff' }}>
+                  <Activity size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title" style={{ color: '#ffffff' }}>Patient Summary</h3>
+                  <p className="dept-item-subtitle" style={{ color: '#e0f2fe' }}>Complete Patient Records</p>
+                </div>
+                <div className="dept-item-arrow" style={{ borderColor: 'rgba(255,255,255,0.45)', color: '#ffffff' }}>
+                  <ChevronRight size={16} />
+                </div>
+              </div>
             </div>
           </div>
 
           {/* Section 2: Administration */}
           <div className="dept-section">
             <h2 className="dept-section-title">2. ADMINISTRATION</h2>
-            <div className="dept-grid dept-grid-3">
+            <div className="dept-grid dept-grid-4">
               <div className="dept-item-card" onClick={() => navigate('/official-login')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#e0f2fe', color: '#0284c7' }}>
                   <UserCheck size={22} />
@@ -212,6 +260,17 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
                 <div className="dept-item-info">
                   <h3 className="dept-item-title">Higher Official</h3>
                   <p className="dept-item-subtitle">Higher Official</p>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
+
+              <div className="dept-item-card" onClick={() => navigate('/bill-login')}>
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef3c7', color: '#d97706' }}>
+                  <FileSpreadsheet size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title">Billing Entry</h3>
+                  <p className="dept-item-subtitle">Billing Entry Section</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
@@ -243,18 +302,7 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
           {/* Section 3: Billing & Accounts */}
           <div className="dept-section">
             <h2 className="dept-section-title">3. BILLING &amp; ACCOUNTS</h2>
-            <div className="dept-grid dept-grid-3">
-              <div className="dept-item-card" onClick={() => navigate('/bill-login')}>
-                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef3c7', color: '#d97706' }}>
-                  <FileSpreadsheet size={22} />
-                </div>
-                <div className="dept-item-info">
-                  <h3 className="dept-item-title">Billing Entry</h3>
-                  <p className="dept-item-subtitle">Billing Entry Section</p>
-                </div>
-                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
-              </div>
-
+            <div className="dept-grid dept-grid-2">
               <div className="dept-item-card" onClick={() => navigate('/accounts-login')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#f1f5f9', color: '#475569' }}>
                   <Calculator size={22} />
@@ -282,7 +330,7 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
           {/* Section 4: Records & Communication */}
           <div className="dept-section">
             <h2 className="dept-section-title">4. RECORDS &amp; COMMUNICATION</h2>
-            <div className="dept-grid dept-grid-3">
+            <div className="dept-grid dept-grid-2">
               <div className="dept-item-card" onClick={() => navigate('/letters-login')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fae8ff', color: '#c026d3' }}>
                   <Mail size={22} />
@@ -303,33 +351,6 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
                   <p className="dept-item-subtitle">Record Room</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
-              </div>
-
-              <div
-                className="dept-item-card"
-                onClick={() => {
-                  if (localStorage.getItem('patientSummaryToken')) {
-                    navigate('/patient-summary-dashboard');
-                  } else {
-                    navigate('/patient-summary-login');
-                  }
-                }}
-                style={{
-                  backgroundColor: '#0066b2',
-                  borderColor: '#005299',
-                  color: '#ffffff'
-                }}
-              >
-                <div className="dept-item-icon-wrap" style={{ backgroundColor: 'rgba(255,255,255,0.18)', color: '#ffffff' }}>
-                  <Activity size={22} />
-                </div>
-                <div className="dept-item-info">
-                  <h3 className="dept-item-title" style={{ color: '#ffffff' }}>Patient Summary</h3>
-                  <p className="dept-item-subtitle" style={{ color: '#e0f2fe' }}>Complete Patient Records</p>
-                </div>
-                <div className="dept-item-arrow" style={{ borderColor: 'rgba(255,255,255,0.45)', color: '#ffffff' }}>
-                  <ChevronRight size={16} />
-                </div>
               </div>
             </div>
           </div>

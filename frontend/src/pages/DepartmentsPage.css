@@ -237,10 +237,17 @@
   margin: 0;
 }
 
+@media (max-width: 1280px) {
+  .dept-grid-6 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
 @media (max-width: 1024px) {
   .dept-top-row {
     flex-direction: column;
   }
+  .dept-grid-6,
   .dept-grid-5 {
     grid-template-columns: repeat(3, 1fr);
   }
@@ -259,6 +266,7 @@
   .dept-body {
     padding: 1rem;
   }
+  .dept-grid-6,
   .dept-grid-5,
   .dept-grid-4,
   .dept-grid-3,
