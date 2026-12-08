@@ -408,8 +408,10 @@ export default function DischargeStandalonePage() {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successData, setSuccessData] = useState(null);
-  const [showTempActiveSectionInDischarge, setShowTempActiveSectionInDischarge] = useState(false);
+  const [showTempActiveSectionInDischarge, setShowTempActiveSectionInDischarge] = useState(true);
   const [tempDischargeBlockedWarning, setTempDischargeBlockedWarning] = useState(null);
+  const [ipFourDigitSearch, setIpFourDigitSearch] = useState('');
+  const ipFullScreenInputRef = useRef(null);
 
   // =========================================================================
   // WARD CHANGES WINDOW STATE (Step 1/3 -> Step 2/3 -> Step 3/3)
@@ -925,10 +927,17 @@ export default function DischargeStandalonePage() {
     }
   };
 
-  // Active Patients list for the selected ward (manual IP typing is disabled; always show full ward list)
+  // Active Patients list for the selected ward with live 4-digit IP prefix filtering (e.g. 3679 -> 2026-36793, 2026-36792)
   const filteredDischargeIpPatients = useMemo(() => {
-    return wardPatients;
-  }, [wardPatients]);
+    const q = ipFourDigitSearch.replace(/\D/g, '').slice(0, 4);
+    if (!q) return wardPatients;
+    const prefixMatch = `${ipPrefix}${q}`.toLowerCase();
+    return wardPatients.filter((p) => {
+      const fullId = String(p.patientId || p.ipNumber || '').trim().toLowerCase();
+      const numPart = fullId.includes('-') ? fullId.substring(fullId.lastIndexOf('-') + 1).trim() : fullId;
+      return fullId.startsWith(prefixMatch) || numPart.startsWith(q);
+    });
+  }, [wardPatients, ipFourDigitSearch, ipPrefix]);
 
   // Helper to check if a patient belongs to Temporary Active Patients
   const isTempActivePatientById = useCallback((pid) => {
@@ -1921,6 +1930,21 @@ export default function DischargeStandalonePage() {
   ];
 
   const handleSaveDischargeDirectly = async () => {
+    // STRICT TEMPORARY ACTIVE PATIENT CHECK FIRST — Save button ALWAYS triggers Centre Warning Popup
+    if (
+      patientData && (
+        patientData.tableSource === 'TEMPORARY_ACTIVE' ||
+        patientData.isTemporaryActive ||
+        isTempActivePatientById(patientData.patientId || patientData.ipNumber)
+      )
+    ) {
+      setTempDischargeBlockedWarning({
+        ipNumber: patientData.patientId || patientData.ipNumber || '',
+        patientName: patientData.patientName || '',
+        destinationWard: patientData.destinationWard || patientData.wardName || 'Temporary Active Patients'
+      });
+      return;
+    }
     if (!selectedWard || selectedWard === 'All Ward' || selectedWard === 'Temporary Active Patients') {
       alert('Please select a valid Ward first. / முதலில் சரியான வார்டைத் தேர்ந்தெடுக்கவும்.');
       if (isMobileView) setDisSlideStep(1);
@@ -1929,18 +1953,6 @@ export default function DischargeStandalonePage() {
     if (!patientData) {
       alert('Please select an Active Patient from the dropdown list first. / முதலில் Active Patients பட்டியலில் இருந்து நோயாளியைத் தேர்ந்தெடுக்கவும்.');
       if (isMobileView) setDisSlideStep(1);
-      return;
-    }
-    if (
-      patientData.tableSource === 'TEMPORARY_ACTIVE' ||
-      patientData.isTemporaryActive ||
-      isTempActivePatientById(patientData.patientId || patientData.ipNumber)
-    ) {
-      setTempDischargeBlockedWarning({
-        ipNumber: patientData.patientId || patientData.ipNumber || '',
-        patientName: patientData.patientName || '',
-        destinationWard: patientData.destinationWard || patientData.wardName || 'Temporary Active Patients'
-      });
       return;
     }
     if (!dischargeType) {
@@ -2197,7 +2209,11 @@ export default function DischargeStandalonePage() {
                   }
                   setSearchError('');
                   setIsSelectedWardListOpen(false);
-                  setIsDropdownOpen((prev) => !prev);
+                  setIpFourDigitSearch('');
+                  setIsDropdownOpen(true);
+                  setTimeout(() => {
+                    if (ipFullScreenInputRef.current) ipFullScreenInputRef.current.focus();
+                  }, 60);
                 }}
                 style={{
                   display: 'flex',
@@ -2228,7 +2244,7 @@ export default function DischargeStandalonePage() {
                 <input
                   type="text"
                   readOnly
-                  placeholder={selectedWard ? 'Select Active Patient from list...' : 'Select Ward first...'}
+                  placeholder={selectedWard ? 'Touch to Select Active Patient...' : 'Select Ward first...'}
                   value={patientData ? `${ipNumber} — ${patientData.patientName || ''}` : ipNumber}
                   onKeyDown={(e) => e.preventDefault()}
                   onPaste={(e) => e.preventDefault()}
@@ -2258,9 +2274,13 @@ export default function DischargeStandalonePage() {
                   }
                   setSearchError('');
                   setIsSelectedWardListOpen(false);
-                  setIsDropdownOpen((prev) => !prev);
+                  setIpFourDigitSearch('');
+                  setIsDropdownOpen(true);
+                  setTimeout(() => {
+                    if (ipFullScreenInputRef.current) ipFullScreenInputRef.current.focus();
+                  }, 60);
                 }}
-                title="Open Active Patients List"
+                title="Open Full-Screen Active Patients List"
                 style={{
                   width: '46px',
                   backgroundColor: '#1d4ed8',
@@ -2275,119 +2295,47 @@ export default function DischargeStandalonePage() {
                   boxShadow: '0 2px 6px rgba(29, 78, 216, 0.25)'
                 }}
               >
-                {isDropdownOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+                <Search size={20} />
               </button>
-
-              {/* Active Patients Dropdown (Select Only) */}
-              {isDropdownOpen && (
-                <div
-                  className="gh-listbox-dropdown"
-                  style={{
-                    position: 'absolute',
-                    top: 'calc(100% + 4px)',
-                    left: 0,
-                    right: 0,
-                    zIndex: 95,
-                    backgroundColor: '#ffffff',
-                    border: '2px solid #1d4ed8',
-                    borderRadius: '10px',
-                    boxShadow: '0 12px 24px rgba(15, 23, 42, 0.2)',
-                    maxHeight: '240px',
-                    overflowY: 'auto'
-                  }}
-                >
-                  <div
-                    style={{
-                      position: 'sticky',
-                      top: 0,
-                      zIndex: 2,
-                      backgroundColor: '#1d4ed8',
-                      color: '#ffffff',
-                      padding: '0.45rem 0.8rem',
-                      fontSize: '0.75rem',
-                      fontWeight: 800,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between'
-                    }}
-                  >
-                    <span>ACTIVE PATIENTS — {selectedWard} ({filteredDischargeIpPatients.length})</span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsDropdownOpen(false);
-                      }}
-                      style={{ background: 'none', border: 'none', color: '#ffffff', fontWeight: 800, fontSize: '0.74rem', cursor: 'pointer' }}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  {filteredDischargeIpPatients.length > 0 ? (
-                    filteredDischargeIpPatients.map((p) => {
-                      const cleanId = (p.patientId || p.ipNumber || '').replace(`${ipPrefix}`, '').replace(/\D/g, '');
-                      return (
-                        <div
-                          key={p.patientId || cleanId}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            setIpNumber(cleanId);
-                            setIsDropdownOpen(false);
-                            handleFindPatient(null, p);
-                          }}
-                          style={{
-                            padding: '0.6rem 0.85rem',
-                            cursor: 'pointer',
-                            borderBottom: '1px solid #f1f5f9',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: '0.4rem',
-                            fontSize: '0.88rem'
-                          }}
-                        >
-                          <span style={{ fontWeight: 800, color: '#1d4ed8', fontFamily: 'monospace' }}>{p.patientId || `${ipPrefix}${cleanId}`}</span>
-                          <span style={{ fontWeight: 700, color: '#0f172a', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginLeft: '0.4rem' }}>
-                            {p.patientName}
-                          </span>
-                          <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#15803d', backgroundColor: '#dcfce7', padding: '0.12rem 0.45rem', borderRadius: '4px' }}>
-                            {p.canonicalWardName || p.wardName || selectedWard}
-                          </span>
-                        </div>
-                      );
-                    })
-                  ) : (
-                    <div style={{ padding: '0.75rem', fontSize: '0.84rem', color: '#64748b', textAlign: 'center', fontWeight: 600 }}>
-                      No active patients in {selectedWard}
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
 
             {patientData && (
-              <div style={{ marginTop: '0.45rem', fontSize: '0.82rem', fontWeight: 800, color: '#15803d', backgroundColor: '#f0fdf4', border: '1px solid #86efac', borderRadius: '6px', padding: '0.32rem 0.65rem', display: 'inline-block' }}>
-                ✓ {patientData.patientId} — {patientData.patientName} | Ward: {patientData.wardName} ({patientData.caseType})
+              <div
+                style={{
+                  marginTop: '0.45rem',
+                  fontSize: '0.82rem',
+                  fontWeight: 800,
+                  color: patientData.tableSource === 'TEMPORARY_ACTIVE' ? '#991b1b' : '#15803d',
+                  backgroundColor: patientData.tableSource === 'TEMPORARY_ACTIVE' ? '#fef2f2' : '#f0fdf4',
+                  border: `1px solid ${patientData.tableSource === 'TEMPORARY_ACTIVE' ? '#fca5a5' : '#86efac'}`,
+                  borderRadius: '6px',
+                  padding: '0.32rem 0.65rem',
+                  display: 'inline-block'
+                }}
+              >
+                {patientData.tableSource === 'TEMPORARY_ACTIVE'
+                  ? `⚠️ Temporary Active: ${patientData.patientId} — ${patientData.patientName} (${patientData.destinationWard || patientData.wardName})`
+                  : `✓ ${patientData.patientId} — ${patientData.patientName} | Ward: ${patientData.wardName} (${patientData.caseType})`}
               </div>
             )}
 
-            {/* SEPARATE LABEL & TABLE: Temporary Active Patients (Discharge Restricted) */}
-            <div style={{ marginTop: '0.7rem', border: '1.5px solid #f59e0b', borderRadius: '9px', overflow: 'hidden', backgroundColor: '#fffbeb' }}>
+            {/* SEPARATE LABEL & TABLE: Temporary Active Patients (Radio Select -> Save shows Centre Warning Popup) */}
+            <div style={{ marginTop: '0.7rem', border: '1.5px solid #c084fc', borderRadius: '9px', overflow: 'hidden', backgroundColor: '#faf5ff' }}>
               <button
                 type="button"
                 onClick={() => setShowTempActiveSectionInDischarge((prev) => !prev)}
                 style={{
                   width: '100%',
-                  backgroundColor: '#fef3c7',
+                  backgroundColor: '#f3e8ff',
                   border: 'none',
                   padding: '0.5rem 0.75rem',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   cursor: 'pointer',
-                  fontSize: '0.8rem',
+                  fontSize: '0.82rem',
                   fontWeight: 900,
-                  color: '#92400e'
+                  color: '#581c87'
                 }}
               >
                 <span>⏱️ Temporary Active Patients ({wcTempActiveList.length})</span>
@@ -2400,7 +2348,7 @@ export default function DischargeStandalonePage() {
               </button>
 
               {showTempActiveSectionInDischarge && (
-                <div style={{ maxHeight: '190px', overflowY: 'auto', backgroundColor: '#ffffff', borderTop: '1px solid #fcd34d' }}>
+                <div style={{ maxHeight: '190px', overflowY: 'auto', backgroundColor: '#ffffff', borderTop: '1px solid #d8b4fe' }}>
                   {wcTempActiveList.length === 0 ? (
                     <div style={{ padding: '0.7rem', fontSize: '0.78rem', color: '#64748b', textAlign: 'center', fontWeight: 600 }}>
                       No Temporary Active Patients found.
@@ -2408,7 +2356,8 @@ export default function DischargeStandalonePage() {
                   ) : (
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem', textAlign: 'left' }}>
                       <thead>
-                        <tr style={{ backgroundColor: '#fef9c3', color: '#78350f', borderBottom: '1px solid #fde047' }}>
+                        <tr style={{ backgroundColor: '#f3e8ff', color: '#581c87', borderBottom: '1px solid #d8b4fe' }}>
+                          <th style={{ padding: '5px 6px', width: '26px', textAlign: 'center' }}></th>
                           <th style={{ padding: '5px 7px' }}>IP Number</th>
                           <th style={{ padding: '5px 7px' }}>Patient Name</th>
                           <th style={{ padding: '5px 7px' }}>Destination Ward</th>
@@ -2416,27 +2365,50 @@ export default function DischargeStandalonePage() {
                       </thead>
                       <tbody>
                         {wcTempActiveList.map((tp, idx) => {
+                          const tpId = tp.patientId || tp.ipNumber || '';
                           const destWard = tp.destinationWard || tp.newWardName || tp.previousWard || tp.wardName || 'Temporary Active';
+                          const isSelectedTemp = patientData && String(patientData.patientId) === String(tpId) && patientData.tableSource === 'TEMPORARY_ACTIVE';
                           return (
                             <tr
-                              key={tp.patientId || tp.ipNumber || idx}
+                              key={tpId || idx}
                               onClick={() => {
-                                setTempDischargeBlockedWarning({
-                                  ipNumber: tp.patientId || tp.ipNumber || '',
+                                const cleanDigits = String(tpId).replace(`${ipPrefix}`, '').replace(/\D/g, '');
+                                setIpNumber(cleanDigits);
+                                setPatientData({
+                                  ...tp,
+                                  patientId: tpId,
                                   patientName: tp.patientName || '',
-                                  destinationWard: destWard
+                                  wardName: destWard,
+                                  destinationWard: destWard,
+                                  caseType: tp.caseType || 'NON MLC',
+                                  tableSource: 'TEMPORARY_ACTIVE',
+                                  isTemporaryActive: true
                                 });
+                                setSearchError('');
                               }}
-                              title="Click — Discharge Not Allowed for Temporary Active Patients"
-                              style={{ borderBottom: '1px solid #f1f5f9', cursor: 'pointer', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fffbeb' }}
+                              title="Temporary Active Patient — Attempting Save will show Discharge Not Allowed warning"
+                              style={{
+                                borderBottom: '1px solid #f1f5f9',
+                                cursor: 'pointer',
+                                backgroundColor: isSelectedTemp ? '#fee2e2' : (idx % 2 === 0 ? '#ffffff' : '#faf5ff')
+                              }}
                             >
-                              <td style={{ padding: '5px 7px', fontWeight: 800, color: '#b45309', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
-                                {tp.patientId || tp.ipNumber}
+                              <td style={{ padding: '5px 6px', textAlign: 'center' }}>
+                                <input
+                                  type="radio"
+                                  name="tempActivePatientRadio"
+                                  checked={Boolean(isSelectedTemp)}
+                                  onChange={() => {}}
+                                  style={{ accentColor: '#dc2626', cursor: 'pointer' }}
+                                />
+                              </td>
+                              <td style={{ padding: '5px 7px', fontWeight: 800, color: '#991b1b', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                                {tpId}
                               </td>
                               <td style={{ padding: '5px 7px', fontWeight: 700, color: '#0f172a' }}>
                                 {tp.patientName || '—'}
                               </td>
-                              <td style={{ padding: '5px 7px', fontWeight: 800, color: '#991b1b', whiteSpace: 'nowrap' }}>
+                              <td style={{ padding: '5px 7px', fontWeight: 800, color: '#581c87', whiteSpace: 'nowrap' }}>
                                 {destWard}
                               </td>
                             </tr>
@@ -4783,6 +4755,226 @@ export default function DischargeStandalonePage() {
         </div>
       )}
 
+      {/* FULL-SCREEN TOUCH PATIENT SELECTION OVERLAY (2026- Auto Prefix + 4-Digit Only Filter) */}
+      {isDropdownOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: '#f8fafc',
+            zIndex: 10085,
+            display: 'flex',
+            flexDirection: 'column'
+          }}
+        >
+          {/* Full-Screen Header */}
+          <div
+            style={{
+              background: 'linear-gradient(90deg, #0f2d5c 0%, #1d4ed8 100%)',
+              color: '#ffffff',
+              padding: '0.9rem 1.25rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              boxShadow: '0 4px 12px rgba(15, 23, 42, 0.25)'
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '1.1rem', fontWeight: 900, letterSpacing: '0.3px' }}>
+                ACTIVE PATIENTS — WARD {selectedWard} ({filteredDischargeIpPatients.length})
+              </div>
+              <div style={{ fontSize: '0.8rem', color: '#dbeafe', fontWeight: 600 }}>
+                Touch any patient to select • Enter 4 digits (e.g. 3679) to filter IP Numbers
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsDropdownOpen(false)}
+              title="Close Full-Screen Patient List"
+              style={{
+                backgroundColor: '#dc2626',
+                color: '#ffffff',
+                border: '2px solid rgba(255,255,255,0.6)',
+                borderRadius: '10px',
+                width: '44px',
+                height: '44px',
+                fontSize: '1.2rem',
+                fontWeight: 900,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}
+            >
+              ✕
+            </button>
+          </div>
+
+          {/* 2026- Locked Prefix + 4-Digit Only Search Bar */}
+          <div
+            style={{
+              padding: '0.95rem 1.25rem',
+              backgroundColor: '#eff6ff',
+              borderBottom: '2px solid #bfdbfe',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: '10px'
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'stretch',
+                flex: '1 1 320px',
+                maxWidth: '520px',
+                border: '2.5px solid #1d4ed8',
+                borderRadius: '12px',
+                overflow: 'hidden',
+                backgroundColor: '#ffffff',
+                boxShadow: '0 2px 8px rgba(29, 78, 216, 0.14)'
+              }}
+            >
+              <span
+                style={{
+                  padding: '0.75rem 1rem',
+                  backgroundColor: '#dbeafe',
+                  color: '#0f2d5c',
+                  fontFamily: 'monospace',
+                  fontWeight: 900,
+                  fontSize: '1.25rem',
+                  borderRight: '2px solid #93c5fd',
+                  display: 'flex',
+                  alignItems: 'center',
+                  userSelect: 'none'
+                }}
+              >
+                {ipPrefix}
+              </span>
+              <input
+                ref={ipFullScreenInputRef}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={4}
+                value={ipFourDigitSearch}
+                onChange={(e) => {
+                  const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 4);
+                  setIpFourDigitSearch(digitsOnly);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (filteredDischargeIpPatients.length === 1) {
+                      const p = filteredDischargeIpPatients[0];
+                      const cleanId = (p.patientId || p.ipNumber || '').replace(`${ipPrefix}`, '').replace(/\D/g, '');
+                      setIpNumber(cleanId);
+                      setIsDropdownOpen(false);
+                      handleFindPatient(null, p);
+                    }
+                  } else if (e.key === 'Escape') {
+                    setIsDropdownOpen(false);
+                  }
+                }}
+                placeholder="0000 (4 digits only)"
+                style={{
+                  flex: 1,
+                  padding: '0.75rem 1rem',
+                  border: 'none',
+                  outline: 'none',
+                  fontFamily: 'monospace',
+                  fontSize: '1.25rem',
+                  fontWeight: 900,
+                  letterSpacing: '2px',
+                  color: '#0f172a',
+                  minWidth: '140px'
+                }}
+              />
+              {ipFourDigitSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIpFourDigitSearch('');
+                    if (ipFullScreenInputRef.current) ipFullScreenInputRef.current.focus();
+                  }}
+                  style={{
+                    padding: '0 0.9rem',
+                    backgroundColor: '#f1f5f9',
+                    border: 'none',
+                    borderLeft: '1px solid #cbd5e1',
+                    color: '#475569',
+                    fontWeight: 800,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#1e3a8a' }}>
+              Prefix <strong>{ipPrefix}</strong> is automatic • Enter up to <strong>4 digits</strong> only
+            </div>
+          </div>
+
+          {/* Full-Screen Touch-Friendly Active Patients Table */}
+          <div style={{ flex: 1, overflowY: 'auto', padding: '0.85rem 1.25rem' }}>
+            {filteredDischargeIpPatients.length === 0 ? (
+              <div style={{ padding: '3rem 1rem', textAlign: 'center', color: '#64748b', fontSize: '1rem', fontWeight: 700 }}>
+                No matching Active Patients in Ward {selectedWard}
+                {ipFourDigitSearch ? ` starting with ${ipPrefix}${ipFourDigitSearch}` : ''}.
+              </div>
+            ) : (
+              <table style={{ width: '100%', borderCollapse: 'collapse', backgroundColor: '#ffffff', borderRadius: '10px', overflow: 'hidden', boxShadow: '0 2px 10px rgba(15, 23, 42, 0.08)' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#0f2d5c', color: '#ffffff', fontSize: '0.92rem' }}>
+                    <th style={{ padding: '0.85rem 1rem', textAlign: 'left' }}>IP Number</th>
+                    <th style={{ padding: '0.85rem 1rem', textAlign: 'left' }}>Patient Name</th>
+                    <th style={{ padding: '0.85rem 1rem', textAlign: 'center', width: '110px' }}>Ward</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredDischargeIpPatients.map((p, idx) => {
+                    const cleanId = (p.patientId || p.ipNumber || '').replace(`${ipPrefix}`, '').replace(/\D/g, '');
+                    const fullIp = p.patientId || `${ipPrefix}${cleanId}`;
+                    return (
+                      <tr
+                        key={fullIp || idx}
+                        onClick={() => {
+                          setIpNumber(cleanId);
+                          setIsDropdownOpen(false);
+                          setIpFourDigitSearch('');
+                          handleFindPatient(null, p);
+                        }}
+                        style={{
+                          borderBottom: '1px solid #e2e8f0',
+                          backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <td style={{ padding: '0.95rem 1rem', fontFamily: 'monospace', fontWeight: 900, fontSize: '1.08rem', color: '#1d4ed8', whiteSpace: 'nowrap' }}>
+                          {fullIp}
+                        </td>
+                        <td style={{ padding: '0.95rem 1rem', fontWeight: 800, fontSize: '1.02rem', color: '#0f172a' }}>
+                          {p.patientName || '—'}
+                        </td>
+                        <td style={{ padding: '0.95rem 1rem', textAlign: 'center' }}>
+                          <span style={{ display: 'inline-block', backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', fontWeight: 900, fontSize: '0.86rem', padding: '4px 12px', borderRadius: '999px' }}>
+                            {p.canonicalWardName || p.wardName || selectedWard}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* CENTRE SCREEN WARNING POPUP — DISCHARGE NOT ALLOWED (TEMPORARY ACTIVE PATIENT) */}
       {tempDischargeBlockedWarning && (
         <div
@@ -4790,7 +4982,7 @@ export default function DischargeStandalonePage() {
             position: 'fixed',
             inset: 0,
             backgroundColor: 'rgba(15, 23, 42, 0.72)',
-            zIndex: 10090,
+            zIndex: 10095,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -4800,70 +4992,65 @@ export default function DischargeStandalonePage() {
           <div
             style={{
               backgroundColor: '#ffffff',
-              borderRadius: '14px',
-              maxWidth: '480px',
+              borderRadius: '16px',
+              maxWidth: '500px',
               width: '100%',
               overflow: 'hidden',
               border: '3px solid #dc2626',
-              boxShadow: '0 24px 55px rgba(0, 0, 0, 0.4)',
-              textAlign: 'center'
+              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.45)',
+              textAlign: 'center',
+              padding: '1.35rem 1.5rem'
             }}
           >
-            <div style={{ backgroundColor: '#dc2626', color: '#ffffff', padding: '1rem 1.25rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
-              <AlertTriangle size={34} />
-              <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 900, letterSpacing: '0.6px' }}>
-                DISCHARGE NOT ALLOWED
-              </h3>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '10px' }}>
+              <AlertTriangle size={56} color="#dc2626" fill="#fecaca" />
             </div>
 
-            <div style={{ padding: '1.25rem 1.4rem', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div>
-                <span style={{ display: 'inline-block', backgroundColor: '#fef3c7', color: '#92400e', border: '1.5px solid #f59e0b', padding: '4px 14px', borderRadius: '999px', fontSize: '0.84rem', fontWeight: 900 }}>
-                  Temporary Active Patient
-                </span>
+            <div style={{ backgroundColor: '#dc2626', color: '#ffffff', padding: '0.6rem 1.2rem', borderRadius: '10px', fontSize: '1.25rem', fontWeight: 900, letterSpacing: '0.7px', marginBottom: '10px' }}>
+              DISCHARGE NOT ALLOWED
+            </div>
+
+            <div style={{ marginBottom: '12px' }}>
+              <span style={{ display: 'inline-block', backgroundColor: '#fee2e2', color: '#991b1b', padding: '4px 18px', borderRadius: '999px', fontSize: '0.96rem', fontWeight: 900 }}>
+                Temporary Active Patient
+              </span>
+            </div>
+
+            {tempDischargeBlockedWarning.ipNumber && (
+              <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '7px 12px', fontSize: '0.86rem', fontWeight: 700, color: '#0f172a', marginBottom: '10px' }}>
+                <span style={{ fontFamily: 'monospace', color: '#1d4ed8', fontWeight: 900 }}>{tempDischargeBlockedWarning.ipNumber}</span>
+                {tempDischargeBlockedWarning.patientName ? ` — ${tempDischargeBlockedWarning.patientName}` : ''}
+                {tempDischargeBlockedWarning.destinationWard ? ` (${tempDischargeBlockedWarning.destinationWard})` : ''}
               </div>
+            )}
 
-              {tempDischargeBlockedWarning.ipNumber && (
-                <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '8px 12px', fontSize: '0.86rem', fontWeight: 700, color: '#0f172a' }}>
-                  <span style={{ fontFamily: 'monospace', color: '#1d4ed8', fontWeight: 900 }}>{tempDischargeBlockedWarning.ipNumber}</span>
-                  {tempDischargeBlockedWarning.patientName ? ` — ${tempDischargeBlockedWarning.patientName}` : ''}
-                  {tempDischargeBlockedWarning.destinationWard ? (
-                    <div style={{ fontSize: '0.78rem', color: '#b45309', marginTop: '2px' }}>
-                      Destination Ward: {tempDischargeBlockedWarning.destinationWard}
-                    </div>
-                  ) : null}
-                </div>
-              )}
+            <p style={{ margin: '0 0 10px 0', fontSize: '0.96rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.45 }}>
+              This patient belongs to Temporary Active Patients.<br />Discharge is not allowed.
+            </p>
 
-              <p style={{ margin: 0, fontSize: '0.94rem', fontWeight: 700, color: '#1e293b', lineHeight: 1.5 }}>
-                This patient belongs to Temporary Active Patients and cannot be discharged through this module.
-              </p>
+            <p style={{ margin: '0 0 16px 0', fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', borderTop: '1px solid #e2e8f0', paddingTop: '10px', lineHeight: 1.55 }}>
+              இந்த நோயாளர் Temporary Active Patients பட்டியலில் உள்ளார். இவரை Discharge செய்ய அனுமதி இல்லை.
+            </p>
 
-              <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: '#991b1b', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '10px 12px', lineHeight: 1.55 }}>
-                இந்த நோயாளர் Temporary Active Patients பட்டியலில் உள்ளதால், இந்த Module மூலம் Discharge செய்ய அனுமதி இல்லை.
-              </p>
-
-              <button
-                type="button"
-                onClick={() => setTempDischargeBlockedWarning(null)}
-                style={{
-                  marginTop: '4px',
-                  width: '100%',
-                  padding: '0.75rem 1.5rem',
-                  borderRadius: '8px',
-                  border: 'none',
-                  backgroundColor: '#dc2626',
-                  color: '#ffffff',
-                  fontSize: '1rem',
-                  fontWeight: 900,
-                  cursor: 'pointer',
-                  letterSpacing: '0.5px',
-                  boxShadow: '0 4px 10px rgba(220, 38, 38, 0.35)'
-                }}
-              >
-                OK
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setTempDischargeBlockedWarning(null)}
+              style={{
+                minWidth: '180px',
+                padding: '0.72rem 2rem',
+                borderRadius: '10px',
+                border: 'none',
+                backgroundColor: '#16a34a',
+                color: '#ffffff',
+                fontSize: '1.05rem',
+                fontWeight: 900,
+                cursor: 'pointer',
+                letterSpacing: '0.5px',
+                boxShadow: '0 4px 12px rgba(22, 163, 74, 0.35)'
+              }}
+            >
+              ✓ OK
+            </button>
           </div>
         </div>
       )}
