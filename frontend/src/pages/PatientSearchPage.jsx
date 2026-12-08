@@ -1001,345 +1001,246 @@ const PatientSearchPage = () => {
         </div>
       )}
 
-      {/* CENTERED BILINGUAL DISCHARGE DETAILS POPUP FORM (Discharge Table Workflow) */}
-      {dischargePopupForm && (
-        <div
-          onClick={() => { if (!dischargeSaving) setDischargePopupForm(null); }}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.72)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 10080,
-            padding: '0.85rem'
-          }}
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSaveDischargePopup}
+      {/* CENTERED BILINGUAL READ-ONLY PATIENT CASE SHEET DETAILS POPUP (Discharge Table Workflow) */}
+      {dischargePopupForm && (() => {
+        const readOnlyBoxStyle = {
+          width: '100%',
+          padding: '6px 10px',
+          borderRadius: '7px',
+          border: '1.5px solid #cbd5e1',
+          backgroundColor: '#f1f5f9',
+          color: '#0f172a',
+          fontWeight: 800,
+          fontSize: '0.9rem',
+          opacity: 1,
+          boxSizing: 'border-box',
+          minHeight: '34px',
+          display: 'flex',
+          alignItems: 'center',
+          wordBreak: 'break-word'
+        };
+        const fieldLabelStyle = {
+          display: 'block',
+          fontSize: '0.75rem',
+          fontWeight: 800,
+          color: '#0f172a',
+          marginBottom: '3px'
+        };
+        return (
+          <div
+            onClick={() => setDischargePopupForm(null)}
             style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '12px',
-              maxWidth: '760px',
-              width: '96%',
-              maxHeight: '92vh',
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(15, 23, 42, 0.72)',
               display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
-              border: '2px solid #1d4ed8',
-              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.42)'
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 10080,
+              padding: '0.85rem'
             }}
           >
-            {/* Popup Header */}
-            <div style={{ background: 'linear-gradient(90deg, #0f2d5c 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.75rem 1.15rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900, letterSpacing: '0.2px' }}>
-                Discharge Details — வெளியேற்ற விவரம்
-              </h3>
-              <button
-                type="button"
-                disabled={dischargeSaving}
-                onClick={() => setDischargePopupForm(null)}
-                style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: '#ffffff', width: '30px', height: '30px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-              >
-                <X size={17} />
-              </button>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                backgroundColor: '#ffffff',
+                borderRadius: '14px',
+                maxWidth: '780px',
+                width: '96%',
+                maxHeight: '92vh',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                border: '2px solid #1d4ed8',
+                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.42)'
+              }}
+            >
+              {/* Popup Header */}
+              <div style={{ background: 'linear-gradient(90deg, #0b4db8 0%, #1d64e8 100%)', color: '#ffffff', padding: '0.85rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 900, color: '#ffffff', letterSpacing: '0.2px' }}>
+                  Patient Case Sheet Details – நோயாளி விவரங்கள்
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setDischargePopupForm(null)}
+                  title="Close"
+                  style={{ background: 'rgba(255,255,255,0.22)', border: '1px solid rgba(255,255,255,0.45)', color: '#ffffff', width: '32px', height: '32px', borderRadius: '7px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Popup Body (100% Read-Only, High-Contrast Bold, Never Dim) */}
+              <div style={{ padding: '1rem 1.25rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {/* Section 1: நோயாளர் விவரம் / Patient Details */}
+                <div style={{ border: '1.5px solid #bfdbfe', borderRadius: '10px', overflow: 'hidden' }}>
+                  <div style={{ backgroundColor: '#dbeafe', padding: '6px 12px', fontSize: '0.86rem', fontWeight: 900, color: '#0f3b7a' }}>
+                    1. நோயாளர் விவரம் / Patient Details
+                  </div>
+                  <div style={{ padding: '10px 12px', display: 'grid', gridTemplateColumns: '1.15fr 1.45fr 0.6fr 0.85fr', gap: '10px' }}>
+                    <div>
+                      <span style={fieldLabelStyle}>IP Number / IP எண்</span>
+                      <div style={{ ...readOnlyBoxStyle, fontFamily: 'monospace' }}>
+                        {dischargePopupForm.patientId || '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <span style={fieldLabelStyle}>Patient Name / நோயாளர் பெயர்</span>
+                      <div style={readOnlyBoxStyle}>
+                        {dischargePopupForm.patientName || '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <span style={fieldLabelStyle}>Age / வயது</span>
+                      <div style={readOnlyBoxStyle}>
+                        {dischargePopupForm.age || '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <span style={fieldLabelStyle}>Gender / பாலினம்</span>
+                      <div style={readOnlyBoxStyle}>
+                        {dischargePopupForm.gender || '—'}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ padding: '0 12px 10px', display: 'grid', gridTemplateColumns: '1fr 1.65fr', gap: '10px' }}>
+                    <div>
+                      <span style={fieldLabelStyle}>Relation Name / உறவினர் பெயர்</span>
+                      <div style={readOnlyBoxStyle}>
+                        {dischargePopupForm.motherName || '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <span style={fieldLabelStyle}>Address / முகவரி</span>
+                      <div style={readOnlyBoxStyle}>
+                        {dischargePopupForm.address || '—'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 2: Discharge விவரம் / Discharge Details */}
+                <div style={{ border: '1.5px solid #fbcfe8', borderRadius: '10px', overflow: 'hidden' }}>
+                  <div style={{ backgroundColor: '#fce7f3', padding: '6px 12px', fontSize: '0.86rem', fontWeight: 900, color: '#9d174d' }}>
+                    2. Discharge விவரம் / Discharge Details
+                  </div>
+                  <div style={{ padding: '10px 12px', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
+                    <div>
+                      <span style={fieldLabelStyle}>Discharge Date / வெளியேற்ற தேதி</span>
+                      <div style={readOnlyBoxStyle}>
+                        {formatDateDDMMYYYY(dischargePopupForm.dischargeDate)}
+                      </div>
+                    </div>
+                    <div>
+                      <span style={fieldLabelStyle}>Discharge No. / வெளியேற்ற எண்</span>
+                      <div style={{ ...readOnlyBoxStyle, fontFamily: 'monospace' }}>
+                        {dischargePopupForm.dischargeNumber || '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <span style={fieldLabelStyle}>AIR No. / AIR எண்</span>
+                      <div style={readOnlyBoxStyle}>
+                        {dischargePopupForm.arNo || '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <span style={fieldLabelStyle}>Mobile No. / கைபேசி எண்</span>
+                      <div style={readOnlyBoxStyle}>
+                        {dischargePopupForm.mobileNo || '—'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 3: Case Sheet விவரம் / Case Sheet Details */}
+                <div style={{ border: '1.5px solid #bbf7d0', borderRadius: '10px', overflow: 'hidden' }}>
+                  <div style={{ backgroundColor: '#dcfce7', padding: '6px 12px', fontSize: '0.86rem', fontWeight: 900, color: '#166534' }}>
+                    3. Case Sheet விவரம் / Case Sheet Details
+                  </div>
+                  <div style={{ padding: '10px 12px', display: 'grid', gridTemplateColumns: '1.35fr 1fr auto 1fr', gap: '10px', alignItems: 'end' }}>
+                    <div>
+                      <span style={fieldLabelStyle}>Discharge Type / வெளியேற்ற வகை</span>
+                      <div style={readOnlyBoxStyle}>
+                        {dischargePopupForm.dischargeType || '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <span style={fieldLabelStyle}>Case Sheet Serial No. (From)</span>
+                      <div style={readOnlyBoxStyle}>
+                        {dischargePopupForm.caseSheetFrom || '—'}
+                      </div>
+                    </div>
+                    <span style={{ fontWeight: 900, color: '#0f172a', paddingBottom: '7px' }}>—</span>
+                    <div>
+                      <span style={fieldLabelStyle}>Case Sheet Serial No. (To)</span>
+                      <div style={readOnlyBoxStyle}>
+                        {dischargePopupForm.caseSheetTo || '—'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 4: சேமிப்பு இட விவரம் / Storage Location */}
+                <div style={{ border: '1.5px solid #fde047', borderRadius: '10px', overflow: 'hidden' }}>
+                  <div style={{ backgroundColor: '#fef9c3', padding: '6px 12px', fontSize: '0.86rem', fontWeight: 900, color: '#854d0e' }}>
+                    4. சேமிப்பு இட விவரம் / Storage Location
+                  </div>
+                  <div style={{ padding: '10px 12px', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', backgroundColor: '#fffbeb' }}>
+                    <div>
+                      <span style={{ ...fieldLabelStyle, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                        <Box size={14} color="#1d4ed8" /> Box No. / பெட்டி எண்
+                      </span>
+                      <div style={readOnlyBoxStyle}>
+                        {dischargePopupForm.boxNumber || '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <span style={{ ...fieldLabelStyle, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                        <Archive size={14} color="#1d4ed8" /> Cupboard No. / அலமாரி எண்
+                      </span>
+                      <div style={readOnlyBoxStyle}>
+                        {dischargePopupForm.cupboardNumber || '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <span style={{ ...fieldLabelStyle, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                        <Layers size={14} color="#1d4ed8" /> Layer No. / அடுக்கு எண்
+                      </span>
+                      <div style={readOnlyBoxStyle}>
+                        {dischargePopupForm.layerNumber || '—'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Popup Footer — Cancel / Close ONLY (No Save Button) */}
+              <div style={{ padding: '0.85rem 1.25rem', backgroundColor: '#f8fafc', borderTop: '1px solid #cbd5e1', display: 'flex', justifyContent: 'center' }}>
+                <button
+                  type="button"
+                  onClick={() => setDischargePopupForm(null)}
+                  style={{
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a',
+                    border: '1.5px solid #475569',
+                    borderRadius: '8px',
+                    padding: '0.62rem 2.2rem',
+                    fontSize: '0.95rem',
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '7px'
+                  }}
+                >
+                  <X size={17} />
+                  <span>Cancel / ரத்துசெய்</span>
+                </button>
+              </div>
             </div>
-
-            {/* Popup Body */}
-            <div style={{ padding: '0.9rem 1.15rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              {/* Section 1: நோயாளர் விவரம் / Patient Details */}
-              <div style={{ border: '1px solid #bfdbfe', borderRadius: '8px', overflow: 'hidden' }}>
-                <div style={{ backgroundColor: '#dbeafe', padding: '5px 10px', fontSize: '0.82rem', fontWeight: 900, color: '#0f3b7a' }}>
-                  1. நோயாளர் விவரம் / Patient Details
-                </div>
-                <div style={{ padding: '8px 10px', display: 'grid', gridTemplateColumns: '1.15fr 1.4fr 0.6fr 0.85fr', gap: '8px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                      IP Number / IP எண் <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={dischargePopupForm.patientId}
-                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #93c5fd', backgroundColor: '#eff6ff', fontFamily: 'monospace', fontWeight: 900, fontSize: '0.86rem', color: '#0f2d5c', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                      Patient Name / நோயாளர் பெயர் <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={dischargePopupForm.patientName}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, patientName: e.target.value }))}
-                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 800, fontSize: '0.85rem', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                      Age / வயது
-                    </label>
-                    <input
-                      type="text"
-                      value={dischargePopupForm.age}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, age: e.target.value }))}
-                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.85rem', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                      Gender / பாலினம்
-                    </label>
-                    <select
-                      value={dischargePopupForm.gender}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, gender: e.target.value }))}
-                      style={{ width: '100%', padding: '5px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.84rem', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
-                    >
-                      <option value="Male">Male</option>
-                      <option value="Female">Female</option>
-                      <option value="Other">Other</option>
-                    </select>
-                  </div>
-                </div>
-                <div style={{ padding: '0 10px 8px', display: 'grid', gridTemplateColumns: '1fr 1.6fr', gap: '8px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                      Relation Name / உறவினர் பெயர்
-                    </label>
-                    <input
-                      type="text"
-                      value={dischargePopupForm.motherName}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, motherName: e.target.value }))}
-                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.84rem', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                      Address / முகவரி
-                    </label>
-                    <input
-                      type="text"
-                      value={dischargePopupForm.address}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, address: e.target.value }))}
-                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 600, fontSize: '0.84rem', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Section 2: வெளியேற்ற விவரம் / Discharge Details */}
-              <div style={{ border: '1px solid #fbcfe8', borderRadius: '8px', overflow: 'hidden' }}>
-                <div style={{ backgroundColor: '#fce7f3', padding: '5px 10px', fontSize: '0.82rem', fontWeight: 900, color: '#9d174d' }}>
-                  2. Discharge விவரம் / Discharge Details
-                </div>
-                <div style={{ padding: '8px 10px', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                      Discharge Date / வெளியேற்ற தேதி <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      value={dischargePopupForm.dischargeDate}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, dischargeDate: e.target.value }))}
-                      style={{ width: '100%', padding: '5px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.83rem', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                      Discharge No. / வெளியேற்ற எண் <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={dischargePopupForm.dischargeNumber}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, dischargeNumber: e.target.value }))}
-                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 800, fontFamily: 'monospace', fontSize: '0.84rem', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                      AIR No. / AIR எண்
-                    </label>
-                    <input
-                      type="text"
-                      value={dischargePopupForm.arNo}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, arNo: e.target.value }))}
-                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.84rem', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                      Mobile No. / கைபேசி எண்
-                    </label>
-                    <input
-                      type="text"
-                      value={dischargePopupForm.mobileNo}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, mobileNo: e.target.value }))}
-                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.84rem', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Section 3: Case Sheet விவரம் / Case Sheet Details */}
-              <div style={{ border: '1px solid #bbf7d0', borderRadius: '8px', overflow: 'hidden' }}>
-                <div style={{ backgroundColor: '#dcfce7', padding: '5px 10px', fontSize: '0.82rem', fontWeight: 900, color: '#166534' }}>
-                  3. Case Sheet விவரம் / Case Sheet Details
-                </div>
-                <div style={{ padding: '8px 10px', display: 'grid', gridTemplateColumns: '1.35fr 1fr auto 1fr', gap: '8px', alignItems: 'end' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                      Discharge Type / வெளியேற்ற வகை <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <select
-                      required
-                      value={dischargePopupForm.dischargeType}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, dischargeType: e.target.value }))}
-                      style={{ width: '100%', padding: '5px 7px', borderRadius: '6px', border: '1px solid #94a3b8', fontWeight: 700, fontSize: '0.84rem', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
-                    >
-                      {!DISCHARGE_TYPE_OPTIONS.includes(dischargePopupForm.dischargeType) && dischargePopupForm.dischargeType && (
-                        <option value={dischargePopupForm.dischargeType}>{dischargePopupForm.dischargeType}</option>
-                      )}
-                      {DISCHARGE_TYPE_OPTIONS.map((dt) => <option key={dt} value={dt}>{dt}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                      Case Sheet Serial No. (From) <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={dischargePopupForm.caseSheetFrom}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, caseSheetFrom: e.target.value }))}
-                      placeholder="e.g. 60"
-                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', fontWeight: 800, fontSize: '0.86rem', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                  <span style={{ fontWeight: 900, color: '#475569', paddingBottom: '6px' }}>—</span>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                      Case Sheet Serial No. (To) <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={dischargePopupForm.caseSheetTo}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, caseSheetTo: e.target.value }))}
-                      placeholder="e.g. 300"
-                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', fontWeight: 800, fontSize: '0.86rem', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Section 4: சேமிப்பு இட விவரம் / Storage Location */}
-              <div style={{ border: '1px solid #fde047', borderRadius: '8px', overflow: 'hidden' }}>
-                <div style={{ backgroundColor: '#fef9c3', padding: '5px 10px', fontSize: '0.82rem', fontWeight: 900, color: '#854d0e' }}>
-                  4. சேமிப்பு இட விவரம் / Storage Location
-                </div>
-                <div style={{ padding: '8px 10px', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', backgroundColor: '#fffbeb' }}>
-                  <div>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.74rem', fontWeight: 800, color: '#334155', marginBottom: '3px' }}>
-                      <Box size={14} color="#1d4ed8" /> Box No. / பெட்டி எண் <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <select
-                      required
-                      value={dischargePopupForm.boxNumber}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, boxNumber: e.target.value }))}
-                      style={{ width: '100%', padding: '5px 7px', borderRadius: '6px', border: '1px solid #94a3b8', fontWeight: 800, fontSize: '0.86rem', backgroundColor: '#ffffff' }}
-                    >
-                      {BOX_NUMBERS.map((n) => <option key={n} value={n}>{n}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.74rem', fontWeight: 800, color: '#334155', marginBottom: '3px' }}>
-                      <Archive size={14} color="#1d4ed8" /> Cupboard No. / அலமாரி எண் <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <select
-                      required
-                      value={dischargePopupForm.cupboardNumber}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, cupboardNumber: e.target.value }))}
-                      style={{ width: '100%', padding: '5px 7px', borderRadius: '6px', border: '1px solid #94a3b8', fontWeight: 800, fontSize: '0.86rem', backgroundColor: '#ffffff' }}
-                    >
-                      {CUPBOARD_NUMBERS.map((n) => <option key={n} value={n}>{n}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.74rem', fontWeight: 800, color: '#334155', marginBottom: '3px' }}>
-                      <Layers size={14} color="#1d4ed8" /> Layer No. / அடுக்கு எண் <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <select
-                      required
-                      value={dischargePopupForm.layerNumber}
-                      onChange={(e) => setDischargePopupForm((prev) => ({ ...prev, layerNumber: e.target.value }))}
-                      style={{ width: '100%', padding: '5px 7px', borderRadius: '6px', border: '1px solid #94a3b8', fontWeight: 800, fontSize: '0.86rem', backgroundColor: '#ffffff' }}
-                    >
-                      {LAYER_NUMBERS.map((n) => <option key={n} value={n}>{n}</option>)}
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {dischargePopupError && (
-                <div style={{ backgroundColor: '#fef2f2', border: '1px solid #fca5a5', color: '#b91c1c', padding: '7px 10px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 700 }}>
-                  ⚠️ {dischargePopupError}
-                </div>
-              )}
-            </div>
-
-            {/* Popup Footer */}
-            <div style={{ padding: '0.75rem 1.15rem', backgroundColor: '#f8fafc', borderTop: '1px solid #cbd5e1', display: 'flex', justifyContent: 'center', gap: '12px' }}>
-              <button
-                type="submit"
-                disabled={dischargeSaving}
-                style={{
-                  backgroundColor: '#16a34a',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '8px',
-                  padding: '0.58rem 1.8rem',
-                  fontSize: '0.9rem',
-                  fontWeight: 900,
-                  cursor: dischargeSaving ? 'wait' : 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  boxShadow: '0 2px 8px rgba(22, 163, 74, 0.3)'
-                }}
-              >
-                <Save size={16} />
-                <span>{dischargeSaving ? 'Saving...' : 'Save / பதிவு'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={dischargeSaving}
-                onClick={() => setDischargePopupForm(null)}
-                style={{
-                  backgroundColor: '#ffffff',
-                  color: '#334155',
-                  border: '1.5px solid #94a3b8',
-                  borderRadius: '8px',
-                  padding: '0.58rem 1.6rem',
-                  fontSize: '0.9rem',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-              >
-                <X size={16} />
-                <span>Cancel / ரத்துசெய்</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          </div>
+        );
+      })()}
     </div>
   );
 };

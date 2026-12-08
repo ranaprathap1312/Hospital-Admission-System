@@ -3,14 +3,13 @@ import { Calendar, Save, RotateCcw, X, Info, User, FileText, Box, Archive, Layer
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-// Only existing Antigravity Prefixes / Codes
+// Only existing Antigravity Prefixes / Codes (GEN, MAT, MLC, INSU, DEA)
 const ANTIGRAVITY_DISCHARGE_TYPES = [
   { prefix: 'MAT', label: 'MAT – Maternity / Labour Ward Case' },
-  { prefix: 'GEN', label: 'GEN – General Side Case' },
+  { prefix: 'GEN', label: 'GEN – General Side Discharge' },
   { prefix: 'MLC', label: 'MLC – Medico-Legal Case' },
-  { prefix: 'DTH', label: 'DTH – Death Case' },
-  { prefix: 'INC', label: 'INC – Insurance / CMCHIS Case' },
-  { prefix: 'INS', label: 'INS – Insurance Block Case' }
+  { prefix: 'INSU', label: 'INSU – Insurance / CMCHIS Block Case' },
+  { prefix: 'DEA', label: 'DEA – Death Case' }
 ];
 
 const BOX_OPTIONS = Array.from({ length: 200 }, (_, i) => String(i + 1));
