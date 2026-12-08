@@ -7489,6 +7489,12 @@ export default function ManualTenderDashboard({
               -webkit-print-color-adjust: exact !important;
               print-color-adjust: exact !important;
             }
+            .quotation-comparison-print-table .quotation-sticky-col-1,
+            .quotation-comparison-print-table .quotation-sticky-col-2 {
+              position: static !important;
+              left: auto !important;
+              box-shadow: none !important;
+            }
             .quotation-comparison-print-table input {
               border: none !important;
               background: transparent !important;
@@ -7544,6 +7550,7 @@ export default function ManualTenderDashboard({
             <tr>
               <th
                 rowSpan={2}
+                className={!refProp ? 'quotation-sticky-col-1' : undefined}
                 style={{
                   backgroundColor: '#052e5c',
                   color: '#ffffff',
@@ -7551,7 +7558,11 @@ export default function ManualTenderDashboard({
                   border: '1px solid #475569',
                   textAlign: 'center',
                   width: '48px',
+                  minWidth: '48px',
+                  maxWidth: '48px',
+                  boxSizing: 'border-box',
                   fontWeight: '900',
+                  ...(!refProp ? { position: 'sticky', left: 0, zIndex: 32 } : {}),
                 }}
               >
                 Sl.
@@ -7560,6 +7571,7 @@ export default function ManualTenderDashboard({
               </th>
               <th
                 rowSpan={2}
+                className={!refProp ? 'quotation-sticky-col-2' : undefined}
                 style={{
                   backgroundColor: '#052e5c',
                   color: '#ffffff',
@@ -7568,6 +7580,7 @@ export default function ManualTenderDashboard({
                   textAlign: 'center',
                   minWidth: '150px',
                   fontWeight: '900',
+                  ...(!refProp ? { position: 'sticky', left: '48px', zIndex: 31, boxShadow: '2px 0 5px -2px rgba(15, 23, 42, 0.35)' } : {}),
                 }}
               >
                 Item Name
@@ -7814,26 +7827,36 @@ export default function ManualTenderDashboard({
                       transition: 'background-color 0.15s ease',
                     }}
                   >
-                    {/* Sl. No. & Item Name */}
+                    {/* Sl. No. & Item Name (Left-Side Sticky Columns) */}
                     <td
+                      className={!refProp ? 'quotation-sticky-col-1' : undefined}
                       style={{
                         padding: '7px 6px',
                         border: '1px solid #64748b',
                         textAlign: 'center',
                         fontWeight: '900',
+                        width: '48px',
+                        minWidth: '48px',
+                        maxWidth: '48px',
+                        boxSizing: 'border-box',
+                        backgroundColor: isActiveHighlightRow ? '#ffff00' : idx % 2 === 0 ? '#ffffff' : '#f8fafc',
                         color: isActiveHighlightRow ? '#dc2626' : '#0f172a',
+                        ...(!refProp ? { position: 'sticky', left: 0, zIndex: 12 } : {}),
                       }}
                     >
                       {idx + 1}
                     </td>
                     <td
                       title={row.itemName}
+                      className={!refProp ? 'quotation-sticky-col-2' : undefined}
                       style={{
                         padding: '6px 10px',
                         border: '1px solid #64748b',
                         fontWeight: '900',
+                        backgroundColor: isActiveHighlightRow ? '#ffff00' : idx % 2 === 0 ? '#ffffff' : '#f8fafc',
                         color: isActiveHighlightRow ? '#dc2626' : '#0f172a',
                         whiteSpace: 'nowrap',
+                        ...(!refProp ? { position: 'sticky', left: '48px', zIndex: 11, boxShadow: '2px 0 5px -2px rgba(15, 23, 42, 0.25)' } : {}),
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
