@@ -294,14 +294,7 @@ const DischargeSummaryEntryPage = () => {
     setDischargeTime(patient.dischargeTime ? String(patient.dischargeTime).slice(0, 5) : getCurrentTime24());
     setConditionAtDischarge('Stable / Improved');
     setCustomCondition('');
-    const pName = patient.patientName || 'The patient';
-    const ageStr = patient.age != null && patient.age !== '' ? `${patient.age} years old` : '';
-    const genderStr = patient.gender ? String(patient.gender).toLowerCase() : '';
-    const admDateStr = formatDateDDMMYYYY(patient.admissionDate);
-    const admTimeStr = formatTime12Hr(patient.admissionTime);
-    const wardStr = patient.wardName || '';
-    const starter = `The patient ${pName}${ageStr || genderStr ? `, ${[ageStr, genderStr].filter(Boolean).join(' ')}` : ''}, was admitted on ${admDateStr}${admTimeStr ? ` at ${admTimeStr}` : ''}${wardStr ? ` in Ward ${wardStr}` : ''}. The patient was treated with appropriate medications, monitoring and supportive care. The patient showed good clinical improvement, remained stable and is fit for discharge. The patient is advised to continue the prescribed medications, follow the diet and review at the concerned OPD on the next scheduled date.`;
-    setClinicalSummary(patient.diagnosis || patient.summary || starter);
+    setClinicalSummary('');
   }, [patient?.patientId]);
 
   // Fetch full IP numbers for the selected ward

@@ -385,7 +385,7 @@ export default function DischargeStandalonePage() {
 
   // Mobile Step Slide state for Discharge (1/3 -> 2/3 -> 3/3)
   const [disSlideStep, setDisSlideStep] = useState(1);
-  const [disConfirmChecked, setDisConfirmChecked] = useState(true);
+  const [disConfirmChecked, setDisConfirmChecked] = useState(false);
 
   // Step state for Ward Change (1/3 -> 2/3 -> 3/3)
   const [wcActiveStep, setWcActiveStep] = useState(1);
@@ -1893,7 +1893,7 @@ export default function DischargeStandalonePage() {
     setIpNumber('');
     setDischargeType('');
     setDisSlideStep(1);
-    setDisConfirmChecked(true);
+    setDisConfirmChecked(false);
     syncServerDateTime();
     fetchActivePatientsAndCounts(selectedWard);
   };
