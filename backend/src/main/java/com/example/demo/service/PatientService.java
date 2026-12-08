@@ -2774,100 +2774,72 @@ public class PatientService {
 
     public java.util.Map<String, Object> portalSearchPatients(
             String scope, String field, String query, String sort, int page, int size) {
-        return portalSearchPatients(scope, field, query, sort, "ALL", page, size);
+        return portalSearchPatients(scope, field, query, null, null, sort, "ALL", page, size);
     }
 
     public java.util.Map<String, Object> portalSearchPatients(
             String scope, String field, String query, String sort, String dateFilter, int page, int size) {
-        java.util.Map<String, Object> result = new java.util.HashMap<>();
-        int safePage = Math.max(0, page);
-        int safeSize = Math.min(Math.max(1, size), 200);
-        int offset = safePage * safeSize;
+        return portalSearchPatients(scope, field, query, null, null, sort, dateFilter, page, size);
+    }
 
-        String cleanField = field == null ? "" : field.trim().toLowerCase();
-        String cleanQuery = query == null ? "" : query.trim();
-
-        String table = "master_admission_table_of_patients";
-        boolean isDischarge = false;
-        if ("ACTIVE".equalsIgnoreCase(scope)) {
-            table = "active_patients";
-        } else if ("DISCHARGED".equalsIgnoreCase(scope) || "DISCHARGE".equalsIgnoreCase(scope)
-                || "dischargenumber".equals(cleanField) || "discharge_number".equals(cleanField)
-                || "dischargedate".equals(cleanField) || "discharge_date".equals(cleanField)) {
-            table = "discharge_entry";
-            isDischarge = true;
+    private String resolvePortalSearchColumn(String cleanField, String idCol, String wardCol) {
+        if (cleanField == null || cleanField.isEmpty() || "all".equals(cleanField)) return null;
+        switch (cleanField) {
+            case "patientid":
+            case "patient_id":
+            case "ipno":
+                return idCol;
+            case "patientname":
+            case "patient_name":
+            case "name":
+                return "patient_name";
+            case "age":
+                return "age";
+            case "gender":
+                return "gender";
+            case "mothername":
+            case "mother_name":
+            case "relationname":
+                return "mother_name";
+            case "wardname":
+            case "ward_name":
+            case "ward":
+                return wardCol;
+            case "admissiondate":
+            case "admission_date":
+                return "admission_date";
+            case "mobileno":
+            case "mobile_no":
+            case "mobile":
+                return "mobile_no";
+            case "arno":
+            case "ar_no":
+                return "ar_no";
+            case "aadharno":
+            case "aadhar_no":
+                return "aadhar_no";
+            case "address":
+                return "address";
+            case "casetype":
+            case "case_type":
+                return "case_type";
+            case "dischargenumber":
+            case "discharge_number":
+                return "discharge_number";
+            case "dischargedate":
+            case "discharge_date":
+                return "discharge_date";
+            default:
+                return null;
         }
+    }
 
-        String idCol = isDischarge ? "custom_patient_id" : "patient_id";
-        String wardCol = isDischarge ? "discharge_ward" : "ward_name";
+    private String appendPortalFilterCondition(
+            String currentWhere, java.util.List<Object> params,
+            String colName, String rawQuery, String idCol, String wardCol, boolean isDischarge) {
+        String cleanQuery = rawQuery == null ? "" : rawQuery.trim();
+        if (cleanQuery.isEmpty()) return currentWhere;
 
-        String colName = null;
-        if (!cleanField.isEmpty() && !"all".equals(cleanField)) {
-            switch (cleanField) {
-                case "patientid":
-                case "patient_id":
-                case "ipno":
-                    colName = idCol;
-                    break;
-                case "patientname":
-                case "patient_name":
-                case "name":
-                    colName = "patient_name";
-                    break;
-                case "age":
-                    colName = "age";
-                    break;
-                case "gender":
-                    colName = "gender";
-                    break;
-                case "mothername":
-                case "mother_name":
-                case "relationname":
-                    colName = "mother_name";
-                    break;
-                case "wardname":
-                case "ward_name":
-                case "ward":
-                    colName = wardCol;
-                    break;
-                case "admissiondate":
-                case "admission_date":
-                    colName = "admission_date";
-                    break;
-                case "mobileno":
-                case "mobile_no":
-                case "mobile":
-                    colName = "mobile_no";
-                    break;
-                case "arno":
-                case "ar_no":
-                    colName = "ar_no";
-                    break;
-                case "aadharno":
-                case "aadhar_no":
-                    colName = "aadhar_no";
-                    break;
-                case "address":
-                    colName = "address";
-                    break;
-                case "casetype":
-                case "case_type":
-                    colName = "case_type";
-                    break;
-                case "dischargenumber":
-                case "discharge_number":
-                    colName = "discharge_number";
-                    break;
-                case "dischargedate":
-                case "discharge_date":
-                    colName = "discharge_date";
-                    break;
-                default:
-                    colName = null;
-            }
-        }
-
-        // Normalize DD-MM-YYYY or DD/MM/YYYY to YYYY-MM-DD when searching date columns
         String effectiveQuery = cleanQuery;
         if (("admission_date".equals(colName) || "discharge_date".equals(colName))
                 && cleanQuery.matches("^\\d{2}[-/]\\d{2}[-/]\\d{4}$")) {
@@ -2875,36 +2847,70 @@ public class PatientService {
             effectiveQuery = parts[2] + "-" + parts[1] + "-" + parts[0];
         }
 
-        String whereClause = "";
-        java.util.List<Object> params = new java.util.ArrayList<>();
-        if (!effectiveQuery.isEmpty()) {
-            String likePattern = "%" + effectiveQuery.toLowerCase() + "%";
-            if (colName != null) {
-                whereClause = " WHERE LOWER(COALESCE(CAST(" + colName + " AS VARCHAR), '')) LIKE ? ";
+        String likePattern = "%" + effectiveQuery.toLowerCase() + "%";
+        String clause;
+        if (colName != null) {
+            clause = "LOWER(COALESCE(CAST(" + colName + " AS VARCHAR), '')) LIKE ?";
+            params.add(likePattern);
+        } else {
+            StringBuilder sb = new StringBuilder("(");
+            sb.append("LOWER(COALESCE(CAST(").append(idCol).append(" AS VARCHAR), '')) LIKE ? OR ");
+            sb.append("LOWER(COALESCE(CAST(patient_name AS VARCHAR), '')) LIKE ? OR ");
+            sb.append("LOWER(COALESCE(CAST(mobile_no AS VARCHAR), '')) LIKE ? OR ");
+            sb.append("LOWER(COALESCE(CAST(aadhar_no AS VARCHAR), '')) LIKE ? OR ");
+            sb.append("LOWER(COALESCE(CAST(").append(wardCol).append(" AS VARCHAR), '')) LIKE ? OR ");
+            sb.append("LOWER(COALESCE(CAST(mother_name AS VARCHAR), '')) LIKE ? OR ");
+            sb.append("LOWER(COALESCE(CAST(address AS VARCHAR), '')) LIKE ? OR ");
+            sb.append("LOWER(COALESCE(CAST(ar_no AS VARCHAR), '')) LIKE ? OR ");
+            sb.append("LOWER(COALESCE(CAST(case_type AS VARCHAR), '')) LIKE ?");
+            int paramCount = 9;
+            if (isDischarge) {
+                sb.append(" OR LOWER(COALESCE(CAST(discharge_number AS VARCHAR), '')) LIKE ?");
+                paramCount = 10;
+            }
+            sb.append(")");
+            clause = sb.toString();
+            for (int i = 0; i < paramCount; i++) {
                 params.add(likePattern);
-            } else {
-                StringBuilder sb = new StringBuilder(" WHERE (");
-                sb.append("LOWER(COALESCE(CAST(").append(idCol).append(" AS VARCHAR), '')) LIKE ? OR ");
-                sb.append("LOWER(COALESCE(CAST(patient_name AS VARCHAR), '')) LIKE ? OR ");
-                sb.append("LOWER(COALESCE(CAST(mobile_no AS VARCHAR), '')) LIKE ? OR ");
-                sb.append("LOWER(COALESCE(CAST(aadhar_no AS VARCHAR), '')) LIKE ? OR ");
-                sb.append("LOWER(COALESCE(CAST(").append(wardCol).append(" AS VARCHAR), '')) LIKE ? OR ");
-                sb.append("LOWER(COALESCE(CAST(mother_name AS VARCHAR), '')) LIKE ? OR ");
-                sb.append("LOWER(COALESCE(CAST(address AS VARCHAR), '')) LIKE ? OR ");
-                sb.append("LOWER(COALESCE(CAST(ar_no AS VARCHAR), '')) LIKE ? OR ");
-                sb.append("LOWER(COALESCE(CAST(case_type AS VARCHAR), '')) LIKE ?");
-                int paramCount = 9;
-                if (isDischarge) {
-                    sb.append(" OR LOWER(COALESCE(CAST(discharge_number AS VARCHAR), '')) LIKE ?");
-                    paramCount = 10;
-                }
-                sb.append(") ");
-                whereClause = sb.toString();
-                for (int i = 0; i < paramCount; i++) {
-                    params.add(likePattern);
-                }
             }
         }
+        return currentWhere.isEmpty() ? (" WHERE " + clause + " ") : (currentWhere + " AND " + clause + " ");
+    }
+
+    public java.util.Map<String, Object> portalSearchPatients(
+            String scope, String field, String query, String field2, String query2,
+            String sort, String dateFilter, int page, int size) {
+        java.util.Map<String, Object> result = new java.util.HashMap<>();
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 200);
+        int offset = safePage * safeSize;
+
+        String cleanField = field == null ? "" : field.trim().toLowerCase();
+        String cleanField2 = field2 == null ? "" : field2.trim().toLowerCase();
+
+        String table = "master_admission_table_of_patients";
+        boolean isDischarge = false;
+        if ("ACTIVE".equalsIgnoreCase(scope)) {
+            table = "active_patients";
+        } else if ("DISCHARGED".equalsIgnoreCase(scope) || "DISCHARGE".equalsIgnoreCase(scope)
+                || "dischargenumber".equals(cleanField) || "discharge_number".equals(cleanField)
+                || "dischargedate".equals(cleanField) || "discharge_date".equals(cleanField)
+                || "dischargenumber".equals(cleanField2) || "discharge_number".equals(cleanField2)
+                || "dischargedate".equals(cleanField2) || "discharge_date".equals(cleanField2)) {
+            table = "discharge_entry";
+            isDischarge = true;
+        }
+
+        String idCol = isDischarge ? "custom_patient_id" : "patient_id";
+        String wardCol = isDischarge ? "discharge_ward" : "ward_name";
+
+        String colName1 = resolvePortalSearchColumn(cleanField, idCol, wardCol);
+        String colName2 = resolvePortalSearchColumn(cleanField2, idCol, wardCol);
+
+        String whereClause = "";
+        java.util.List<Object> params = new java.util.ArrayList<>();
+        whereClause = appendPortalFilterCondition(whereClause, params, colName1, query, idCol, wardCol, isDischarge);
+        whereClause = appendPortalFilterCondition(whereClause, params, colName2, query2, idCol, wardCol, isDischarge);
 
         // Apply Discharge Table date filters (TODAY / THIS_MONTH) when searching discharge_entry
         if (isDischarge && dateFilter != null && !dateFilter.trim().isEmpty()) {

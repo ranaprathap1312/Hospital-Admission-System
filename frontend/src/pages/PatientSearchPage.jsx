@@ -77,6 +77,10 @@ const PatientSearchPage = () => {
   const [query, setQuery] = useState('');
   const [appliedField, setAppliedField] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
+  const [selectedField2, setSelectedField2] = useState('');
+  const [query2, setQuery2] = useState('');
+  const [appliedField2, setAppliedField2] = useState('');
+  const [appliedQuery2, setAppliedQuery2] = useState('');
   const [sortMode, setSortMode] = useState('NAME_ASC'); // 'NAME_ASC' | 'LATEST'
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -165,15 +169,17 @@ const PatientSearchPage = () => {
     }
   };
 
-  // Sync debounced live typing
+  // Sync debounced live typing for Filter 1 & Filter 2
   useEffect(() => {
     const t = setTimeout(() => {
       setAppliedQuery(query.trim());
       setAppliedField(selectedField);
+      setAppliedQuery2(query2.trim());
+      setAppliedField2(selectedField2);
       setPage(0);
     }, 300);
     return () => clearTimeout(t);
-  }, [query, selectedField]);
+  }, [query, selectedField, query2, selectedField2]);
 
   const handleSearchTableRadio = (tbl) => {
     setSearchTable(tbl);
@@ -204,11 +210,24 @@ const PatientSearchPage = () => {
     setPage(0);
   };
 
+  const handleField2Change = (val) => {
+    setSelectedField2(val);
+    if (val === 'dischargeNumber' || val === 'dischargeDate') {
+      setSearchTable('DISCHARGE');
+      setActiveTab('DISCHARGED');
+    }
+    setPage(0);
+  };
+
   const handleClear = () => {
     setSelectedField('');
     setQuery('');
     setAppliedField('');
     setAppliedQuery('');
+    setSelectedField2('');
+    setQuery2('');
+    setAppliedField2('');
+    setAppliedQuery2('');
     setPage(0);
   };
 
@@ -225,6 +244,8 @@ const PatientSearchPage = () => {
       });
       if (appliedField) params.set('field', appliedField);
       if (appliedQuery) params.set('query', appliedQuery);
+      if (appliedField2) params.set('field2', appliedField2);
+      if (appliedQuery2) params.set('query2', appliedQuery2);
 
       const res = await fetch(`${API_BASE_URL}/api/patients/portal-search?${params.toString()}`);
       if (res.ok) {
@@ -259,7 +280,7 @@ const PatientSearchPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [activeTab, appliedField, appliedQuery, sortMode, dischargeDateFilter, page, pageSize]);
+  }, [activeTab, appliedField, appliedQuery, appliedField2, appliedQuery2, sortMode, dischargeDateFilter, page, pageSize]);
 
   useEffect(() => {
     fetchPatients();
@@ -269,6 +290,8 @@ const PatientSearchPage = () => {
     e.preventDefault();
     setAppliedField(selectedField);
     setAppliedQuery(query.trim());
+    setAppliedField2(selectedField2);
+    setAppliedQuery2(query2.trim());
     setPage(0);
   };
 
@@ -371,101 +394,165 @@ const PatientSearchPage = () => {
 
         {/* Search Panel */}
         <div style={{ padding: '1rem 1.4rem', backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {/* Row 1: Search Patient label + Field Selector + Input + Search + Clear */}
-          <form onSubmit={handleSearchSubmit} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '10px', padding: '10px 12px' }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontWeight: '800', color: '#0f2d5c', fontSize: '0.92rem', padding: '0 6px', whiteSpace: 'nowrap' }}>
-              <Search size={18} color="#1d4ed8" />
-              <span>Search Patient (தேடல்)</span>
+          {/* Row 1: Dual Side-by-Side Filters (Filter 1 + Additional Filter 2) */}
+          <form onSubmit={handleSearchSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '10px', padding: '10px 12px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '10px' }}>
+              {/* Filter 1 */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: '800', color: '#0f2d5c', fontSize: '0.86rem' }}>
+                  <Search size={16} color="#1d4ed8" />
+                  <span>Filter 1 — Search Patient (தேடல்)</span>
+                </div>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <select
+                    value={selectedField}
+                    onChange={(e) => handleFieldChange(e.target.value)}
+                    style={{
+                      flex: '0 1 200px',
+                      minWidth: '175px',
+                      padding: '0.58rem 0.75rem',
+                      fontSize: '0.88rem',
+                      fontWeight: '700',
+                      color: '#0f172a',
+                      backgroundColor: '#ffffff',
+                      border: '2px solid #93c5fd',
+                      borderRadius: '8px',
+                      outline: 'none',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {SEARCH_FIELDS.map((f) => (
+                      <option key={f.value || 'ALL'} value={f.value}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={
+                      selectedField === 'admissionDate' || selectedField === 'dischargeDate'
+                        ? 'Date (DD-MM-YYYY)...'
+                        : 'Filter 1 value (IP No, Name, Mobile...)'
+                    }
+                    autoFocus
+                    style={{
+                      flex: '1 1 180px',
+                      padding: '0.58rem 0.85rem',
+                      fontSize: '0.9rem',
+                      border: '1.5px solid #93c5fd',
+                      borderRadius: '8px',
+                      outline: 'none',
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      minWidth: '150px'
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Filter 2 (Additional Filter) */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: '800', color: '#0f2d5c', fontSize: '0.86rem' }}>
+                  <Search size={16} color="#7c3aed" />
+                  <span>Filter 2 — Additional Filter (கூடுதல் வடிகட்டி)</span>
+                </div>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <select
+                    value={selectedField2}
+                    onChange={(e) => handleField2Change(e.target.value)}
+                    style={{
+                      flex: '0 1 200px',
+                      minWidth: '175px',
+                      padding: '0.58rem 0.75rem',
+                      fontSize: '0.88rem',
+                      fontWeight: '700',
+                      color: '#0f172a',
+                      backgroundColor: '#ffffff',
+                      border: '2px solid #c4b5fd',
+                      borderRadius: '8px',
+                      outline: 'none',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {SEARCH_FIELDS.map((f) => (
+                      <option key={`f2-${f.value || 'ALL'}`} value={f.value}>
+                        {f.value ? f.label : '-- Select Filter 2 (Optional) --'}
+                      </option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="text"
+                    value={query2}
+                    onChange={(e) => setQuery2(e.target.value)}
+                    placeholder={
+                      selectedField2 === 'admissionDate' || selectedField2 === 'dischargeDate'
+                        ? 'Date (DD-MM-YYYY)...'
+                        : 'Filter 2 value (Ward, Gender, Age...)'
+                    }
+                    style={{
+                      flex: '1 1 180px',
+                      padding: '0.58rem 0.85rem',
+                      fontSize: '0.9rem',
+                      border: '1.5px solid #c4b5fd',
+                      borderRadius: '8px',
+                      outline: 'none',
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      minWidth: '150px'
+                    }}
+                  />
+                </div>
+              </div>
             </div>
 
-            <select
-              value={selectedField}
-              onChange={(e) => handleFieldChange(e.target.value)}
-              style={{
-                minWidth: '215px',
-                padding: '0.62rem 0.85rem',
-                fontSize: '0.9rem',
-                fontWeight: '700',
-                color: '#0f172a',
-                backgroundColor: '#ffffff',
-                border: '2px solid #93c5fd',
-                borderRadius: '8px',
-                outline: 'none',
-                cursor: 'pointer'
-              }}
-            >
-              {SEARCH_FIELDS.map((f) => (
-                <option key={f.value || 'ALL'} value={f.value}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="submit"
+                disabled={loading}
+                style={{
+                  backgroundColor: '#1d4ed8',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.58rem 1.35rem',
+                  fontSize: '0.88rem',
+                  fontWeight: '800',
+                  cursor: loading ? 'wait' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  boxShadow: '0 2px 6px rgba(29, 78, 216, 0.25)'
+                }}
+              >
+                <Search size={16} />
+                <span>{loading ? 'Searching...' : 'Search'}</span>
+              </button>
 
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={
-                selectedField === 'admissionDate' || selectedField === 'dischargeDate'
-                  ? 'Enter date (DD-MM-YYYY or YYYY-MM-DD)...'
-                  : 'Enter search value... (எ.கா. IP No, Name, Mobile No...)'
-              }
-              autoFocus
-              style={{
-                flex: '1 1 280px',
-                padding: '0.64rem 0.95rem',
-                fontSize: '0.92rem',
-                border: '1.5px solid #93c5fd',
-                borderRadius: '8px',
-                outline: 'none',
-                backgroundColor: '#ffffff',
-                color: '#0f172a',
-                minWidth: '220px'
-              }}
-            />
-
-            <button
-              type="submit"
-              disabled={loading}
-              style={{
-                backgroundColor: '#1d4ed8',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '8px',
-                padding: '0.64rem 1.3rem',
-                fontSize: '0.9rem',
-                fontWeight: '800',
-                cursor: loading ? 'wait' : 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                boxShadow: '0 2px 6px rgba(29, 78, 216, 0.25)'
-              }}
-            >
-              <Search size={16} />
-              <span>{loading ? 'Searching...' : 'Search'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleClear}
-              style={{
-                backgroundColor: '#ffffff',
-                color: '#334155',
-                border: '1.5px solid #cbd5e1',
-                borderRadius: '8px',
-                padding: '0.62rem 1.1rem',
-                fontSize: '0.88rem',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px'
-              }}
-            >
-              <RotateCcw size={15} />
-              <span>Clear</span>
-            </button>
+              <button
+                type="button"
+                onClick={handleClear}
+                style={{
+                  backgroundColor: '#ffffff',
+                  color: '#334155',
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: '8px',
+                  padding: '0.56rem 1.15rem',
+                  fontSize: '0.86rem',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+              >
+                <RotateCcw size={15} />
+                <span>Clear</span>
+              </button>
+            </div>
           </form>
 
           {/* Row 2: Search In Radios (Left) + Quick Filter Pills (Right) */}

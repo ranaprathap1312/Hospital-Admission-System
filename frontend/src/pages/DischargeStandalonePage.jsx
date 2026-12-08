@@ -5192,15 +5192,27 @@ export default function DischargeStandalonePage() {
               <table style={{ width: '100%', borderCollapse: 'collapse', backgroundColor: '#ffffff', borderRadius: '10px', overflow: 'hidden', boxShadow: '0 2px 10px rgba(15, 23, 42, 0.08)' }}>
                 <thead>
                   <tr style={{ backgroundColor: '#0f2d5c', color: '#ffffff', fontSize: '0.92rem' }}>
-                    <th style={{ padding: '0.85rem 1rem', textAlign: 'left' }}>IP Number</th>
-                    <th style={{ padding: '0.85rem 1rem', textAlign: 'left' }}>Patient Name</th>
-                    <th style={{ padding: '0.85rem 1rem', textAlign: 'center', width: '110px' }}>Ward</th>
+                    <th style={{ padding: '0.85rem 0.9rem', textAlign: 'left', whiteSpace: 'nowrap' }}>IP Number</th>
+                    <th style={{ padding: '0.85rem 0.9rem', textAlign: 'left' }}>Patient Name</th>
+                    <th style={{ padding: '0.85rem 0.9rem', textAlign: 'left', color: '#fde047', whiteSpace: 'nowrap' }}>Admission Date</th>
+                    <th style={{ padding: '0.85rem 0.9rem', textAlign: 'left', color: '#fde047' }}>Relative Name</th>
+                    <th style={{ padding: '0.85rem 0.9rem', textAlign: 'center', color: '#fde047', whiteSpace: 'nowrap' }}>Case Type</th>
+                    <th style={{ padding: '0.85rem 0.9rem', textAlign: 'center', width: '105px', whiteSpace: 'nowrap' }}>Ward</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredDischargeIpPatients.map((p, idx) => {
                     const cleanId = (p.patientId || p.ipNumber || '').replace(`${ipPrefix}`, '').replace(/\D/g, '');
                     const fullIp = p.patientId || `${ipPrefix}${cleanId}`;
+                    const rawAdmDate = p.admissionDate ? String(p.admissionDate).trim() : '';
+                    const admDateFormatted = /^\d{4}-\d{2}-\d{2}/.test(rawAdmDate)
+                      ? `${rawAdmDate.slice(8, 10)}/${rawAdmDate.slice(5, 7)}/${rawAdmDate.slice(0, 4)}`
+                      : (rawAdmDate ? rawAdmDate.replace(/-/g, '/') : '—');
+                    const relativeVal = p.motherName || p.relationName || p.attenderName || '—';
+                    const rawCaseType = String(p.caseType || 'NON MLC').trim().toUpperCase();
+                    const isMlc = rawCaseType === 'MLC' || (rawCaseType.includes('MLC') && !rawCaseType.includes('NON'));
+                    const caseTypeLabel = isMlc ? 'MLC' : 'NON MLC';
+
                     return (
                       <tr
                         key={fullIp || idx}
@@ -5216,14 +5228,40 @@ export default function DischargeStandalonePage() {
                           cursor: 'pointer'
                         }}
                       >
-                        <td style={{ padding: '0.95rem 1rem', fontFamily: 'monospace', fontWeight: 900, fontSize: '1.08rem', color: '#1d4ed8', whiteSpace: 'nowrap' }}>
+                        <td style={{ padding: '0.9rem 0.9rem', fontFamily: 'monospace', fontWeight: 900, fontSize: '1.02rem', color: '#1d4ed8', whiteSpace: 'nowrap' }}>
                           {fullIp}
                         </td>
-                        <td style={{ padding: '0.95rem 1rem', fontWeight: 800, fontSize: '1.02rem', color: '#0f172a' }}>
+                        <td style={{ padding: '0.9rem 0.9rem', fontWeight: 800, fontSize: '0.98rem', color: '#0f172a' }}>
                           {p.patientName || '—'}
                         </td>
-                        <td style={{ padding: '0.95rem 1rem', textAlign: 'center' }}>
-                          <span style={{ display: 'inline-block', backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', fontWeight: 900, fontSize: '0.86rem', padding: '4px 12px', borderRadius: '999px' }}>
+                        <td style={{ padding: '0.9rem 0.9rem', fontWeight: 700, fontSize: '0.94rem', color: '#1e293b', whiteSpace: 'nowrap' }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <Calendar size={15} color="#1d4ed8" />
+                            <span>{admDateFormatted}</span>
+                          </span>
+                        </td>
+                        <td style={{ padding: '0.9rem 0.9rem', fontWeight: 700, fontSize: '0.94rem', color: '#1e293b' }}>
+                          {relativeVal}
+                        </td>
+                        <td style={{ padding: '0.9rem 0.9rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              backgroundColor: isMlc ? '#fee2e2' : '#dcfce7',
+                              color: isMlc ? '#b91c1c' : '#15803d',
+                              border: `1px solid ${isMlc ? '#fca5a5' : '#86efac'}`,
+                              fontWeight: 900,
+                              fontSize: '0.82rem',
+                              padding: '3px 12px',
+                              borderRadius: '8px',
+                              minWidth: '78px'
+                            }}
+                          >
+                            {caseTypeLabel}
+                          </span>
+                        </td>
+                        <td style={{ padding: '0.9rem 0.9rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          <span style={{ display: 'inline-block', backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', fontWeight: 900, fontSize: '0.84rem', padding: '4px 12px', borderRadius: '8px' }}>
                             {p.canonicalWardName || p.wardName || selectedWard}
                           </span>
                         </td>

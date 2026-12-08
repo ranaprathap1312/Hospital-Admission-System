@@ -267,12 +267,14 @@ public class PatientController {
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "ALL") String scope,
             @org.springframework.web.bind.annotation.RequestParam(required = false) String field,
             @org.springframework.web.bind.annotation.RequestParam(required = false) String query,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String field2,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String query2,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "NAME_ASC") String sort,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "ALL") String dateFilter,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "50") int size) {
         try {
-            java.util.Map<String, Object> result = patientService.portalSearchPatients(scope, field, query, sort, dateFilter, page, size);
+            java.util.Map<String, Object> result = patientService.portalSearchPatients(scope, field, query, field2, query2, sort, dateFilter, page, size);
             return ResponseEntity.ok(result);
         } catch (Exception e) {
             e.printStackTrace();
