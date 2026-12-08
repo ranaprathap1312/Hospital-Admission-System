@@ -37,6 +37,17 @@ import {
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
+const DISCHARGE_TIME_OPTIONS = [
+  '12:00 AM', '12:30 AM', '01:00 AM', '01:30 AM', '02:00 AM', '02:30 AM',
+  '03:00 AM', '03:30 AM', '04:00 AM', '04:30 AM', '05:00 AM', '05:30 AM',
+  '06:00 AM', '06:30 AM', '07:00 AM', '07:30 AM', '08:00 AM', '08:30 AM',
+  '09:00 AM', '09:30 AM', '10:00 AM', '10:30 AM', '11:00 AM', '11:30 AM',
+  '12:00 PM', '12:30 PM', '01:00 PM', '01:30 PM', '02:00 PM', '02:30 PM',
+  '03:00 PM', '03:30 PM', '04:00 PM', '04:30 PM', '05:00 PM', '05:30 PM',
+  '06:00 PM', '06:30 PM', '07:00 PM', '07:30 PM', '08:00 PM', '08:30 PM',
+  '09:00 PM', '09:30 PM', '10:00 PM', '10:30 PM', '11:00 PM', '11:30 PM'
+];
+
 const DISCHARGE_TYPES = [
   'Normal Discharge',
   'Abscond',
@@ -400,8 +411,11 @@ export default function DischargeStandalonePage() {
   const [searchError, setSearchError] = useState('');
   
   // Discharge Form State
-  const [dischargeDate, setDischargeDate] = useState('');
-  const [dischargeTime, setDischargeTime] = useState('');
+  const [dischargeDate, setDischargeDate] = useState(() => {
+    const settingsDate = localStorage.getItem('gh_discharge_settings_date') || localStorage.getItem('dischargeSettingsDate');
+    return settingsDate ? formatIsoToDmyDash(settingsDate) : formatIsoToDmyDash(getTodayIsoDate());
+  });
+  const [dischargeTime, setDischargeTime] = useState('12:30 PM');
   const [dischargeType, setDischargeType] = useState('Normal Discharge');
   
   // Discharge Modals & submission state
@@ -547,9 +561,9 @@ export default function DischargeStandalonePage() {
     return `${strHours}:${minutes}:${seconds} ${ampm}`;
   };
 
-  // Sync date/time with server clock (/api/patients/server-time)
+  // Sync date/time with server clock (/api/patients/server-time) — preserve Settings Discharge Date & default 12:30 PM Time
   const syncServerDateTime = useCallback(async () => {
-    const activeOtpSess = getActiveDischargeDateOtpSession();
+    const settingsDate = localStorage.getItem('gh_discharge_settings_date') || localStorage.getItem('dischargeSettingsDate');
     try {
       const res = await fetch(`${API_BASE_URL}/api/patients/server-time`).catch(() => null);
       if (res && res.ok) {
@@ -557,10 +571,7 @@ export default function DischargeStandalonePage() {
         if (data && data.datetime) {
           const srvDate = new Date(data.datetime);
           if (!isNaN(srvDate.getTime())) {
-            if (!activeOtpSess) {
-              setDischargeDate(getFormattedCurrentDate(srvDate));
-            }
-            setDischargeTime(getFormattedCurrentTime(srvDate));
+            setDischargeDate(settingsDate ? formatIsoToDmyDash(settingsDate) : getFormattedCurrentDate(srvDate));
             if (!wcManualEdit) {
               setWcDate(formatDateSlash(srvDate));
               setWcTime(getFormattedTimeWithSeconds(srvDate));
@@ -573,10 +584,7 @@ export default function DischargeStandalonePage() {
       // fallback to local clock
     }
     const now = new Date();
-    if (!activeOtpSess) {
-      setDischargeDate(getFormattedCurrentDate(now));
-    }
-    setDischargeTime(getFormattedCurrentTime(now));
+    setDischargeDate(settingsDate ? formatIsoToDmyDash(settingsDate) : getFormattedCurrentDate(now));
     if (!wcManualEdit) {
       setWcDate(formatDateSlash(now));
       setWcTime(getFormattedTimeWithSeconds(now));
@@ -601,13 +609,11 @@ export default function DischargeStandalonePage() {
     }
   }, []);
 
-  // Auto-populate date and time on load and keep refreshed without unnecessary re-renders
+  // Auto-populate date on load and keep Ward Change clock refreshed (do NOT overwrite Discharge Time 12:30 PM)
   useEffect(() => {
     syncServerDateTime();
     const interval = setInterval(() => {
       const now = new Date();
-      const nextDisTime = getFormattedCurrentTime(now);
-      setDischargeTime(prev => (prev === nextDisTime ? prev : nextDisTime));
       if (!wcManualEdit) {
         const nextDate = formatDateSlash(now);
         const nextTime = getFormattedTimeWithSeconds(now);
@@ -2104,7 +2110,6 @@ export default function DischargeStandalonePage() {
                         key={w}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {
-                          setShowTempActiveSectionInDischarge(false);
                           handleSelectWardChange(w);
                         }}
                         style={{
@@ -2319,106 +2324,98 @@ export default function DischargeStandalonePage() {
               </div>
             )}
 
-            {/* SEPARATE LABEL & TABLE: Temporary Active Patients (Radio Select -> Save shows Centre Warning Popup) */}
+            {/* SEPARATE LABEL & TABLE: Temporary Active Patients (Always Fully Visible — Discharge Restricted) */}
             <div style={{ marginTop: '0.7rem', border: '1.5px solid #c084fc', borderRadius: '9px', overflow: 'hidden', backgroundColor: '#faf5ff' }}>
-              <button
-                type="button"
-                onClick={() => setShowTempActiveSectionInDischarge((prev) => !prev)}
+              <div
                 style={{
                   width: '100%',
                   backgroundColor: '#f3e8ff',
-                  border: 'none',
                   padding: '0.5rem 0.75rem',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  cursor: 'pointer',
                   fontSize: '0.82rem',
                   fontWeight: 900,
-                  color: '#581c87'
+                  color: '#581c87',
+                  boxSizing: 'border-box'
                 }}
               >
                 <span>⏱️ Temporary Active Patients ({wcTempActiveList.length})</span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontSize: '0.68rem', fontWeight: 800, backgroundColor: '#fee2e2', color: '#b91c1c', border: '1px solid #fca5a5', padding: '1px 6px', borderRadius: '999px' }}>
-                    Discharge Blocked
-                  </span>
-                  {showTempActiveSectionInDischarge ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                <span style={{ fontSize: '0.68rem', fontWeight: 800, backgroundColor: '#fee2e2', color: '#b91c1c', border: '1px solid #fca5a5', padding: '1px 7px', borderRadius: '999px' }}>
+                  Discharge Blocked
                 </span>
-              </button>
+              </div>
 
-              {showTempActiveSectionInDischarge && (
-                <div style={{ maxHeight: '190px', overflowY: 'auto', backgroundColor: '#ffffff', borderTop: '1px solid #d8b4fe' }}>
-                  {wcTempActiveList.length === 0 ? (
-                    <div style={{ padding: '0.7rem', fontSize: '0.78rem', color: '#64748b', textAlign: 'center', fontWeight: 600 }}>
-                      No Temporary Active Patients found.
-                    </div>
-                  ) : (
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem', textAlign: 'left' }}>
-                      <thead>
-                        <tr style={{ backgroundColor: '#f3e8ff', color: '#581c87', borderBottom: '1px solid #d8b4fe' }}>
-                          <th style={{ padding: '5px 6px', width: '26px', textAlign: 'center' }}></th>
-                          <th style={{ padding: '5px 7px' }}>IP Number</th>
-                          <th style={{ padding: '5px 7px' }}>Patient Name</th>
-                          <th style={{ padding: '5px 7px' }}>Destination Ward</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {wcTempActiveList.map((tp, idx) => {
-                          const tpId = tp.patientId || tp.ipNumber || '';
-                          const destWard = tp.destinationWard || tp.newWardName || tp.previousWard || tp.wardName || 'Temporary Active';
-                          const isSelectedTemp = patientData && String(patientData.patientId) === String(tpId) && patientData.tableSource === 'TEMPORARY_ACTIVE';
-                          return (
-                            <tr
-                              key={tpId || idx}
-                              onClick={() => {
-                                const cleanDigits = String(tpId).replace(`${ipPrefix}`, '').replace(/\D/g, '');
-                                setIpNumber(cleanDigits);
-                                setPatientData({
-                                  ...tp,
-                                  patientId: tpId,
-                                  patientName: tp.patientName || '',
-                                  wardName: destWard,
-                                  destinationWard: destWard,
-                                  caseType: tp.caseType || 'NON MLC',
-                                  tableSource: 'TEMPORARY_ACTIVE',
-                                  isTemporaryActive: true
-                                });
-                                setSearchError('');
-                              }}
-                              title="Temporary Active Patient — Attempting Save will show Discharge Not Allowed warning"
-                              style={{
-                                borderBottom: '1px solid #f1f5f9',
-                                cursor: 'pointer',
-                                backgroundColor: isSelectedTemp ? '#fee2e2' : (idx % 2 === 0 ? '#ffffff' : '#faf5ff')
-                              }}
-                            >
-                              <td style={{ padding: '5px 6px', textAlign: 'center' }}>
-                                <input
-                                  type="radio"
-                                  name="tempActivePatientRadio"
-                                  checked={Boolean(isSelectedTemp)}
-                                  onChange={() => {}}
-                                  style={{ accentColor: '#dc2626', cursor: 'pointer' }}
-                                />
-                              </td>
-                              <td style={{ padding: '5px 7px', fontWeight: 800, color: '#991b1b', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
-                                {tpId}
-                              </td>
-                              <td style={{ padding: '5px 7px', fontWeight: 700, color: '#0f172a' }}>
-                                {tp.patientName || '—'}
-                              </td>
-                              <td style={{ padding: '5px 7px', fontWeight: 800, color: '#581c87', whiteSpace: 'nowrap' }}>
-                                {destWard}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  )}
-                </div>
-              )}
+              <div style={{ maxHeight: '220px', overflowY: 'auto', backgroundColor: '#ffffff', borderTop: '1px solid #d8b4fe' }}>
+                {wcTempActiveList.length === 0 ? (
+                  <div style={{ padding: '0.7rem', fontSize: '0.78rem', color: '#64748b', textAlign: 'center', fontWeight: 600 }}>
+                    No Temporary Active Patients found.
+                  </div>
+                ) : (
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem', textAlign: 'left' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#f3e8ff', color: '#581c87', borderBottom: '1px solid #d8b4fe', position: 'sticky', top: 0 }}>
+                        <th style={{ padding: '5px 6px', width: '26px', textAlign: 'center' }}></th>
+                        <th style={{ padding: '5px 7px' }}>IP Number</th>
+                        <th style={{ padding: '5px 7px' }}>Patient Name</th>
+                        <th style={{ padding: '5px 7px' }}>Destination Ward</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {wcTempActiveList.map((tp, idx) => {
+                        const tpId = tp.patientId || tp.ipNumber || '';
+                        const destWard = tp.destinationWard || tp.newWardName || tp.previousWard || tp.wardName || 'Temporary Active';
+                        const isSelectedTemp = patientData && String(patientData.patientId) === String(tpId) && patientData.tableSource === 'TEMPORARY_ACTIVE';
+                        return (
+                          <tr
+                            key={tpId || idx}
+                            onClick={() => {
+                              const cleanDigits = String(tpId).replace(`${ipPrefix}`, '').replace(/\D/g, '');
+                              setIpNumber(cleanDigits);
+                              setPatientData({
+                                ...tp,
+                                patientId: tpId,
+                                patientName: tp.patientName || '',
+                                wardName: destWard,
+                                destinationWard: destWard,
+                                caseType: tp.caseType || 'NON MLC',
+                                tableSource: 'TEMPORARY_ACTIVE',
+                                isTemporaryActive: true
+                              });
+                              setSearchError('');
+                            }}
+                            title="Temporary Active Patient — Attempting Save will show Discharge Not Allowed warning"
+                            style={{
+                              borderBottom: '1px solid #f1f5f9',
+                              cursor: 'pointer',
+                              backgroundColor: isSelectedTemp ? '#fee2e2' : (idx % 2 === 0 ? '#ffffff' : '#faf5ff')
+                            }}
+                          >
+                            <td style={{ padding: '5px 6px', textAlign: 'center' }}>
+                              <input
+                                type="radio"
+                                name="tempActivePatientRadio"
+                                checked={Boolean(isSelectedTemp)}
+                                onChange={() => {}}
+                                style={{ accentColor: '#dc2626', cursor: 'pointer' }}
+                              />
+                            </td>
+                            <td style={{ padding: '5px 7px', fontWeight: 800, color: '#991b1b', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                              {tpId}
+                            </td>
+                            <td style={{ padding: '5px 7px', fontWeight: 700, color: '#0f172a' }}>
+                              {tp.patientName || '—'}
+                            </td>
+                            <td style={{ padding: '5px 7px', fontWeight: 800, color: '#581c87', whiteSpace: 'nowrap' }}>
+                              {destWard}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -2431,19 +2428,67 @@ export default function DischargeStandalonePage() {
         </div>
       )}
 
-      {/* Field 3 & 4: Discharge Date (Auto & Locked DD-MM-YYYY) + Time + OTP Edit + Key Rules */}
-      <div style={{ marginBottom: showNextBtn ? '1.15rem' : '0.4rem' }}>
-        <DischargeDateOtpControl
-          dischargeDate={dischargeDate}
-          onChangeDischargeDate={(val) => setDischargeDate(formatIsoToDmyDash(val))}
-          dischargeTime={dischargeTime}
-          onChangeDischargeTime={(val) => setDischargeTime(val)}
-          patientIpNumber={patientData?.ipNumber || (ipNumber ? `${ipPrefix}${ipNumber}` : '')}
-          patientName={patientData?.patientName || ''}
-          wardName={patientData?.wardName || selectedWard || ''}
-          useDashFormat={true}
-          showKeyRulesBanner={true}
-        />
+      {/* Field 3 & 4: Clean Discharge Date (Settings Date, No Lock) & Editable Time (Default 12:30 PM) — No Info Box / No Key Rules */}
+      <div
+        style={{
+          marginBottom: showNextBtn ? '1.15rem' : '0.4rem',
+          backgroundColor: '#ffffff',
+          border: '1.5px solid #cbd5e1',
+          borderRadius: '12px',
+          padding: '0.75rem 0.9rem'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.88rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.55rem' }}>
+          <Calendar size={17} color="#1d4ed8" />
+          <span>Discharge Date / டிஸ்சார்ஜ் தேதி</span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+          <div
+            style={{
+              backgroundColor: '#e0f2fe',
+              color: '#0f172a',
+              border: '1.5px solid #bae6fd',
+              borderRadius: '8px',
+              padding: '0.5rem 0.95rem',
+              fontSize: '1.08rem',
+              fontWeight: 900,
+              letterSpacing: '0.4px',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            {dischargeDate || formatIsoToDmyDash(getTodayIsoDate())}
+          </div>
+
+          <div style={{ width: '1px', height: '28px', backgroundColor: '#cbd5e1' }} />
+
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flex: 1, minWidth: '130px' }}>
+            <Clock size={17} color="#334155" />
+            <select
+              value={dischargeTime || '12:30 PM'}
+              onChange={(e) => setDischargeTime(e.target.value)}
+              style={{
+                flex: 1,
+                padding: '0.48rem 0.65rem',
+                borderRadius: '8px',
+                border: '1.5px solid #cbd5e1',
+                backgroundColor: '#ffffff',
+                color: '#0f172a',
+                fontSize: '0.96rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+                outline: 'none'
+              }}
+            >
+              {!DISCHARGE_TIME_OPTIONS.includes(dischargeTime) && dischargeTime && (
+                <option value={dischargeTime}>{dischargeTime}</option>
+              )}
+              {DISCHARGE_TIME_OPTIONS.map((t) => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
+          </div>
+        </div>
       </div>
 
       {/* Mobile Slide 1 Next (2/3) Button */}
