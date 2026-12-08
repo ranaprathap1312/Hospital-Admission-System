@@ -5961,7 +5961,12 @@ export default function ManualTenderDashboard({
   };
 
   // Renderers for the 3 Official Printable Templates
-  const renderComparativeStatementTemplate = (refProp = null) => (
+  const renderComparativeStatementTemplate = (refProp = null) => {
+    // CRITICAL: Only the live interactive Comparative Statement (refProp === null) may enter Full Screen.
+    // Off-screen PDF targets (comparativeStatementPrintRef) have pointer-events:none and refProp !== null,
+    // so they must NEVER enter Full Screen or overlay the live editable table.
+    const isLiveFullScreen = Boolean(isComparativeFullScreen && !refProp && !activePreviewModal);
+    return (
     <div
       ref={refProp}
       data-pdf-page="true"
@@ -6407,9 +6412,9 @@ export default function ManualTenderDashboard({
         </div>
       ) : !currentManualRecord.isComparativeHidden || Boolean(refProp) ? (
         <div
-          className={isComparativeFullScreen ? 'quotation-fullscreen-print-root' : undefined}
+          className={isLiveFullScreen ? 'quotation-fullscreen-print-root' : undefined}
           style={
-            isComparativeFullScreen
+            isLiveFullScreen
               ? {
                   position: 'fixed',
                   inset: 0,
@@ -6424,13 +6429,13 @@ export default function ManualTenderDashboard({
               : { padding: '0.75rem 1.1rem' }
           }
         >
-          {isComparativeFullScreen && (
+          {isLiveFullScreen && (
             <div
               className="quotation-no-print"
               style={{
                 background: 'linear-gradient(135deg, #052e5c 0%, #1e3a8a 100%)',
                 color: '#ffffff',
-                padding: '0.55rem 1rem',
+                padding: '0.55rem 3.6rem 0.55rem 1rem',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -6512,15 +6517,15 @@ export default function ManualTenderDashboard({
             </div>
           )}
           <div
-            className={isComparativeFullScreen ? 'quotation-fullscreen-print-body' : undefined}
+            className={isLiveFullScreen ? 'quotation-fullscreen-print-body' : undefined}
             style={
-              isComparativeFullScreen
+              isLiveFullScreen
                 ? { flex: '1 1 auto', display: 'flex', flexDirection: 'column', padding: '0.5rem 0.75rem', overflow: 'hidden', minHeight: 0 }
                 : undefined
             }
           >
           {/* 3 INPUT METHODS LAUNCHER BAR (Clicking any opens the Top Half-Height Mini Input Screen) */}
-          {!refProp && !currentManualRecord.isClearedState && Array.isArray(computedRows) && computedRows.length > 0 && !isComparativeFullScreen && (
+          {!refProp && !currentManualRecord.isClearedState && Array.isArray(computedRows) && computedRows.length > 0 && !isLiveFullScreen && (
             <div
               style={{
                 backgroundColor: '#ffffff',
@@ -7430,10 +7435,10 @@ export default function ManualTenderDashboard({
 
         <style>{`
           .quotation-print-main-header-row { display: none; }
-          .quotation-fullscreen-table-wrap .quotation-comparison-print-table thead {
+          .quotation-sticky-table-wrap .quotation-comparison-print-table thead {
             position: sticky;
             top: 0;
-            z-index: 15;
+            z-index: 20;
           }
           @media print {
             @page { size: A4 landscape; margin: 6mm; }
@@ -7443,6 +7448,7 @@ export default function ManualTenderDashboard({
             .quotation-fullscreen-print-root,
             .quotation-fullscreen-print-body,
             .quotation-comparison-print-wrap,
+            .quotation-sticky-table-wrap,
             .quotation-fullscreen-table-wrap {
               position: static !important;
               inset: auto !important;
@@ -7493,18 +7499,21 @@ export default function ManualTenderDashboard({
         `}</style>
         <div
           ref={compTableScrollRef}
-          className={`quotation-comparison-print-wrap${isComparativeFullScreen ? ' quotation-fullscreen-table-wrap' : ''}`}
+          className={`quotation-comparison-print-wrap${!refProp ? ' quotation-sticky-table-wrap' : ''}${isLiveFullScreen ? ' quotation-fullscreen-table-wrap' : ''}`}
           style={
-            isComparativeFullScreen
+            isLiveFullScreen
               ? { flex: '1 1 auto', minHeight: 0, overflow: 'auto', backgroundColor: '#ffffff', borderRadius: '6px', boxShadow: '0 2px 10px rgba(15, 23, 42, 0.12)' }
-              : { overflowX: 'auto' }
+              : !refProp
+                ? { maxHeight: '72vh', overflow: 'auto', backgroundColor: '#ffffff', borderRadius: '4px' }
+                : { overflowX: 'auto' }
           }
         >
         <table
           className="quotation-comparison-print-table"
           style={{
             width: '100%',
-            borderCollapse: 'collapse',
+            borderCollapse: !refProp ? 'separate' : 'collapse',
+            borderSpacing: 0,
             fontSize: '0.85rem',
             border: '2px solid #052e5c',
           }}
@@ -8259,7 +8268,8 @@ export default function ManualTenderDashboard({
         {/* Total Lowest Quoted Amount & Recommended Company Bar (Yellow Highlights) */}
         <div
           style={{
-            marginTop: '0.75rem',
+            marginTop: isLiveFullScreen ? '0.45rem' : '0.75rem',
+            flexShrink: 0,
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
             border: '1.5px solid #94a3b8',
@@ -8331,7 +8341,8 @@ export default function ManualTenderDashboard({
           </div>
         </div>
 
-        {/* Bottom Remarks & 5 Signature Boxes matching Screenshot 1 */}
+        {/* Bottom Remarks & 5 Signature Boxes matching Screenshot 1 (Hidden during Full Screen so Quotation Table gets full monitor height) */}
+        {!isLiveFullScreen && (
         <div
           style={{
             marginTop: '0.85rem',
@@ -8421,6 +8432,7 @@ export default function ManualTenderDashboard({
             ))}
           </div>
         </div>
+        )}
         </div>
         </div>
       ) : (
@@ -8464,7 +8476,8 @@ export default function ManualTenderDashboard({
         </div>
       )}
     </div>
-  );
+    );
+  };
 
   // Template 2: Tamil Quotation Request Letter (விலைப்புள்ளி கோரும் கடிதம் – Page 1) + Quotation Enclosure Form (விலைப் புள்ளி படிவம் / QUOTATION FORM – Page 2)
   const renderQuotationRequestLetterTemplate = (refProp = null) => (
