@@ -1794,6 +1794,15 @@ const AdminDashboard = ({ initialTab }) => {
   const [showMissingInRecordsTable, setShowMissingInRecordsTable] = useState(false);
   const missingIpDropdownRef = useRef(null);
 
+  // Bulk Excel Upload – Missing IP Numbers States (All fields optional — no mandatory fields)
+  const [showBulkMissingModal, setShowBulkMissingModal] = useState(false);
+  const [bulkMissingRows, setBulkMissingRows] = useState([]);
+  const [bulkMissingFileName, setBulkMissingFileName] = useState('');
+  const [bulkMissingUploading, setBulkMissingUploading] = useState(false);
+  const [bulkMissingProgress, setBulkMissingProgress] = useState({ done: 0, total: 0 });
+  const [bulkMissingSummary, setBulkMissingSummary] = useState(null);
+  const [bulkMissingError, setBulkMissingError] = useState('');
+
   const computeMissingIpNumbersFromList = (patientsList = [], targetYear = 2026) => {
     const prefix = `${targetYear}-`;
     const MIN_VALID_IP = 17034;
@@ -1947,6 +1956,276 @@ const AdminDashboard = ({ initialTab }) => {
     setShowMissingIpModal(true);
     if (!missingIpData) {
       fetchMissingIpNumbers(2026, true);
+    }
+  };
+
+  // Download Excel Template pre-filled with all Missing IP Numbers (All columns optional for Bulk Upload)
+  const handleDownloadMissingIpExcel = async () => {
+    let sourceData = missingIpData;
+    if (!sourceData || !Array.isArray(sourceData.missingList)) {
+      await fetchMissingIpNumbers(2026, true);
+      sourceData = missingIpData;
+    }
+    const list = Array.isArray(sourceData?.missingList) ? sourceData.missingList : [];
+    const headers = [
+      'IP No',
+      'Patient Name',
+      'Age',
+      'Gender',
+      'Relation & Name',
+      'Admission Date (DD-MM-YYYY)',
+      'Admission Time (HH:MM)',
+      'Income Per Month',
+      'Aadhar No',
+      'Mobile No',
+      'Case Type',
+      'AR No',
+      'OP No',
+      'Occupation',
+      'Ward Name',
+      'Street / Box',
+      'Village / Town',
+      'Taluk',
+      'District',
+      'State'
+    ];
+    const rows = list.length > 0
+      ? list.map((item) => [
+          item.formattedIpNumber || `2026-${item.missingIpNumber}`,
+          '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ''
+        ])
+      : [['', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']];
+
+    const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    ws['!cols'] = [
+      { wch: 14 }, { wch: 24 }, { wch: 8 }, { wch: 10 }, { wch: 22 },
+      { wch: 22 }, { wch: 18 }, { wch: 16 }, { wch: 18 }, { wch: 15 },
+      { wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 20 },
+      { wch: 22 }, { wch: 18 }, { wch: 16 }, { wch: 16 }, { wch: 14 }
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Missing_IP_Bulk_Upload');
+    const dateTag = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `Missing_IP_Numbers_Bulk_Template_${dateTag}.xlsx`);
+  };
+
+  const handleOpenBulkMissingModal = () => {
+    setIsMissingIpDropdownOpen(false);
+    setBulkMissingError('');
+    setBulkMissingSummary(null);
+    setBulkMissingRows([]);
+    setBulkMissingFileName('');
+    setBulkMissingProgress({ done: 0, total: 0 });
+    setShowBulkMissingModal(true);
+    if (!missingIpData) {
+      fetchMissingIpNumbers(2026, true);
+    }
+  };
+
+  const parseExcelDateToIso = (raw) => {
+    if (raw == null || raw === '') return null;
+    if (typeof raw === 'number' && raw > 20000 && raw < 80000) {
+      const utcDays = Math.floor(raw - 25569);
+      const dt = new Date(utcDays * 86400 * 1000);
+      if (!Number.isNaN(dt.getTime())) return dt.toISOString().slice(0, 10);
+    }
+    const s = String(raw).trim();
+    if (!s) return null;
+    const iso = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (iso) return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+    const dmy = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+    if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    return null;
+  };
+
+  const parseExcelTimeToIso = (raw) => {
+    if (raw == null || raw === '') return null;
+    if (typeof raw === 'number' && raw >= 0 && raw < 1) {
+      const totalSec = Math.round(raw * 86400);
+      const hh = String(Math.floor(totalSec / 3600) % 24).padStart(2, '0');
+      const mm = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+      const ss = String(totalSec % 60).padStart(2, '0');
+      return `${hh}:${mm}:${ss}`;
+    }
+    const s = String(raw).trim().toUpperCase();
+    if (!s) return null;
+    const m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/);
+    if (!m) return null;
+    let h = parseInt(m[1], 10);
+    const min = m[2];
+    const sec = m[3] || '00';
+    if (m[4] === 'PM' && h < 12) h += 12;
+    if (m[4] === 'AM' && h === 12) h = 0;
+    return `${String(h).padStart(2, '0')}:${min}:${sec}`;
+  };
+
+  const handleBulkMissingFileSelect = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBulkMissingError('');
+    setBulkMissingSummary(null);
+    setBulkMissingFileName(file.name);
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const firstSheet = wb.SheetNames[0];
+      const ws = wb.Sheets[firstSheet];
+      const rawJson = XLSX.utils.sheet_to_json(ws, { defval: '', raw: true });
+
+      const getVal = (row, ...candidates) => {
+        const keys = Object.keys(row || {});
+        for (const cand of candidates) {
+          const normCand = cand.toLowerCase().replace(/[^a-z0-9]/g, '');
+          const matchedKey = keys.find((k) => k.toLowerCase().replace(/[^a-z0-9]/g, '') === normCand);
+          if (matchedKey && String(row[matchedKey] ?? '').trim() !== '') {
+            return row[matchedKey];
+          }
+        }
+        return '';
+      };
+
+      const parsed = [];
+      for (let i = 0; i < rawJson.length; i += 1) {
+        const r = rawJson[i];
+        const hasAnyValue = Object.values(r || {}).some((v) => String(v ?? '').trim() !== '');
+        if (!hasAnyValue) continue;
+
+        let rawIp = String(getVal(r, 'IP No', 'IP Number', 'Patient ID', 'PatientId', 'Missing IP Number', 'Formatted IP Number') || '').trim();
+        if (rawIp && /^\d+$/.test(rawIp)) {
+          rawIp = `2026-${rawIp}`;
+        }
+        const patientName = String(getVal(r, 'Patient Name', 'Name', 'PatientName') || '').trim();
+        const ageRaw = String(getVal(r, 'Age') || '').trim();
+        const gender = String(getVal(r, 'Gender', 'Sex') || '').trim();
+        const motherName = String(getVal(r, 'Relation & Name', 'Relation Name', 'Mother Name', 'Relative Name', 'Father/Husband Name') || '').trim();
+        const admDateRaw = getVal(r, 'Admission Date (DD-MM-YYYY)', 'Admission Date', 'AdmissionDate', 'Date');
+        const admTimeRaw = getVal(r, 'Admission Time (HH:MM)', 'Admission Time', 'AdmissionTime', 'Time');
+        const income = String(getVal(r, 'Income Per Month', 'Income') || '').trim();
+        const aadharNo = String(getVal(r, 'Aadhar No', 'Aadhaar No', 'AadharNo', 'Aadhar') || '').trim();
+        const mobileNo = String(getVal(r, 'Mobile No', 'Mobile', 'Phone', 'MobileNo') || '').trim();
+        const caseType = String(getVal(r, 'Case Type', 'CaseType') || '').trim();
+        const arNo = String(getVal(r, 'AR No', 'ARNo') || '').trim();
+        const opNo = String(getVal(r, 'OP No', 'OPNo') || '').trim();
+        const occupation = String(getVal(r, 'Occupation') || '').trim();
+        const wardName = String(getVal(r, 'Ward Name', 'Ward', 'WardName') || '').trim();
+        const street = String(getVal(r, 'Street / Box', 'Street', 'Door No') || '').trim();
+        const village = String(getVal(r, 'Village / Town', 'Village', 'Town') || '').trim();
+        const taluk = String(getVal(r, 'Taluk') || '').trim();
+        const district = String(getVal(r, 'District') || '').trim();
+        const state = String(getVal(r, 'State') || '').trim();
+        const directAddress = String(getVal(r, 'Address') || '').trim();
+        const composedAddress = directAddress || [street, village, taluk, district, state].filter(Boolean).join(', ');
+
+        parsed.push({
+          rowNum: i + 2,
+          patientId: rawIp || '',
+          patientName,
+          age: ageRaw,
+          gender,
+          motherName,
+          admissionDate: parseExcelDateToIso(admDateRaw),
+          admissionTime: parseExcelTimeToIso(admTimeRaw),
+          income,
+          aadharNo: aadharNo || null,
+          mobileNo,
+          caseType,
+          arNo,
+          opNo,
+          occupation,
+          wardName,
+          address: composedAddress
+        });
+      }
+
+      if (parsed.length === 0) {
+        setBulkMissingError('Excel கோப்பில் பதிவுகள் எதுவும் இல்லை (No non-empty rows found in Excel).');
+        setBulkMissingRows([]);
+      } else {
+        setBulkMissingRows(parsed);
+      }
+    } catch (err) {
+      console.error('Bulk Missing IP Excel parse error:', err);
+      setBulkMissingError('Excel கோப்பைப் படிக்க முடியவில்லை. சரியான .xlsx / .xls / .csv கோப்பைத் தேர்ந்தெடுக்கவும்.');
+      setBulkMissingRows([]);
+    }
+    e.target.value = '';
+  };
+
+  const handleBulkMissingUploadSubmit = async () => {
+    if (bulkMissingUploading || bulkMissingRows.length === 0) return;
+    setBulkMissingUploading(true);
+    setBulkMissingError('');
+    setBulkMissingSummary(null);
+    setBulkMissingProgress({ done: 0, total: bulkMissingRows.length });
+
+    const username = localStorage.getItem('username') || sessionStorage.getItem('username') || 'admin';
+    const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      'username': username
+    };
+    if (token) authHeaders['Authorization'] = `Bearer ${token}`;
+
+    let savedCount = 0;
+    const failedRows = [];
+
+    for (let i = 0; i < bulkMissingRows.length; i += 1) {
+      const row = bulkMissingRows[i];
+      // NO MANDATORY FIELDS: all fields are optional; backend auto-fills date/time/status if omitted
+      const payload = {
+        patientId: row.patientId || null,
+        patientName: row.patientName || '',
+        age: row.age !== '' && !Number.isNaN(Number(row.age)) ? Number(row.age) : null,
+        gender: row.gender || '',
+        motherName: row.motherName || '',
+        admissionDate: row.admissionDate || null,
+        admissionTime: row.admissionTime || null,
+        income: row.income || '',
+        aadharNo: row.aadharNo && String(row.aadharNo).trim() ? String(row.aadharNo).trim() : null,
+        mobileNo: row.mobileNo || '',
+        caseType: row.caseType || '',
+        arNo: row.arNo || '',
+        opNo: row.opNo || '',
+        occupation: row.occupation || '',
+        wardName: row.wardName || '',
+        address: row.address || '',
+        status: 'ADMITTED'
+      };
+
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/patients/admit`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          savedCount += 1;
+        } else {
+          let errMsg = `HTTP ${res.status}`;
+          try {
+            const errJson = await res.json();
+            errMsg = errJson.error || errJson.message || errMsg;
+          } catch {}
+          failedRows.push({ rowNum: row.rowNum, patientId: row.patientId || 'Auto', patientName: row.patientName || '—', reason: errMsg });
+        }
+      } catch (netErr) {
+        failedRows.push({ rowNum: row.rowNum, patientId: row.patientId || 'Auto', patientName: row.patientName || '—', reason: netErr.message || 'Network error' });
+      }
+      setBulkMissingProgress({ done: i + 1, total: bulkMissingRows.length });
+    }
+
+    setBulkMissingUploading(false);
+    setBulkMissingSummary({
+      total: bulkMissingRows.length,
+      savedCount,
+      failedCount: failedRows.length,
+      failedRows
+    });
+
+    if (savedCount > 0) {
+      fetchMissingIpNumbers(2026, false);
+      fetchNextId();
+      syncDynamicIpRanges(false);
     }
   };
 
@@ -6649,6 +6928,13 @@ const isPatientActive = (p) => {
                     </button>
                     <button
                       type="button"
+                      onClick={handleDownloadMissingIpExcel}
+                      style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '6px 12px', fontSize: '12px', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px' }}
+                    >
+                      📥 Download Excel
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => window.print()}
                       style={{ backgroundColor: '#475569', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '6px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px' }}
                     >
@@ -6744,6 +7030,225 @@ const isPatientActive = (p) => {
                 </button>
               </div>
 
+            </div>
+          </div>
+        )}
+
+        {/* BULK EXCEL UPLOAD - MISSING IP NUMBERS MODAL (ALL FIELDS OPTIONAL) */}
+        {showBulkMissingModal && (
+          <div
+            className="modal-overlay"
+            style={{ zIndex: 10060, backgroundColor: 'rgba(15, 23, 42, 0.72)' }}
+            onClick={() => { if (!bulkMissingUploading) setShowBulkMissingModal(false); }}
+          >
+            <div
+              className="modal-content"
+              style={{ maxWidth: '920px', width: '95%', maxHeight: '90vh', display: 'flex', flexDirection: 'column', border: '2px solid #f59e0b', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div style={{ background: 'linear-gradient(135deg, #b45309 0%, #d97706 100%)', color: '#FFFFFF', padding: '1rem 1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '18px', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    📤 Bulk Excel Upload – Missing IP Numbers
+                  </h3>
+                  <div style={{ fontSize: '12px', color: '#fef3c7', marginTop: '3px', fontWeight: '600' }}>
+                    All fields are optional — no mandatory fields required (அனைத்து புலங்களும் விருப்பத்திற்குரியவை — கட்டாயப் புலம் எதுவுமில்லை)
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={bulkMissingUploading}
+                  onClick={() => setShowBulkMissingModal(false)}
+                  style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: '#FFFFFF', width: '32px', height: '32px', borderRadius: '6px', cursor: bulkMissingUploading ? 'not-allowed' : 'pointer', fontSize: '18px', fontWeight: 'bold' }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Body */}
+              <div style={{ padding: '1.25rem 1.5rem', overflowY: 'auto', flex: 1, backgroundColor: '#f8fafc', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                {/* Info Banner */}
+                <div style={{ backgroundColor: '#fffbeb', border: '1px solid #fcd34d', borderRadius: '8px', padding: '10px 14px', fontSize: '13px', color: '#92400e', lineHeight: '1.5' }}>
+                  <strong>ℹ️ Bulk Upload Guide:</strong> Step 1: Download the Missing IP Excel Template (pre-filled with current Missing IP Numbers). Step 2: Fill whichever columns you have — <strong>every field is optional (no mandatory field)</strong>. Step 3: Upload the Excel file (.xlsx / .xls / .csv) and click <strong>Upload &amp; Save All</strong>.
+                </div>
+
+                {/* Step 1 & Step 2 Controls */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 14px' }}>
+                  <button
+                    type="button"
+                    disabled={bulkMissingUploading}
+                    onClick={handleDownloadMissingIpExcel}
+                    style={{
+                      backgroundColor: '#16a34a',
+                      color: '#ffffff',
+                      border: 'none',
+                      padding: '9px 16px',
+                      borderRadius: '6px',
+                      cursor: bulkMissingUploading ? 'not-allowed' : 'pointer',
+                      fontWeight: '700',
+                      fontSize: '13px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}
+                  >
+                    📥 Step 1: Download Missing IP Excel Template ({missingIpData?.totalMissing || 0})
+                  </button>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <label
+                      style={{
+                        backgroundColor: '#2563eb',
+                        color: '#ffffff',
+                        padding: '9px 16px',
+                        borderRadius: '6px',
+                        cursor: bulkMissingUploading ? 'not-allowed' : 'pointer',
+                        fontWeight: '700',
+                        fontSize: '13px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        opacity: bulkMissingUploading ? 0.6 : 1
+                      }}
+                    >
+                      📂 Step 2: Choose Excel File (.xlsx / .xls / .csv)
+                      <input
+                        type="file"
+                        accept=".xlsx,.xls,.csv"
+                        disabled={bulkMissingUploading}
+                        onChange={handleBulkMissingFileSelect}
+                        style={{ display: 'none' }}
+                      />
+                    </label>
+                    {bulkMissingFileName && (
+                      <span style={{ fontSize: '12.5px', fontWeight: '700', color: '#0f172a', backgroundColor: '#e0f2fe', padding: '5px 10px', borderRadius: '6px', border: '1px solid #7dd3fc' }}>
+                        📄 {bulkMissingFileName} ({bulkMissingRows.length} rows)
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Error Banner */}
+                {bulkMissingError && (
+                  <div style={{ backgroundColor: '#fef2f2', border: '1px solid #fca5a5', color: '#991b1b', padding: '10px 14px', borderRadius: '8px', fontSize: '13px', fontWeight: '600' }}>
+                    ❌ {bulkMissingError}
+                  </div>
+                )}
+
+                {/* Progress Bar */}
+                {bulkMissingUploading && (
+                  <div style={{ backgroundColor: '#eff6ff', border: '1px solid #93c5fd', borderRadius: '8px', padding: '12px 14px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', fontWeight: '700', color: '#1e40af', marginBottom: '6px' }}>
+                      <span>⏳ Uploading &amp; Saving Records...</span>
+                      <span>{bulkMissingProgress.done} / {bulkMissingProgress.total}</span>
+                    </div>
+                    <div style={{ width: '100%', height: '10px', backgroundColor: '#dbeafe', borderRadius: '999px', overflow: 'hidden' }}>
+                      <div
+                        style={{
+                          width: `${bulkMissingProgress.total > 0 ? Math.round((bulkMissingProgress.done / bulkMissingProgress.total) * 100) : 0}%`,
+                          height: '100%',
+                          backgroundColor: '#2563eb',
+                          transition: 'width 0.2s ease'
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Result Summary */}
+                {bulkMissingSummary && (
+                  <div style={{ backgroundColor: bulkMissingSummary.failedCount === 0 ? '#f0fdf4' : '#fffbeb', border: `1px solid ${bulkMissingSummary.failedCount === 0 ? '#86efac' : '#fcd34d'}`, borderRadius: '8px', padding: '12px 14px' }}>
+                    <div style={{ fontSize: '14px', fontWeight: '800', color: bulkMissingSummary.failedCount === 0 ? '#166534' : '#92400e', marginBottom: bulkMissingSummary.failedRows.length > 0 ? '8px' : '0' }}>
+                      ✅ Upload Complete: {bulkMissingSummary.savedCount} Saved / {bulkMissingSummary.total} Total
+                      {bulkMissingSummary.failedCount > 0 ? ` • ⚠️ ${bulkMissingSummary.failedCount} Failed` : ''}
+                    </div>
+                    {bulkMissingSummary.failedRows.length > 0 && (
+                      <div style={{ maxHeight: '140px', overflowY: 'auto', backgroundColor: '#ffffff', border: '1px solid #fecaca', borderRadius: '6px', padding: '8px 10px', fontSize: '12px', color: '#991b1b' }}>
+                        {bulkMissingSummary.failedRows.map((fr, idx) => (
+                          <div key={idx} style={{ padding: '3px 0', borderBottom: idx < bulkMissingSummary.failedRows.length - 1 ? '1px solid #fee2e2' : 'none' }}>
+                            <strong>Row {fr.rowNum}</strong> (IP: {fr.patientId}, Name: {fr.patientName}): {fr.reason}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Preview Table */}
+                {bulkMissingRows.length > 0 && (
+                  <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                    <div style={{ padding: '8px 12px', backgroundColor: '#f1f5f9', borderBottom: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '700', color: '#334155', display: 'flex', justifyContent: 'space-between' }}>
+                      <span>📋 Preview ({bulkMissingRows.length} rows ready — showing first {Math.min(bulkMissingRows.length, 30)})</span>
+                      <span style={{ color: '#16a34a' }}>No Mandatory Fields ✓</span>
+                    </div>
+                    <div style={{ maxHeight: '260px', overflowY: 'auto', overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #cbd5e1', position: 'sticky', top: 0 }}>
+                            <th style={{ padding: '7px 10px' }}>Row</th>
+                            <th style={{ padding: '7px 10px' }}>IP No</th>
+                            <th style={{ padding: '7px 10px' }}>Patient Name</th>
+                            <th style={{ padding: '7px 10px' }}>Age</th>
+                            <th style={{ padding: '7px 10px' }}>Gender</th>
+                            <th style={{ padding: '7px 10px' }}>Adm. Date</th>
+                            <th style={{ padding: '7px 10px' }}>Ward</th>
+                            <th style={{ padding: '7px 10px' }}>Mobile</th>
+                            <th style={{ padding: '7px 10px' }}>Address</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {bulkMissingRows.slice(0, 30).map((r, idx) => (
+                            <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                              <td style={{ padding: '6px 10px', color: '#64748b', fontWeight: '600' }}>{r.rowNum}</td>
+                              <td style={{ padding: '6px 10px', fontWeight: '800', color: '#b45309', fontFamily: 'monospace' }}>{r.patientId || 'Auto'}</td>
+                              <td style={{ padding: '6px 10px', fontWeight: '600', color: '#0f172a' }}>{r.patientName || '—'}</td>
+                              <td style={{ padding: '6px 10px' }}>{r.age || '—'}</td>
+                              <td style={{ padding: '6px 10px' }}>{r.gender || '—'}</td>
+                              <td style={{ padding: '6px 10px' }}>{r.admissionDate || 'Today'}</td>
+                              <td style={{ padding: '6px 10px' }}>{r.wardName || '—'}</td>
+                              <td style={{ padding: '6px 10px' }}>{r.mobileNo || '—'}</td>
+                              <td style={{ padding: '6px 10px', maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.address || '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f1f5f9', padding: '0.85rem 1.5rem', borderTop: '1px solid #cbd5e1', gap: '10px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={bulkMissingUploading}
+                  onClick={() => setShowBulkMissingModal(false)}
+                  style={{ padding: '0.55rem 1.25rem', borderRadius: '6px', border: 'none', backgroundColor: '#64748b', color: '#FFFFFF', cursor: bulkMissingUploading ? 'not-allowed' : 'pointer', fontWeight: '700', fontSize: '13px' }}
+                >
+                  Close (மூடுக)
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkMissingUploading || bulkMissingRows.length === 0}
+                  onClick={handleBulkMissingUploadSubmit}
+                  style={{
+                    padding: '0.6rem 1.5rem',
+                    borderRadius: '6px',
+                    border: 'none',
+                    backgroundColor: (bulkMissingUploading || bulkMissingRows.length === 0) ? '#cbd5e1' : '#d97706',
+                    color: (bulkMissingUploading || bulkMissingRows.length === 0) ? '#64748b' : '#ffffff',
+                    cursor: (bulkMissingUploading || bulkMissingRows.length === 0) ? 'not-allowed' : 'pointer',
+                    fontWeight: '800',
+                    fontSize: '13.5px',
+                    boxShadow: (bulkMissingUploading || bulkMissingRows.length === 0) ? 'none' : '0 2px 6px rgba(217,119,6,0.35)'
+                  }}
+                >
+                  {bulkMissingUploading
+                    ? `⏳ Saving (${bulkMissingProgress.done}/${bulkMissingProgress.total})...`
+                    : `🚀 Upload & Save All (${bulkMissingRows.length} Rows)`}
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -11665,7 +12170,7 @@ const isPatientActive = (p) => {
 
                 {/* Header */}
                 <div className="new-adm-header">
-                  <div ref={missingIpDropdownRef} style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <div ref={missingIpDropdownRef} style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '6px' }}>
                     {/* Yellow Dropdown Button for Missing IP Number */}
                     <button
                       type="button"
@@ -11705,6 +12210,41 @@ const isPatientActive = (p) => {
                           {missingIpData.totalMissingIpNumbers}
                         </span>
                       )}
+                    </button>
+
+                    {/* New Yellow Button: Bulk Upload - Missing No. (All fields optional) */}
+                    <button
+                      type="button"
+                      onClick={handleOpenBulkMissingModal}
+                      className="no-print"
+                      style={{
+                        backgroundColor: '#ffff00',
+                        color: '#d00000',
+                        border: '2.5px solid #eab308',
+                        borderRadius: '8px',
+                        padding: '6px 16px',
+                        fontWeight: '900',
+                        fontSize: '14px',
+                        fontFamily: "'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+                        letterSpacing: '0.3px',
+                        cursor: 'pointer',
+                        boxShadow: '0 4px 10px rgba(234, 179, 8, 0.4)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        transition: 'all 0.2s ease-in-out'
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.backgroundColor = '#fef08a';
+                        e.currentTarget.style.transform = 'scale(1.03)';
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.backgroundColor = '#ffff00';
+                        e.currentTarget.style.transform = 'scale(1)';
+                      }}
+                      title="Bulk Excel Upload for Missing IP Numbers (No mandatory fields)"
+                    >
+                      <span style={{ fontSize: '15px' }}>📤</span> Bulk Upload - Missing No.
                     </button>
 
                     {/* Missing IP Numbers Dropdown Menu */}
@@ -11817,17 +12357,17 @@ const isPatientActive = (p) => {
                           })()}
                         </div>
 
-                        {/* Dropdown Footer with View Full Report */}
-                        <div style={{ padding: '8px 12px', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        {/* Dropdown Footer with Download Excel & View Full Report */}
+                        <div style={{ padding: '8px 12px', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                           <button
                             type="button"
-                            onClick={handleOpenMissingIpModal}
+                            onClick={handleDownloadMissingIpExcel}
                             style={{
-                              backgroundColor: '#b45309',
+                              backgroundColor: '#15803d',
                               color: '#ffffff',
                               border: 'none',
                               borderRadius: '6px',
-                              padding: '5px 12px',
+                              padding: '5px 10px',
                               fontSize: '12px',
                               fontWeight: '700',
                               cursor: 'pointer',
@@ -11836,7 +12376,26 @@ const isPatientActive = (p) => {
                               gap: '4px'
                             }}
                           >
-                            📋 Full Report (முழு அறிக்கை)
+                            📥 Download Excel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleOpenMissingIpModal}
+                            style={{
+                              backgroundColor: '#b45309',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '6px',
+                              padding: '5px 10px',
+                              fontSize: '12px',
+                              fontWeight: '700',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '4px'
+                            }}
+                          >
+                            📋 Full Report
                           </button>
                           <button
                             type="button"
