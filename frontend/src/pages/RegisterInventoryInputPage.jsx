@@ -519,8 +519,8 @@ const RegisterInventoryInputPage = () => {
     return Array.from(new Set(records.map((r) => r.departmentOrWard || r.department).filter(Boolean))).sort();
   }, [records]);
 
-  // Exports — Exact 14-Column Order (Sl. No. through Lock Status)
-  const buildFull14ExportRows = (list) =>
+  // Exports — Exact 17-Column Order (Sl. No. through Received Date)
+  const buildFull17ExportRows = (list) =>
     list.map((r, i) => ({
       'Sl. No.': i + 1,
       'Ref. No.': r.refNo || '',
@@ -531,11 +531,14 @@ const RegisterInventoryInputPage = () => {
       'To Date': formatDateDMY(r.periodTo),
       'Total Pages': Number(r.totalPages) || 0,
       'Size': r.bookSize || 'A4 Size Book',
-      'Auto No.': r.autoNo || `REG-${String(i + 1).padStart(6, '0')}`,
+      'Register Maintained Allowed (Auto) No.': r.autoNo || `REG-${String(i + 1).padStart(6, '0')}`,
       'Employee Name': r.employeeName || r.submittedBy || '',
       'Designation': r.designation || '',
-      'Date': formatDateDMY(r.receivedDate || r.createdAt),
-      'Lock Status': r.lockStatus || 'Unlocked'
+      'Register Maintained Allowed Date': formatDateDMY(r.maintainedAllowedDate || r.receivedDate || r.createdAt),
+      'Rack No.': r.rackNo || '',
+      'Shelf No.': r.shelfNo || '',
+      'Retention Period (Years)': r.retentionPeriod || '5 Years',
+      'Received Date': formatDateDMY(r.receivedDate || r.createdAt)
     }));
 
   const handleDownloadExcel = (sourceList = null) => {
@@ -544,7 +547,7 @@ const RegisterInventoryInputPage = () => {
       showToast('error', 'பதிவிறக்கம் செய்ய எந்தப் பதிவும் இல்லை.');
       return;
     }
-    const rows = buildFull14ExportRows(list);
+    const rows = buildFull17ExportRows(list);
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Register_Inventory');
@@ -562,36 +565,62 @@ const RegisterInventoryInputPage = () => {
     doc.setFontSize(14);
     doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 148.5, 12, { align: 'center' });
     doc.setFontSize(11);
-    doc.text('Register Inventory - Master Database Report', 148.5, 18, { align: 'center' });
+    doc.text('Register Inventory - Master Database Report (17-Column Format)', 148.5, 18, { align: 'center' });
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.text(`Generated Date: ${formatDateDMY(new Date().toISOString().slice(0, 10))} | Total Entries: ${list.length}`, 148.5, 23, { align: 'center' });
 
-    const rows = buildFull14ExportRows(list);
+    const rows = buildFull17ExportRows(list);
     autoTable(doc, {
       startY: 26,
+      showHead: 'everyPage',
       head: [[
         'Sl. No.', 'Ref. No.', 'Type', 'Department / Ward', 'Register Name',
-        'From Date', 'To Date', 'Total Pages', 'Size', 'Auto No.',
-        'Employee Name', 'Designation', 'Date', 'Lock Status'
+        'From Date', 'To Date', 'Total Pages', 'Size', 'Register Maintained Allowed (Auto) No.',
+        'Employee Name', 'Designation', 'Register Maintained Allowed Date',
+        'Rack No.', 'Shelf No.', 'Retention Period (Years)', 'Received Date'
       ]],
       body: rows.map((r) => [
         r['Sl. No.'], r['Ref. No.'], r['Type'], r['Department / Ward'], r['Register Name'],
-        r['From Date'], r['To Date'], r['Total Pages'], r['Size'], r['Auto No.'],
-        r['Employee Name'], r['Designation'], r['Date'], r['Lock Status']
+        r['From Date'], r['To Date'], r['Total Pages'], r['Size'], r['Register Maintained Allowed (Auto) No.'],
+        r['Employee Name'], r['Designation'], r['Register Maintained Allowed Date'],
+        r['Rack No.'], r['Shelf No.'], r['Retention Period (Years)'], r['Received Date']
       ]),
-      styles: { fontSize: 6.8, cellPadding: 1.4, textColor: [0, 0, 0] },
-      headStyles: { fillColor: [11, 28, 54], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 6.8 }
+      styles: { fontSize: 5.8, cellPadding: 1.2, textColor: [0, 0, 0] },
+      headStyles: { fillColor: [11, 28, 54], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 5.8 }
     });
     doc.save(`GHVDM_Register_Inventory_${new Date().toISOString().slice(0, 10)}.pdf`);
   };
 
   const handleDownloadSqlBackup = () => {
-    window.open('/api/record-room-inventory?format=sql', '_blank');
+    window.open(`${API_BASE_URL}/api/record-room-inventory?format=sql`, '_blank');
   };
 
   const handleDownloadJsonBackup = () => {
-    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), total: records.length, records }, null, 2)], { type: 'application/json' });
+    const normalized17 = records.map((r, i) => ({
+      id: r.id,
+      slNo: i + 1,
+      refNo: r.refNo || '',
+      recordType: r.recordType || 'DEPARTMENT',
+      departmentOrWard: r.departmentOrWard || r.department || '',
+      department: r.departmentOrWard || r.department || '',
+      registerName: r.registerName || '',
+      periodFrom: r.periodFrom || '',
+      periodTo: r.periodTo || '',
+      totalPages: Number(r.totalPages) || 0,
+      bookSize: r.bookSize || 'A4 Size Book',
+      autoNo: r.autoNo || `REG-${String(i + 1).padStart(6, '0')}`,
+      employeeName: r.employeeName || r.submittedBy || '',
+      submittedBy: r.submittedBy || r.employeeName || '',
+      designation: r.designation || '',
+      maintainedAllowedDate: r.maintainedAllowedDate || r.receivedDate || r.createdAt || '',
+      rackNo: r.rackNo || '',
+      shelfNo: r.shelfNo || '',
+      retentionPeriod: r.retentionPeriod || '5 Years',
+      receivedDate: r.receivedDate || '',
+      lockStatus: r.lockStatus || 'Unlocked'
+    }));
+    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), total: normalized17.length, records: normalized17, entries: normalized17 }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1701,7 +1730,7 @@ const RegisterInventoryInputPage = () => {
                     DB File (Database Backup / Download) — {records.length} Records
                   </h2>
                   <p style={{ margin: 0, fontSize: '0.84rem', color: '#475569', fontWeight: 600 }}>
-                    Record Room Master Database-ல் உள்ள அனைத்து <strong>{records.length}</strong> பதிவேட்டு விவரங்களையும் 14-Column வரிசையில் SQL, JSON, Excel, PDF வடிவில் பதிவிறக்கம் செய்யவும்.
+                    Record Room Master Database-ல் உள்ள அனைத்து <strong>{records.length}</strong> பதிவேட்டு விவரங்களையும் 17-Column வரிசையில் SQL, JSON, Excel, PDF வடிவில் பதிவிறக்கம் செய்யவும்.
                   </p>
                 </div>
                 <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
@@ -1736,59 +1765,70 @@ const RegisterInventoryInputPage = () => {
                 </div>
               </div>
 
-              {/* 7-Column + View Action Table (Same Final Table Design as Reports) */}
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', tableLayout: 'fixed' }}>
-                  <thead>
+              {/* Complete 17-Column + View Action Table (Horizontal Scroll + Sticky Header + No Truncation) */}
+              <div style={{ overflowX: 'auto', maxHeight: '70vh', overflowY: 'auto', border: '1px solid #cbd5e1', borderRadius: '0.5rem' }}>
+                <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: '0.82rem', minWidth: '1850px' }}>
+                  <thead style={{ position: 'sticky', top: 0, zIndex: 15 }}>
                     <tr style={{ backgroundColor: '#071b44', color: '#ffffff' }}>
-                      <th style={{ padding: '0.55rem 0.4rem', border: '1px solid #cbd5e1', width: '58px', textAlign: 'center' }}>Sl. No.</th>
-                      <th style={{ padding: '0.55rem 0.5rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Department / Ward</th>
-                      <th style={{ padding: '0.55rem 0.5rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Employee Name</th>
-                      <th style={{ padding: '0.55rem 0.5rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Designation</th>
-                      <th style={{ padding: '0.55rem 0.5rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Register Name</th>
-                      <th style={{ padding: '0.55rem 0.45rem', border: '1px solid #cbd5e1', width: '105px', textAlign: 'center' }}>From Date</th>
-                      <th style={{ padding: '0.55rem 0.45rem', border: '1px solid #cbd5e1', width: '105px', textAlign: 'center' }}>To Date</th>
-                      <th style={{ padding: '0.55rem 0.45rem', border: '1px solid #cbd5e1', width: '84px', textAlign: 'center' }}>Action</th>
+                      <th style={{ padding: '0.55rem 0.5rem', border: '1px solid #334155', textAlign: 'center', whiteSpace: 'nowrap' }}>Sl. No.</th>
+                      <th style={{ padding: '0.55rem 0.6rem', border: '1px solid #334155', textAlign: 'center', whiteSpace: 'nowrap' }}>Ref. No.</th>
+                      <th style={{ padding: '0.55rem 0.6rem', border: '1px solid #334155', textAlign: 'center', whiteSpace: 'nowrap' }}>Type</th>
+                      <th style={{ padding: '0.55rem 0.65rem', border: '1px solid #334155', textAlign: 'left', whiteSpace: 'nowrap' }}>Department / Ward</th>
+                      <th style={{ padding: '0.55rem 0.65rem', border: '1px solid #334155', textAlign: 'left', whiteSpace: 'nowrap' }}>Register Name</th>
+                      <th style={{ padding: '0.55rem 0.55rem', border: '1px solid #334155', textAlign: 'center', whiteSpace: 'nowrap' }}>From Date</th>
+                      <th style={{ padding: '0.55rem 0.55rem', border: '1px solid #334155', textAlign: 'center', whiteSpace: 'nowrap' }}>To Date</th>
+                      <th style={{ padding: '0.55rem 0.55rem', border: '1px solid #334155', textAlign: 'center', whiteSpace: 'nowrap' }}>Total Pages</th>
+                      <th style={{ padding: '0.55rem 0.6rem', border: '1px solid #334155', textAlign: 'center', whiteSpace: 'nowrap' }}>Size</th>
+                      <th style={{ padding: '0.55rem 0.65rem', border: '1px solid #334155', textAlign: 'center', whiteSpace: 'nowrap' }}>Register Maintained Allowed (Auto) No.</th>
+                      <th style={{ padding: '0.55rem 0.65rem', border: '1px solid #334155', textAlign: 'left', whiteSpace: 'nowrap' }}>Employee Name</th>
+                      <th style={{ padding: '0.55rem 0.65rem', border: '1px solid #334155', textAlign: 'left', whiteSpace: 'nowrap' }}>Designation</th>
+                      <th style={{ padding: '0.55rem 0.6rem', border: '1px solid #334155', textAlign: 'center', whiteSpace: 'nowrap' }}>Register Maintained Allowed Date</th>
+                      <th style={{ padding: '0.55rem 0.55rem', border: '1px solid #334155', textAlign: 'center', whiteSpace: 'nowrap' }}>Rack No.</th>
+                      <th style={{ padding: '0.55rem 0.55rem', border: '1px solid #334155', textAlign: 'center', whiteSpace: 'nowrap' }}>Shelf No.</th>
+                      <th style={{ padding: '0.55rem 0.6rem', border: '1px solid #334155', textAlign: 'center', whiteSpace: 'nowrap' }}>Retention Period (Years)</th>
+                      <th style={{ padding: '0.55rem 0.6rem', border: '1px solid #334155', textAlign: 'center', whiteSpace: 'nowrap' }}>Received Date</th>
+                      <th style={{ padding: '0.55rem 0.55rem', border: '1px solid #334155', textAlign: 'center', whiteSpace: 'nowrap' }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {loading ? (
-                      <tr><td colSpan={8} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>Loading Master Database...</td></tr>
+                      <tr><td colSpan={18} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>Loading Master Database...</td></tr>
                     ) : records.length === 0 ? (
-                      <tr><td colSpan={8} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>பதிவுகள் எதுவும் இல்லை.</td></tr>
+                      <tr><td colSpan={18} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>பதிவுகள் எதுவும் இல்லை.</td></tr>
                     ) : (
-                      records.map((r, i) => (
-                        <tr key={r.id || i} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                          <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{i + 1}</td>
-                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.departmentOrWard || r.department}>
-                            {trunc10(r.departmentOrWard || r.department)}
-                          </td>
-                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.employeeName || r.submittedBy}>
-                            {trunc10(r.employeeName || r.submittedBy)}
-                          </td>
-                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.designation}>
-                            {trunc10(r.designation)}
-                          </td>
-                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.registerName}>
-                            {trunc10(r.registerName)}
-                          </td>
-                          <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: 700, color: '#1e3a8a' }}>
-                            {formatDateDMY(r.periodFrom)}
-                          </td>
-                          <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: 700, color: '#1e3a8a' }}>
-                            {formatDateDMY(r.periodTo)}
-                          </td>
-                          <td style={{ padding: '0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                            <button
-                              type="button"
-                              onClick={() => setViewingRecordDetail({ ...r, displaySlNo: i + 1, displayAutoNo: r.autoNo || `REG-${String(i + 1).padStart(6, '0')}` })}
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.3rem 0.6rem', borderRadius: '0.38rem', border: '1px solid #93c5fd', backgroundColor: '#eff6ff', color: '#1d4ed8', fontWeight: 800, fontSize: '0.76rem', cursor: 'pointer' }}
-                            >
-                              <Eye size={13} /> View
-                            </button>
-                          </td>
-                        </tr>
-                      ))
+                      records.map((r, i) => {
+                        const autoNoDisplay = r.autoNo || `REG-${String(i + 1).padStart(6, '0')}`;
+                        return (
+                          <tr key={r.id || i} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                            <td style={{ padding: '0.48rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{i + 1}</td>
+                            <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, color: '#1d4ed8', whiteSpace: 'nowrap' }}>{r.refNo || '—'}</td>
+                            <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{r.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'}</td>
+                            <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{r.departmentOrWard || r.department || '—'}</td>
+                            <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{r.registerName || '—'}</td>
+                            <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: 700, color: '#1e3a8a' }}>{formatDateDMY(r.periodFrom)}</td>
+                            <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: 700, color: '#1e3a8a' }}>{formatDateDMY(r.periodTo)}</td>
+                            <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{Number(r.totalPages) || 0}</td>
+                            <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: 600 }}>{r.bookSize || 'A4 Size Book'}</td>
+                            <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, fontFamily: 'monospace', color: '#0f2d5c', whiteSpace: 'nowrap' }}>{autoNoDisplay}</td>
+                            <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{r.employeeName || r.submittedBy || '—'}</td>
+                            <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 600, whiteSpace: 'nowrap' }}>{r.designation || '—'}</td>
+                            <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: 700 }}>{formatDateDMY(r.maintainedAllowedDate || r.receivedDate || r.createdAt)}</td>
+                            <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, whiteSpace: 'nowrap', color: r.rackNo ? '#0f172a' : '#94a3b8' }}>{r.rackNo || '—'}</td>
+                            <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, whiteSpace: 'nowrap', color: r.shelfNo ? '#0f172a' : '#94a3b8' }}>{r.shelfNo || '—'}</td>
+                            <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{r.retentionPeriod || '5 Years'}</td>
+                            <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: 700 }}>{formatDateDMY(r.receivedDate || r.createdAt)}</td>
+                            <td style={{ padding: '0.4rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <button
+                                type="button"
+                                onClick={() => setViewingRecordDetail({ ...r, displaySlNo: i + 1, displayAutoNo: autoNoDisplay })}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.3rem 0.6rem', borderRadius: '0.38rem', border: '1px solid #93c5fd', backgroundColor: '#eff6ff', color: '#1d4ed8', fontWeight: 800, fontSize: '0.76rem', cursor: 'pointer' }}
+                              >
+                                <Eye size={13} /> View
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -1833,33 +1873,37 @@ const RegisterInventoryInputPage = () => {
                 <X size={18} />
               </button>
             </div>
-            <div style={{ padding: '1rem 1.2rem', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem', fontSize: '0.84rem' }}>
+            <div style={{ padding: '1rem 1.2rem', maxHeight: '72vh', overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.55rem', fontSize: '0.82rem' }}>
               {[
-                ['Reference Number', viewingRecordDetail.refNo || '—'],
-                ['Record Type', viewingRecordDetail.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'],
-                ['Department / Ward', viewingRecordDetail.departmentOrWard || viewingRecordDetail.department || '—'],
-                ['Employee Name', viewingRecordDetail.employeeName || viewingRecordDetail.submittedBy || '—'],
-                ['Designation', viewingRecordDetail.designation || '—'],
-                ['Register Name', viewingRecordDetail.registerName || '—'],
-                ['From Date', formatDateDMY(viewingRecordDetail.periodFrom)],
-                ['To Date', formatDateDMY(viewingRecordDetail.periodTo)],
-                ['Total Pages', String(Number(viewingRecordDetail.totalPages) || 0)],
-                ['Size', viewingRecordDetail.bookSize || 'A4 Size Book'],
-                ['Auto Number', viewingRecordDetail.displayAutoNo || viewingRecordDetail.autoNo || '—'],
-                ['Entry Date', formatDateDMY(viewingRecordDetail.receivedDate || viewingRecordDetail.createdAt)],
-                ['Lock Status', viewingRecordDetail.lockStatus || 'Unlocked'],
+                ['1. Sl. No.', String(viewingRecordDetail.displaySlNo || '—')],
+                ['2. Ref. No.', viewingRecordDetail.refNo || '—'],
+                ['3. Type', viewingRecordDetail.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'],
+                ['4. Department / Ward', viewingRecordDetail.departmentOrWard || viewingRecordDetail.department || '—'],
+                ['5. Register Name', viewingRecordDetail.registerName || '—'],
+                ['6. From Date', formatDateDMY(viewingRecordDetail.periodFrom)],
+                ['7. To Date', formatDateDMY(viewingRecordDetail.periodTo)],
+                ['8. Total Pages', String(Number(viewingRecordDetail.totalPages) || 0)],
+                ['9. Size', viewingRecordDetail.bookSize || 'A4 Size Book'],
+                ['10. Register Maintained Allowed (Auto) No.', viewingRecordDetail.displayAutoNo || viewingRecordDetail.autoNo || '—'],
+                ['11. Employee Name', viewingRecordDetail.employeeName || viewingRecordDetail.submittedBy || '—'],
+                ['12. Designation', viewingRecordDetail.designation || '—'],
+                ['13. Register Maintained Allowed Date', formatDateDMY(viewingRecordDetail.maintainedAllowedDate || viewingRecordDetail.receivedDate || viewingRecordDetail.createdAt)],
+                ['14. Rack No.', viewingRecordDetail.rackNo || '—'],
+                ['15. Shelf No.', viewingRecordDetail.shelfNo || '—'],
+                ['16. Retention Period (Years)', viewingRecordDetail.retentionPeriod || '5 Years'],
+                ['17. Received Date', formatDateDMY(viewingRecordDetail.receivedDate || viewingRecordDetail.createdAt)],
               ].map(([label, val]) => (
                 <div
                   key={label}
                   style={{
-                    gridColumn: label === 'Register Name' ? '1 / -1' : undefined,
+                    gridColumn: label === '5. Register Name' ? '1 / -1' : undefined,
                     backgroundColor: '#f8fafc',
                     border: '1px solid #e2e8f0',
                     borderRadius: '0.45rem',
-                    padding: '0.5rem 0.72rem'
+                    padding: '0.48rem 0.7rem'
                   }}
                 >
-                  <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>{label}</div>
+                  <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>{label}</div>
                   <div style={{ fontWeight: 800, color: '#0f172a', marginTop: '0.15rem', wordBreak: 'break-word' }}>{val}</div>
                 </div>
               ))}

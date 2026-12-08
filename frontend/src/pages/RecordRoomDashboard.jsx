@@ -183,9 +183,13 @@ const RecordRoomDashboard = () => {
   const [toast, setToast] = useState({ type: '', text: '' });
   const [selectedAckRecord, setSelectedAckRecord] = useState(null);
 
-  // Master Setup inputs
+  // Master Setup inputs & table inline edit states
   const [newDeptName, setNewDeptName] = useState('');
   const [newRegisterName, setNewRegisterName] = useState('');
+  const [editingDeptIdx, setEditingDeptIdx] = useState(null);
+  const [editingDeptVal, setEditingDeptVal] = useState('');
+  const [editingRegIdx, setEditingRegIdx] = useState(null);
+  const [editingRegVal, setEditingRegVal] = useState('');
 
   // Admin-Only Default Password Settings (Temporary – Testing Only)
   const isRecordRoomAdmin = user?.role === 'ADMIN' && user?.username === 'Admin';
@@ -228,7 +232,7 @@ const RecordRoomDashboard = () => {
     setUser({ username: savedUsername, role: savedRole, name: savedName });
 
     // Sync with Shared Master PostgreSQL DB (/api/record-room-inventory)
-    fetch('/api/record-room-inventory')
+    fetch(`${API_BASE_URL}/api/record-room-inventory`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data && Array.isArray(data.records)) {
@@ -284,7 +288,7 @@ const RecordRoomDashboard = () => {
     let matched = findInList(entries);
     if (!matched) {
       try {
-        const res = await fetch('/api/record-room-inventory');
+        const res = await fetch(`${API_BASE_URL}/api/record-room-inventory`);
         if (res.ok) {
           const data = await res.json();
           if (data && Array.isArray(data.records)) {
@@ -343,7 +347,7 @@ const RecordRoomDashboard = () => {
         shelfNo: String(rackEntry.shelfNo).trim(),
         retentionPeriod: String(rackEntry.retentionPeriod).trim()
       };
-      const res = await fetch('/api/record-room-inventory', {
+      const res = await fetch(`${API_BASE_URL}/api/record-room-inventory`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updatedFields)
@@ -418,7 +422,7 @@ const RecordRoomDashboard = () => {
       createdAt: new Date().toISOString()
     };
     try {
-      const res = await fetch('/api/record-room-inventory', {
+      const res = await fetch(`${API_BASE_URL}/api/record-room-inventory`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newRecord)
@@ -446,7 +450,7 @@ const RecordRoomDashboard = () => {
       return;
     }
     try {
-      await fetch('/api/record-room-inventory', {
+      await fetch(`${API_BASE_URL}/api/record-room-inventory`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: editingId, ...form, employeeName: form.submittedBy, departmentOrWard: form.department })
@@ -483,7 +487,7 @@ const RecordRoomDashboard = () => {
   const handleDeleteRow = async (row) => {
     if (!window.confirm(`"${row.refNo} — ${row.registerName}" பதிவை நீக்க வேண்டுமா?`)) return;
     try {
-      await fetch(`/api/record-room-inventory?id=${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+      await fetch(`${API_BASE_URL}/api/record-room-inventory?id=${encodeURIComponent(row.id)}`, { method: 'DELETE' });
     } catch {}
     const nextList = entries.filter((item) => item.id !== row.id);
     persistEntries(nextList);
@@ -525,7 +529,7 @@ const RecordRoomDashboard = () => {
   const safePage = Math.min(currentPage, totalPages);
   const paginatedEntries = filteredEntries.slice((safePage - 1) * pageSize, safePage * pageSize);
 
-  // Reports Export (PDF & Excel)
+  // Reports Export (PDF & Excel — Exact 17-Column Sequence)
   const handleExportExcel = () => {
     if (filteredEntries.length === 0) {
       showToast('error', 'Download செய்ய எந்த பதிவும் இல்லை.');
@@ -533,23 +537,28 @@ const RecordRoomDashboard = () => {
     }
     const rows = filteredEntries.map((r, i) => ({
       'Sl. No.': i + 1,
-      'Ref. No.': r.refNo,
-      'Received Date': formatDateDMY(r.receivedDate),
-      'Department': r.department,
-      'Register Name': r.registerName,
-      'Period From': formatDateDMY(r.periodFrom),
-      'Period To': formatDateDMY(r.periodTo),
-      'Submitted By': r.submittedBy,
-      'Designation': r.designation,
-      'Rack No.': r.rackNo,
-      'Shelf No.': r.shelfNo,
-      'Retention Period': r.retentionPeriod
+      'Ref. No.': r.refNo || '',
+      'Type': r.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise',
+      'Department / Ward': r.department || r.departmentOrWard || '',
+      'Register Name': r.registerName || '',
+      'From Date': formatDateDMY(r.periodFrom),
+      'To Date': formatDateDMY(r.periodTo),
+      'Total Pages': Number(r.totalPages) || 0,
+      'Size': r.bookSize || 'A4 Size Book',
+      'Register Maintained Allowed (Auto) No.': r.autoNo || `REG-${String(i + 1).padStart(6, '0')}`,
+      'Employee Name': r.employeeName || r.submittedBy || '',
+      'Designation': r.designation || '',
+      'Register Maintained Allowed Date': formatDateDMY(r.maintainedAllowedDate || r.receivedDate || r.createdAt),
+      'Rack No.': r.rackNo || '',
+      'Shelf No.': r.shelfNo || '',
+      'Retention Period (Years)': r.retentionPeriod || '5 Years',
+      'Received Date': formatDateDMY(r.receivedDate || r.createdAt)
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Register_Receiving');
     XLSX.writeFile(wb, `GHVDM_Record_Room_Registers_${new Date().toISOString().slice(0, 10)}.xlsx`);
-    logAudit('EXPORT_EXCEL', `Exported ${filteredEntries.length} registers to Excel`);
+    logAudit('EXPORT_EXCEL', `Exported ${filteredEntries.length} registers (17 columns) to Excel`);
   };
 
   const handleExportPDF = () => {
@@ -562,39 +571,81 @@ const RecordRoomDashboard = () => {
     doc.setFontSize(14);
     doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 148.5, 13, { align: 'center' });
     doc.setFontSize(11);
-    doc.text('Record Room - Register Receiving Report', 148.5, 19, { align: 'center' });
+    doc.text('Record Room - Register Receiving Report (17-Column Format)', 148.5, 19, { align: 'center' });
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.text(`Generated Date: ${formatDateDMY(new Date().toISOString().slice(0, 10))} | Total Registers: ${filteredEntries.length}`, 148.5, 24.5, { align: 'center' });
 
     autoTable(doc, {
       startY: 28,
-      head: [['Sl.', 'Ref. No.', 'Department', 'Register Name', 'Period From', 'Period To', 'Submitted By', 'Designation', 'Rack', 'Shelf', 'Retention']],
+      showHead: 'everyPage',
+      head: [[
+        'Sl. No.', 'Ref. No.', 'Type', 'Department / Ward', 'Register Name',
+        'From Date', 'To Date', 'Total Pages', 'Size', 'Register Maintained Allowed (Auto) No.',
+        'Employee Name', 'Designation', 'Register Maintained Allowed Date',
+        'Rack No.', 'Shelf No.', 'Retention Period (Years)', 'Received Date'
+      ]],
       body: filteredEntries.map((r, i) => [
         i + 1,
-        r.refNo,
-        r.department,
-        r.registerName,
+        r.refNo || '',
+        r.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise',
+        r.department || r.departmentOrWard || '',
+        r.registerName || '',
         formatDateDMY(r.periodFrom),
         formatDateDMY(r.periodTo),
-        r.submittedBy,
-        r.designation,
-        r.rackNo,
-        r.shelfNo,
-        r.retentionPeriod
+        Number(r.totalPages) || 0,
+        r.bookSize || 'A4 Size Book',
+        r.autoNo || `REG-${String(i + 1).padStart(6, '0')}`,
+        r.employeeName || r.submittedBy || '',
+        r.designation || '',
+        formatDateDMY(r.maintainedAllowedDate || r.receivedDate || r.createdAt),
+        r.rackNo || '',
+        r.shelfNo || '',
+        r.retentionPeriod || '5 Years',
+        formatDateDMY(r.receivedDate || r.createdAt)
       ]),
-      styles: { fontSize: 8.5, cellPadding: 2, textColor: [0, 0, 0] },
-      headStyles: { fillColor: [11, 28, 54], textColor: [255, 255, 255], fontStyle: 'bold' }
+      styles: { fontSize: 5.8, cellPadding: 1.2, textColor: [0, 0, 0] },
+      headStyles: { fillColor: [11, 28, 54], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 5.8 }
     });
     doc.save(`GHVDM_Record_Room_Registers_${new Date().toISOString().slice(0, 10)}.pdf`);
-    logAudit('EXPORT_PDF', `Exported ${filteredEntries.length} registers to PDF`);
+    logAudit('EXPORT_PDF', `Exported ${filteredEntries.length} registers (17 columns) to PDF`);
   };
 
-  // Backup & Restore
+  // Backup & Restore (Preserves ALL 17 Fields in JSON & Restores to PostgreSQL DB)
+  const normalize17Entry = (r, idx) => ({
+    id: r.id,
+    slNo: idx + 1,
+    refNo: r.refNo || '',
+    recordType: r.recordType || 'DEPARTMENT',
+    departmentOrWard: r.departmentOrWard || r.department || '',
+    department: r.department || r.departmentOrWard || '',
+    registerName: r.registerName || '',
+    periodFrom: r.periodFrom || '',
+    periodTo: r.periodTo || '',
+    totalPages: Number(r.totalPages) || 0,
+    bookSize: r.bookSize || 'A4 Size Book',
+    autoNo: r.autoNo || `REG-${String(idx + 1).padStart(6, '0')}`,
+    employeeName: r.employeeName || r.submittedBy || '',
+    submittedBy: r.submittedBy || r.employeeName || '',
+    designation: r.designation || '',
+    maintainedAllowedDate: r.maintainedAllowedDate || r.receivedDate || r.createdAt || '',
+    rackNo: r.rackNo || '',
+    shelfNo: r.shelfNo || '',
+    retentionPeriod: r.retentionPeriod || '5 Years',
+    receivedDate: r.receivedDate || '',
+    lockStatus: r.lockStatus || 'Unlocked',
+    source: r.source || 'RECORD_ROOM',
+    createdAt: r.createdAt || ''
+  });
+
   const handleDownloadJsonBackup = () => {
+    const normalized17 = entries.map((r, i) => normalize17Entry(r, i));
     const payload = {
       exportedAt: new Date().toISOString(),
-      entries,
+      schemaVersion: '17-column-v1',
+      total: normalized17.length,
+      entries: normalized17,
+      records: normalized17,
       departments,
       registers,
       auditTrails
@@ -606,18 +657,43 @@ const RecordRoomDashboard = () => {
     a.download = `GHVDM_RecordRoom_Backup_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    logAudit('BACKUP_JSON', `Downloaded JSON backup (${entries.length} records)`);
+    logAudit('BACKUP_JSON', `Downloaded 17-field JSON backup (${normalized17.length} records)`);
   };
 
   const handleRestoreJsonBackup = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (ev) => {
+    reader.onload = async (ev) => {
       try {
         const parsed = JSON.parse(ev.target.result);
-        if (Array.isArray(parsed.entries)) {
-          persistEntries(parsed.entries);
+        const list = Array.isArray(parsed.entries)
+          ? parsed.entries
+          : (Array.isArray(parsed.records) ? parsed.records : null);
+        if (list) {
+          const normalized = list.map((r, i) => normalize17Entry(r, i));
+          let mergedRecords = null;
+          try {
+            const res = await fetch(`${API_BASE_URL}/api/record-room-inventory/restore`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ entries: normalized })
+            });
+            if (res.ok) {
+              const data = await res.json();
+              if (data && Array.isArray(data.records)) {
+                mergedRecords = data.records;
+              }
+            }
+          } catch {}
+          if (mergedRecords) {
+            persistEntries(mergedRecords);
+          } else {
+            // Merge preserving existing records if offline
+            const byRef = new Map(entries.map((x) => [x.refNo || String(x.id), x]));
+            normalized.forEach((x) => byRef.set(x.refNo || String(x.id), x));
+            persistEntries(Array.from(byRef.values()));
+          }
           if (Array.isArray(parsed.departments)) {
             setDepartments(parsed.departments);
             localStorage.setItem(STORAGE_KEYS.DEPARTMENTS, JSON.stringify(parsed.departments));
@@ -626,8 +702,10 @@ const RecordRoomDashboard = () => {
             setRegisters(parsed.registers);
             localStorage.setItem(STORAGE_KEYS.REGISTERS, JSON.stringify(parsed.registers));
           }
-          logAudit('RESTORE_BACKUP', `Restored ${parsed.entries.length} records from backup`);
-          showToast('success', `Backup வெற்றிகரமாக Restore செய்யப்பட்டது (${parsed.entries.length} பதிவுகள்).`);
+          logAudit('RESTORE_BACKUP', `Restored ${normalized.length} 17-field records from backup into PostgreSQL`);
+          showToast('success', `Backup வெற்றிகரமாக Restore செய்யப்பட்டது (${normalized.length} பதிவுகள் — 17 Fields).`);
+        } else {
+          showToast('error', 'தவறான Backup கோப்பு / Invalid JSON backup file.');
         }
       } catch {
         showToast('error', 'தவறான Backup கோப்பு / Invalid JSON backup file.');
@@ -1208,7 +1286,7 @@ const RecordRoomDashboard = () => {
                         Registered Records – List (பதிவு செய்யப்பட்ட பட்டியல்)
                       </h3>
                       <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#1e3a8a' }}>
-                        Auto Number, Department, Register Name, Rack, Shelf, Retention &amp; View
+                        Complete 17-Column Master Table (Ref. No., Department/Ward, Register Name, Dates, Pages, Size, Auto No., Employee, Rack, Shelf, Retention &amp; Received Date)
                       </div>
                     </div>
                   </div>
@@ -1235,29 +1313,39 @@ const RecordRoomDashboard = () => {
                   </div>
                 </div>
 
-                {/* Data Table (Exact 8 Columns from Image 1) */}
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
-                    <thead>
-                      <tr style={{ backgroundColor: '#e0e7ff', color: '#0f294a' }}>
+                {/* Complete 17-Column Data Table + Action (Horizontal Scroll + Sticky Header + No Truncation) */}
+                <div style={{ overflowX: 'auto', maxHeight: '65vh', overflowY: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: '0.82rem', minWidth: '1920px' }}>
+                    <thead style={{ position: 'sticky', top: 0, zIndex: 15 }}>
+                      <tr style={{ backgroundColor: '#0f294a', color: '#ffffff' }}>
                         {[
-                          'Sl.\nஎண்',
-                          'Auto No.\n(தானியங்கி எண்)',
-                          'Department\n(பிரிவு)',
-                          'Register Name\n(பதிவேடு பெயர்)',
-                          'Rack\n(ரேக்)',
-                          'Shelf\n(அடுக்கு)',
-                          'Retention\n(ஆண்டுகள்)',
+                          'Sl. No.',
+                          'Ref. No.',
+                          'Type',
+                          'Department / Ward',
+                          'Register Name',
+                          'From Date',
+                          'To Date',
+                          'Total Pages',
+                          'Size',
+                          'Register Maintained Allowed (Auto) No.',
+                          'Employee Name',
+                          'Designation',
+                          'Register Maintained Allowed Date',
+                          'Rack No.',
+                          'Shelf No.',
+                          'Retention Period (Years)',
+                          'Received Date',
                           'Action'
                         ].map((h) => (
                           <th
                             key={h}
                             style={{
-                              padding: '0.55rem 0.5rem',
-                              border: '1px solid #c7d2fe',
+                              padding: '0.55rem 0.55rem',
+                              border: '1px solid #334155',
                               fontWeight: 800,
                               textAlign: 'center',
-                              whiteSpace: 'pre-line',
+                              whiteSpace: 'nowrap',
                               lineHeight: 1.25
                             }}
                           >
@@ -1269,30 +1357,40 @@ const RecordRoomDashboard = () => {
                     <tbody>
                       {paginatedEntries.length === 0 ? (
                         <tr>
-                          <td colSpan={8} style={{ padding: '1.8rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                          <td colSpan={18} style={{ padding: '1.8rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
                             பதிவேடுகள் எதுவும் இல்லை. மேலே Auto Number உள்ளிட்டு "பெறு / Fetch" மூலம் சேர்க்கவும்.
                           </td>
                         </tr>
                       ) : (
                         paginatedEntries.map((row, idx) => {
                           const sl = (safePage - 1) * pageSize + idx + 1;
-                          const displayAuto = row.refNo || row.autoNo || `REG-${String(sl).padStart(6, '0')}`;
+                          const displayAuto = row.autoNo || `REG-${String(sl).padStart(6, '0')}`;
                           return (
                             <tr key={row.id || sl} style={{ backgroundColor: fetchedRecord?.id === row.id ? '#eff6ff' : idx % 2 === 0 ? '#ffffff' : '#f8fafc', color: '#0f172a' }}>
-                              <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700 }}>{sl}</td>
-                              <td style={{ padding: '0.5rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 900, color: '#1d4ed8', whiteSpace: 'nowrap' }}>{displayAuto}</td>
-                              <td style={{ padding: '0.5rem 0.55rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{row.department || row.departmentOrWard || '—'}</td>
-                              <td style={{ padding: '0.5rem 0.55rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{row.registerName || '—'}</td>
-                              <td style={{ padding: '0.5rem 0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, color: row.rackNo ? '#0f172a' : '#94a3b8' }}>{row.rackNo || '—'}</td>
-                              <td style={{ padding: '0.5rem 0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, color: row.shelfNo ? '#0f172a' : '#94a3b8' }}>{row.shelfNo || '—'}</td>
-                              <td style={{ padding: '0.5rem 0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{row.retentionPeriod || '5 Years'}</td>
+                              <td style={{ padding: '0.48rem 0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700 }}>{sl}</td>
+                              <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 900, color: '#1d4ed8', whiteSpace: 'nowrap' }}>{row.refNo || '—'}</td>
+                              <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{row.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'}</td>
+                              <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{row.department || row.departmentOrWard || '—'}</td>
+                              <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{row.registerName || '—'}</td>
+                              <td style={{ padding: '0.48rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, color: '#1e3a8a', whiteSpace: 'nowrap' }}>{formatDateDMY(row.periodFrom)}</td>
+                              <td style={{ padding: '0.48rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, color: '#1e3a8a', whiteSpace: 'nowrap' }}>{formatDateDMY(row.periodTo)}</td>
+                              <td style={{ padding: '0.48rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{Number(row.totalPages) || 0}</td>
+                              <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 600, whiteSpace: 'nowrap' }}>{row.bookSize || 'A4 Size Book'}</td>
+                              <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, fontFamily: 'monospace', color: '#0f2d5c', whiteSpace: 'nowrap' }}>{displayAuto}</td>
+                              <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{row.employeeName || row.submittedBy || '—'}</td>
+                              <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 600, whiteSpace: 'nowrap' }}>{row.designation || '—'}</td>
+                              <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDateDMY(row.maintainedAllowedDate || row.receivedDate || row.createdAt)}</td>
+                              <td style={{ padding: '0.48rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, whiteSpace: 'nowrap', color: row.rackNo ? '#0f172a' : '#94a3b8' }}>{row.rackNo || '—'}</td>
+                              <td style={{ padding: '0.48rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, whiteSpace: 'nowrap', color: row.shelfNo ? '#0f172a' : '#94a3b8' }}>{row.shelfNo || '—'}</td>
+                              <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{row.retentionPeriod || '5 Years'}</td>
+                              <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDateDMY(row.receivedDate || row.createdAt)}</td>
                               <td style={{ padding: '0.45rem 0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>
                                 <div style={{ display: 'inline-flex', gap: '0.3rem', alignItems: 'center' }}>
                                   <button
                                     type="button"
                                     onClick={() => setViewingRecord({ ...row, displaySl: sl, displayAuto })}
                                     style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.32rem 0.65rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 800, fontSize: '0.76rem', cursor: 'pointer' }}
-                                    title="View Full 27-Field Details"
+                                    title="View All 17 Fields"
                                   >
                                     <Eye size={13} /> View
                                   </button>
@@ -1366,37 +1464,27 @@ const RecordRoomDashboard = () => {
                           <X size={18} />
                         </button>
                       </div>
-                      <div style={{ padding: '0.9rem 1.15rem', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.5rem', fontSize: '0.8rem', maxHeight: '65vh', overflowY: 'auto' }}>
+                      <div style={{ padding: '0.9rem 1.15rem', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.5rem', fontSize: '0.8rem', maxHeight: '68vh', overflowY: 'auto' }}>
                         {[
-                          ['1. ID', String(viewingRecord.id || '—')],
-                          ['2. Employee Name', viewingRecord.submittedBy || viewingRecord.employeeName || '—'],
-                          ['3. Designation', viewingRecord.designation || '—'],
+                          ['1. Sl. No.', String(viewingRecord.displaySl || '—')],
+                          ['2. Ref. No.', viewingRecord.refNo || '—'],
+                          ['3. Type', viewingRecord.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'],
                           ['4. Department / Ward', viewingRecord.department || viewingRecord.departmentOrWard || '—'],
                           ['5. Register Name', viewingRecord.registerName || '—'],
-                          ['6. Total Pages', String(Number(viewingRecord.totalPages) || 0)],
-                          ['7. Ref. No.', viewingRecord.refNo || '—'],
-                          ['8. Record Type', viewingRecord.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'],
-                          ['9. Received Date', formatDateDMY(viewingRecord.receivedDate || viewingRecord.createdAt)],
-                          ['10. Period From', formatDateDMY(viewingRecord.periodFrom)],
-                          ['11. Period To', formatDateDMY(viewingRecord.periodTo)],
-                          ['12. Rack No.', viewingRecord.rackNo || '—'],
-                          ['13. Shelf No.', viewingRecord.shelfNo || '—'],
-                          ['14. Retention Period', viewingRecord.retentionPeriod || '5 Years'],
-                          ['15. Size', viewingRecord.bookSize || 'A4 Size Book'],
-                          ['16. Auto Number', viewingRecord.autoNo || `REG-${String(viewingRecord.displaySl).padStart(6, '0')}`],
-                          ['17. Lock Status', viewingRecord.lockStatus || 'Unlocked'],
-                          ['18. Next Field 1', viewingRecord.nextField1 || '—'],
-                          ['19. Next Field 2', viewingRecord.nextField2 || '—'],
-                          ['20. Next Field 3', viewingRecord.nextField3 || '—'],
-                          ['21. Next Field 4', viewingRecord.nextField4 || '—'],
-                          ['22. Next Field 5', viewingRecord.nextField5 || '—'],
-                          ['23. Next Field 6', viewingRecord.nextField6 || '—'],
-                          ['24. Next Field 7', viewingRecord.nextField7 || '—'],
-                          ['25. Next Field 8', viewingRecord.nextField8 || '—'],
-                          ['26. Created At', viewingRecord.createdAt ? new Date(viewingRecord.createdAt).toLocaleString('en-IN') : '—'],
-                          ['27. Updated At', viewingRecord.updatedAt ? new Date(viewingRecord.updatedAt).toLocaleString('en-IN') : '—']
+                          ['6. From Date', formatDateDMY(viewingRecord.periodFrom)],
+                          ['7. To Date', formatDateDMY(viewingRecord.periodTo)],
+                          ['8. Total Pages', String(Number(viewingRecord.totalPages) || 0)],
+                          ['9. Size', viewingRecord.bookSize || 'A4 Size Book'],
+                          ['10. Register Maintained Allowed (Auto) No.', viewingRecord.autoNo || viewingRecord.displayAuto || '—'],
+                          ['11. Employee Name', viewingRecord.employeeName || viewingRecord.submittedBy || '—'],
+                          ['12. Designation', viewingRecord.designation || '—'],
+                          ['13. Register Maintained Allowed Date', formatDateDMY(viewingRecord.maintainedAllowedDate || viewingRecord.receivedDate || viewingRecord.createdAt)],
+                          ['14. Rack No.', viewingRecord.rackNo || '—'],
+                          ['15. Shelf No.', viewingRecord.shelfNo || '—'],
+                          ['16. Retention Period (Years)', viewingRecord.retentionPeriod || '5 Years'],
+                          ['17. Received Date', formatDateDMY(viewingRecord.receivedDate || viewingRecord.createdAt)]
                         ].map(([lbl, val]) => (
-                          <div key={lbl} style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.4rem', padding: '0.4rem 0.6rem' }}>
+                          <div key={lbl} style={{ gridColumn: lbl === '5. Register Name' ? '1 / -1' : undefined, backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.4rem', padding: '0.45rem 0.65rem' }}>
                             <div style={{ fontSize: '0.67rem', fontWeight: 800, color: '#64748b' }}>{lbl}</div>
                             <div style={{ fontWeight: 800, color: '#0f172a', marginTop: '0.1rem', wordBreak: 'break-word' }}>{val}</div>
                           </div>
@@ -1721,12 +1809,16 @@ const RecordRoomDashboard = () => {
             </div>
           )}
 
-          {/* MASTER SETUP */}
+          {/* MASTER SETUP — Proper Table-Based Master Management (No Chip Style) */}
           {activeTab === 'MASTERS' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem' }}>
-              <div style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #60a5fa', padding: '1.15rem' }}>
-                <h3 style={{ margin: '0 0 0.75rem', fontSize: '1rem', fontWeight: 900, color: '#0f294a' }}>Departments Master (பிரிவுகள்)</h3>
-                <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.85rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '1rem' }}>
+              {/* Department Master Table */}
+              <div style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #60a5fa', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                <div style={{ backgroundColor: '#0f294a', color: '#ffffff', padding: '0.7rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 900 }}>Departments Master (பிரிவுகள்)</h3>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 800, backgroundColor: 'rgba(255,255,255,0.18)', padding: '2px 10px', borderRadius: '999px' }}>Total: {departments.length}</span>
+                </div>
+                <div style={{ padding: '0.85rem 1rem', borderBottom: '1px solid #e2e8f0', display: 'flex', gap: '0.5rem' }}>
                   <input
                     type="text"
                     value={newDeptName}
@@ -1745,23 +1837,107 @@ const RecordRoomDashboard = () => {
                       setNewDeptName('');
                       showToast('success', `Department "${v}" சேர்க்கப்பட்டது.`);
                     }}
-                    style={{ padding: '0.45rem 0.9rem', borderRadius: '0.4rem', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 800, cursor: 'pointer' }}
+                    style={{ padding: '0.45rem 1rem', borderRadius: '0.4rem', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}
                   >
-                    Add
+                    + Add
                   </button>
                 </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                  {departments.map((d) => (
-                    <span key={d} style={{ padding: '0.3rem 0.65rem', borderRadius: '999px', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', fontSize: '0.8rem', fontWeight: 700 }}>
-                      {d}
-                    </span>
-                  ))}
+                <div style={{ overflowX: 'auto', maxHeight: '55vh', overflowY: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                    <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
+                      <tr style={{ backgroundColor: '#e0e7ff', color: '#0f294a' }}>
+                        <th style={{ padding: '0.5rem 0.6rem', border: '1px solid #c7d2fe', width: '64px', textAlign: 'center' }}>Sl. No.</th>
+                        <th style={{ padding: '0.5rem 0.7rem', border: '1px solid #c7d2fe', textAlign: 'left' }}>Department Name</th>
+                        <th style={{ padding: '0.5rem 0.6rem', border: '1px solid #c7d2fe', width: '145px', textAlign: 'center' }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {departments.length === 0 ? (
+                        <tr><td colSpan={3} style={{ padding: '1.2rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>No departments found.</td></tr>
+                      ) : (
+                        departments.map((d, idx) => (
+                          <tr key={`${d}-${idx}`} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                            <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{idx + 1}</td>
+                            <td style={{ padding: '0.48rem 0.7rem', border: '1px solid #e2e8f0', fontWeight: 700, color: '#0f172a' }}>
+                              {editingDeptIdx === idx ? (
+                                <input
+                                  type="text"
+                                  value={editingDeptVal}
+                                  onChange={(e) => setEditingDeptVal(e.target.value)}
+                                  style={{ ...inputStyle, padding: '0.3rem 0.55rem', fontSize: '0.84rem' }}
+                                  autoFocus
+                                />
+                              ) : (
+                                d
+                              )}
+                            </td>
+                            <td style={{ padding: '0.42rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              {editingDeptIdx === idx ? (
+                                <div style={{ display: 'inline-flex', gap: '0.3rem' }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const v = editingDeptVal.trim();
+                                      if (!v) return;
+                                      const next = departments.map((item, i) => (i === idx ? v : item));
+                                      setDepartments(next);
+                                      localStorage.setItem(STORAGE_KEYS.DEPARTMENTS, JSON.stringify(next));
+                                      setEditingDeptIdx(null);
+                                      setEditingDeptVal('');
+                                      showToast('success', `Department updated to "${v}".`);
+                                    }}
+                                    style={{ padding: '0.28rem 0.55rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#16a34a', color: '#ffffff', fontWeight: 800, fontSize: '0.75rem', cursor: 'pointer' }}
+                                  >
+                                    Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => { setEditingDeptIdx(null); setEditingDeptVal(''); }}
+                                    style={{ padding: '0.28rem 0.55rem', borderRadius: '0.35rem', border: '1px solid #94a3b8', backgroundColor: '#ffffff', color: '#334155', fontWeight: 700, fontSize: '0.75rem', cursor: 'pointer' }}
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => { setEditingDeptIdx(idx); setEditingDeptVal(d); }}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '0.28rem 0.55rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#16a34a', color: '#ffffff', fontWeight: 800, fontSize: '0.75rem', cursor: 'pointer' }}
+                                  >
+                                    <Edit3 size={12} /> Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (!window.confirm(`Delete department "${d}"?`)) return;
+                                      const next = departments.filter((_, i) => i !== idx);
+                                      setDepartments(next);
+                                      localStorage.setItem(STORAGE_KEYS.DEPARTMENTS, JSON.stringify(next));
+                                      showToast('success', `Department "${d}" நீக்கப்பட்டது.`);
+                                    }}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '0.28rem 0.55rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', fontWeight: 800, fontSize: '0.75rem', cursor: 'pointer' }}
+                                  >
+                                    <Trash2 size={12} /> Delete
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
-              <div style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #60a5fa', padding: '1.15rem' }}>
-                <h3 style={{ margin: '0 0 0.75rem', fontSize: '1rem', fontWeight: 900, color: '#0f294a' }}>Register Names Master (பதிவேடுகள்)</h3>
-                <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.85rem' }}>
+              {/* Register Names Master Table */}
+              <div style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #60a5fa', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                <div style={{ backgroundColor: '#14532d', color: '#ffffff', padding: '0.7rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 900 }}>Register Names Master (பதிவேடுகள்)</h3>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 800, backgroundColor: 'rgba(255,255,255,0.18)', padding: '2px 10px', borderRadius: '999px' }}>Total: {registers.length}</span>
+                </div>
+                <div style={{ padding: '0.85rem 1rem', borderBottom: '1px solid #e2e8f0', display: 'flex', gap: '0.5rem' }}>
                   <input
                     type="text"
                     value={newRegisterName}
@@ -1780,17 +1956,97 @@ const RecordRoomDashboard = () => {
                       setNewRegisterName('');
                       showToast('success', `Register "${v}" சேர்க்கப்பட்டது.`);
                     }}
-                    style={{ padding: '0.45rem 0.9rem', borderRadius: '0.4rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 800, cursor: 'pointer' }}
+                    style={{ padding: '0.45rem 1rem', borderRadius: '0.4rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}
                   >
-                    Add
+                    + Add
                   </button>
                 </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                  {registers.map((r) => (
-                    <span key={r} style={{ padding: '0.3rem 0.65rem', borderRadius: '999px', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', color: '#14532d', fontSize: '0.8rem', fontWeight: 700 }}>
-                      {r}
-                    </span>
-                  ))}
+                <div style={{ overflowX: 'auto', maxHeight: '55vh', overflowY: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                    <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
+                      <tr style={{ backgroundColor: '#dcfce7', color: '#14532d' }}>
+                        <th style={{ padding: '0.5rem 0.6rem', border: '1px solid #86efac', width: '64px', textAlign: 'center' }}>Sl. No.</th>
+                        <th style={{ padding: '0.5rem 0.7rem', border: '1px solid #86efac', textAlign: 'left' }}>Register Name</th>
+                        <th style={{ padding: '0.5rem 0.6rem', border: '1px solid #86efac', width: '145px', textAlign: 'center' }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {registers.length === 0 ? (
+                        <tr><td colSpan={3} style={{ padding: '1.2rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>No register names found.</td></tr>
+                      ) : (
+                        registers.map((r, idx) => (
+                          <tr key={`${r}-${idx}`} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                            <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{idx + 1}</td>
+                            <td style={{ padding: '0.48rem 0.7rem', border: '1px solid #e2e8f0', fontWeight: 700, color: '#0f172a' }}>
+                              {editingRegIdx === idx ? (
+                                <input
+                                  type="text"
+                                  value={editingRegVal}
+                                  onChange={(e) => setEditingRegVal(e.target.value)}
+                                  style={{ ...inputStyle, padding: '0.3rem 0.55rem', fontSize: '0.84rem' }}
+                                  autoFocus
+                                />
+                              ) : (
+                                r
+                              )}
+                            </td>
+                            <td style={{ padding: '0.42rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              {editingRegIdx === idx ? (
+                                <div style={{ display: 'inline-flex', gap: '0.3rem' }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const v = editingRegVal.trim();
+                                      if (!v) return;
+                                      const next = registers.map((item, i) => (i === idx ? v : item));
+                                      setRegisters(next);
+                                      localStorage.setItem(STORAGE_KEYS.REGISTERS, JSON.stringify(next));
+                                      setEditingRegIdx(null);
+                                      setEditingRegVal('');
+                                      showToast('success', `Register updated to "${v}".`);
+                                    }}
+                                    style={{ padding: '0.28rem 0.55rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#16a34a', color: '#ffffff', fontWeight: 800, fontSize: '0.75rem', cursor: 'pointer' }}
+                                  >
+                                    Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => { setEditingRegIdx(null); setEditingRegVal(''); }}
+                                    style={{ padding: '0.28rem 0.55rem', borderRadius: '0.35rem', border: '1px solid #94a3b8', backgroundColor: '#ffffff', color: '#334155', fontWeight: 700, fontSize: '0.75rem', cursor: 'pointer' }}
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => { setEditingRegIdx(idx); setEditingRegVal(r); }}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '0.28rem 0.55rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#16a34a', color: '#ffffff', fontWeight: 800, fontSize: '0.75rem', cursor: 'pointer' }}
+                                  >
+                                    <Edit3 size={12} /> Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (!window.confirm(`Delete register "${r}"?`)) return;
+                                      const next = registers.filter((_, i) => i !== idx);
+                                      setRegisters(next);
+                                      localStorage.setItem(STORAGE_KEYS.REGISTERS, JSON.stringify(next));
+                                      showToast('success', `Register "${r}" நீக்கப்பட்டது.`);
+                                    }}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '0.28rem 0.55rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', fontWeight: 800, fontSize: '0.75rem', cursor: 'pointer' }}
+                                  >
+                                    <Trash2 size={12} /> Delete
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </div>

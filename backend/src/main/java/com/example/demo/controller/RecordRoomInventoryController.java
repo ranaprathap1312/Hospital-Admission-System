@@ -2,7 +2,9 @@ package com.example.demo.controller;
 
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -36,12 +38,18 @@ public class RecordRoomInventoryController {
                 + "lock_status VARCHAR(40) DEFAULT 'Unlocked', "
                 + "period_from VARCHAR(40), "
                 + "period_to VARCHAR(40), "
+                + "maintained_allowed_date VARCHAR(40), "
+                + "rack_no VARCHAR(80), "
+                + "shelf_no VARCHAR(80), "
                 + "received_date VARCHAR(40), "
                 + "retention_period VARCHAR(60) DEFAULT '5 Years', "
                 + "source VARCHAR(80) DEFAULT 'REGISTER_INPUT_COMPUTER', "
                 + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
                 + ")"
             );
+            jdbcTemplate.execute("ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS maintained_allowed_date VARCHAR(40)");
+            jdbcTemplate.execute("ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS rack_no VARCHAR(80)");
+            jdbcTemplate.execute("ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS shelf_no VARCHAR(80)");
 
             // Seed the 10 Sample Testing Records once if the table is completely empty
             Integer count = jdbcTemplate.queryForObject(
@@ -78,17 +86,28 @@ public class RecordRoomInventoryController {
             jdbcTemplate.update(
                 "INSERT INTO record_room_register_inventory "
                 + "(ref_no, auto_no, record_type, employee_name, submitted_by, designation, department_or_ward, "
-                + "register_name, total_pages, book_size, lock_status, period_from, period_to, received_date, retention_period, source) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                + "register_name, total_pages, book_size, lock_status, period_from, period_to, maintained_allowed_date, "
+                + "rack_no, shelf_no, received_date, retention_period, source) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
                 refNo, autoNo, "DEPARTMENT", "Test R. Kumar", "Test R. Kumar", "Test Staff Nurse",
                 samples[i][0], samples[i][1], 200, "A4 Size Book", "Unlocked",
-                samples[i][2], samples[i][3], todayIso, "5 Years", "REGISTER_INPUT_COMPUTER"
+                samples[i][2], samples[i][3], todayIso, "", "", todayIso, "5 Years", "REGISTER_INPUT_COMPUTER"
             );
         }
     }
 
+    private String sqlEsc(Object val) {
+        if (val == null) return "''";
+        return "'" + String.valueOf(val).replace("'", "''") + "'";
+    }
+
     private Map<String, Object> mapRow(Map<String, Object> r) {
         Map<String, Object> m = new LinkedHashMap<>();
+        String createdStr = r.get("created_at") != null ? r.get("created_at").toString() : "";
+        String receivedDate = r.get("received_date") != null ? String.valueOf(r.get("received_date")) : "";
+        String maintainedDate = r.get("maintained_allowed_date") != null && !String.valueOf(r.get("maintained_allowed_date")).isBlank()
+            ? String.valueOf(r.get("maintained_allowed_date"))
+            : (!receivedDate.isBlank() ? receivedDate : (createdStr.length() >= 10 ? createdStr.substring(0, 10) : ""));
         m.put("id", r.get("id"));
         m.put("refNo", r.get("ref_no"));
         m.put("autoNo", r.get("auto_no"));
@@ -104,19 +123,55 @@ public class RecordRoomInventoryController {
         m.put("lockStatus", r.get("lock_status"));
         m.put("periodFrom", r.get("period_from"));
         m.put("periodTo", r.get("period_to"));
-        m.put("receivedDate", r.get("received_date"));
-        m.put("retentionPeriod", r.get("retention_period"));
+        m.put("maintainedAllowedDate", maintainedDate);
+        m.put("rackNo", r.get("rack_no") != null ? String.valueOf(r.get("rack_no")) : "");
+        m.put("shelfNo", r.get("shelf_no") != null ? String.valueOf(r.get("shelf_no")) : "");
+        m.put("retentionPeriod", r.get("retention_period") != null ? String.valueOf(r.get("retention_period")) : "5 Years");
+        m.put("receivedDate", receivedDate);
         m.put("source", r.get("source"));
-        m.put("createdAt", r.get("created_at") != null ? r.get("created_at").toString() : "");
+        m.put("createdAt", createdStr);
         return m;
     }
 
     @GetMapping
-    public ResponseEntity<Map<String, Object>> listAll() {
+    public ResponseEntity<?> listAll(@RequestParam(required = false) String format) {
         try {
             List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 "SELECT * FROM record_room_register_inventory ORDER BY id ASC"
             );
+            if ("sql".equalsIgnoreCase(format)) {
+                StringBuilder sb = new StringBuilder();
+                sb.append("-- GHVDM Record Room Master Database SQL Backup (17-Column Structure)\n");
+                sb.append("-- Exported At: ").append(LocalDate.now()).append("\n\n");
+                for (Map<String, Object> r : rows) {
+                    Map<String, Object> m = mapRow(r);
+                    sb.append("INSERT INTO record_room_register_inventory ")
+                      .append("(ref_no, record_type, department_or_ward, register_name, period_from, period_to, total_pages, book_size, ")
+                      .append("auto_no, employee_name, submitted_by, designation, maintained_allowed_date, rack_no, shelf_no, retention_period, received_date) VALUES (")
+                      .append(sqlEsc(m.get("refNo"))).append(", ")
+                      .append(sqlEsc(m.get("recordType"))).append(", ")
+                      .append(sqlEsc(m.get("departmentOrWard"))).append(", ")
+                      .append(sqlEsc(m.get("registerName"))).append(", ")
+                      .append(sqlEsc(m.get("periodFrom"))).append(", ")
+                      .append(sqlEsc(m.get("periodTo"))).append(", ")
+                      .append(m.get("totalPages") != null ? m.get("totalPages") : 200).append(", ")
+                      .append(sqlEsc(m.get("bookSize"))).append(", ")
+                      .append(sqlEsc(m.get("autoNo"))).append(", ")
+                      .append(sqlEsc(m.get("employeeName"))).append(", ")
+                      .append(sqlEsc(m.get("submittedBy"))).append(", ")
+                      .append(sqlEsc(m.get("designation"))).append(", ")
+                      .append(sqlEsc(m.get("maintainedAllowedDate"))).append(", ")
+                      .append(sqlEsc(m.get("rackNo"))).append(", ")
+                      .append(sqlEsc(m.get("shelfNo"))).append(", ")
+                      .append(sqlEsc(m.get("retentionPeriod"))).append(", ")
+                      .append(sqlEsc(m.get("receivedDate"))).append(") ON CONFLICT DO NOTHING;\n");
+                }
+                return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=GHVDM_Record_Room_Master_DB_" + LocalDate.now() + ".sql")
+                    .contentType(MediaType.TEXT_PLAIN)
+                    .body(sb.toString());
+            }
+
             List<Map<String, Object>> records = new ArrayList<>();
             for (Map<String, Object> r : rows) {
                 records.add(mapRow(r));
@@ -142,7 +197,6 @@ public class RecordRoomInventoryController {
             if (refNo.isEmpty()) {
                 refNo = String.format("RR/%d/%04d", year, nextSeq);
             }
-            // Ensure unique refNo
             Integer refExists = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM record_room_register_inventory WHERE ref_no = ?",
                 Integer.class,
@@ -166,7 +220,7 @@ public class RecordRoomInventoryController {
             }
 
             String recordType = String.valueOf(body.getOrDefault("recordType", "DEPARTMENT")).trim();
-            String employeeName = String.valueOf(body.getOrDefault("employeeName", "")).trim();
+            String employeeName = String.valueOf(body.getOrDefault("employeeName", body.getOrDefault("submittedBy", ""))).trim();
             String submittedBy = String.valueOf(body.getOrDefault("submittedBy", employeeName)).trim();
             String designation = String.valueOf(body.getOrDefault("designation", "")).trim();
             String departmentOrWard = String.valueOf(body.getOrDefault("departmentOrWard", body.getOrDefault("department", ""))).trim();
@@ -181,17 +235,23 @@ public class RecordRoomInventoryController {
             String periodFrom = String.valueOf(body.getOrDefault("periodFrom", "")).trim();
             String periodTo = String.valueOf(body.getOrDefault("periodTo", "")).trim();
             String receivedDate = String.valueOf(body.getOrDefault("receivedDate", LocalDate.now().toString())).trim();
+            String maintainedAllowedDate = String.valueOf(body.getOrDefault("maintainedAllowedDate", receivedDate)).trim();
+            String rackNo = String.valueOf(body.getOrDefault("rackNo", "")).trim();
+            String shelfNo = String.valueOf(body.getOrDefault("shelfNo", "")).trim();
             String retentionPeriod = String.valueOf(body.getOrDefault("retentionPeriod", "5 Years")).trim();
+            if (retentionPeriod.isEmpty()) retentionPeriod = "5 Years";
             String source = String.valueOf(body.getOrDefault("source", "REGISTER_INPUT_COMPUTER")).trim();
 
             Long newId = jdbcTemplate.queryForObject(
                 "INSERT INTO record_room_register_inventory "
                 + "(ref_no, auto_no, record_type, employee_name, submitted_by, designation, department_or_ward, "
-                + "register_name, total_pages, book_size, lock_status, period_from, period_to, received_date, retention_period, source) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                + "register_name, total_pages, book_size, lock_status, period_from, period_to, maintained_allowed_date, "
+                + "rack_no, shelf_no, received_date, retention_period, source) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                 Long.class,
                 refNo, autoNo, recordType, employeeName, submittedBy, designation, departmentOrWard,
-                registerName, totalPages, bookSize, lockStatus, periodFrom, periodTo, receivedDate, retentionPeriod, source
+                registerName, totalPages, bookSize, lockStatus, periodFrom, periodTo, maintainedAllowedDate,
+                rackNo, shelfNo, receivedDate, retentionPeriod, source
             );
 
             Map<String, Object> saved = jdbcTemplate.queryForMap(
@@ -205,34 +265,44 @@ public class RecordRoomInventoryController {
         }
     }
 
-    @PutMapping("/{id}")
-    public ResponseEntity<Map<String, Object>> updateRecord(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+    private ResponseEntity<Map<String, Object>> performUpdate(Long id, Map<String, Object> body) {
         try {
             String lockStatus = body.get("lockStatus") != null ? String.valueOf(body.get("lockStatus")).trim() : null;
             if (lockStatus != null && body.size() == 1) {
                 jdbcTemplate.update("UPDATE record_room_register_inventory SET lock_status = ? WHERE id = ?", lockStatus, id);
             } else {
-                int totalPages = 200;
-                try {
-                    totalPages = Integer.parseInt(String.valueOf(body.getOrDefault("totalPages", 200)).trim());
-                } catch (Exception ignored) {}
+                Integer totalPages = null;
+                if (body.get("totalPages") != null) {
+                    try {
+                        totalPages = Integer.parseInt(String.valueOf(body.get("totalPages")).trim());
+                    } catch (Exception ignored) {}
+                }
+                Object emp = body.containsKey("employeeName") ? body.get("employeeName") : body.get("submittedBy");
+                Object dept = body.containsKey("departmentOrWard") ? body.get("departmentOrWard") : body.get("department");
                 jdbcTemplate.update(
                     "UPDATE record_room_register_inventory SET "
                     + "record_type = COALESCE(?, record_type), "
                     + "employee_name = COALESCE(?, employee_name), "
+                    + "submitted_by = COALESCE(?, submitted_by), "
                     + "designation = COALESCE(?, designation), "
                     + "department_or_ward = COALESCE(?, department_or_ward), "
                     + "register_name = COALESCE(?, register_name), "
-                    + "total_pages = ?, "
+                    + "total_pages = COALESCE(?, total_pages), "
                     + "book_size = COALESCE(?, book_size), "
                     + "period_from = COALESCE(?, period_from), "
                     + "period_to = COALESCE(?, period_to), "
+                    + "maintained_allowed_date = COALESCE(?, maintained_allowed_date), "
+                    + "rack_no = COALESCE(?, rack_no), "
+                    + "shelf_no = COALESCE(?, shelf_no), "
+                    + "retention_period = COALESCE(?, retention_period), "
+                    + "received_date = COALESCE(?, received_date), "
                     + "lock_status = COALESCE(?, lock_status) "
                     + "WHERE id = ?",
-                    body.get("recordType"), body.get("employeeName"), body.get("designation"),
-                    body.get("departmentOrWard"), body.get("registerName"), totalPages,
+                    body.get("recordType"), emp, emp, body.get("designation"),
+                    dept, body.get("registerName"), totalPages,
                     body.get("bookSize"), body.get("periodFrom"), body.get("periodTo"),
-                    lockStatus, id
+                    body.get("maintainedAllowedDate"), body.get("rackNo"), body.get("shelfNo"),
+                    body.get("retentionPeriod"), body.get("receivedDate"), lockStatus, id
                 );
             }
             Map<String, Object> updated = jdbcTemplate.queryForMap(
@@ -246,8 +316,111 @@ public class RecordRoomInventoryController {
         }
     }
 
+    @PutMapping("/{id}")
+    public ResponseEntity<Map<String, Object>> updateRecordByPath(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        return performUpdate(id, body);
+    }
+
+    @PutMapping
+    public ResponseEntity<Map<String, Object>> updateRecordByBody(@RequestBody Map<String, Object> body) {
+        Object idObj = body.get("id");
+        if (idObj == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Record id is required for update."));
+        }
+        try {
+            Long id = Long.parseLong(String.valueOf(idObj).trim());
+            return performUpdate(id, body);
+        } catch (NumberFormatException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Invalid numeric record id."));
+        }
+    }
+
+    @PostMapping("/restore")
+    public ResponseEntity<Map<String, Object>> restoreBackup(@RequestBody Map<String, Object> payload) {
+        try {
+            Object rawList = payload.get("entries");
+            if (!(rawList instanceof List<?>)) {
+                rawList = payload.get("records");
+            }
+            if (!(rawList instanceof List<?> list)) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Backup JSON must contain an 'entries' or 'records' array."));
+            }
+            int restoredCount = 0;
+            int year = LocalDate.now().getYear();
+            for (Object itemObj : list) {
+                if (!(itemObj instanceof Map<?, ?> rawMap)) continue;
+                @SuppressWarnings("unchecked")
+                Map<String, Object> r = (Map<String, Object>) rawMap;
+                String refNo = String.valueOf(r.getOrDefault("refNo", "")).trim();
+                String autoNo = String.valueOf(r.getOrDefault("autoNo", "")).trim();
+                String recordType = String.valueOf(r.getOrDefault("recordType", "DEPARTMENT")).trim();
+                String emp = String.valueOf(r.getOrDefault("employeeName", r.getOrDefault("submittedBy", ""))).trim();
+                String designation = String.valueOf(r.getOrDefault("designation", "")).trim();
+                String dept = String.valueOf(r.getOrDefault("departmentOrWard", r.getOrDefault("department", ""))).trim();
+                String regName = String.valueOf(r.getOrDefault("registerName", "")).trim();
+                int totalPages = 200;
+                try { totalPages = Integer.parseInt(String.valueOf(r.getOrDefault("totalPages", 200)).trim()); } catch (Exception ignored) {}
+                String bookSize = String.valueOf(r.getOrDefault("bookSize", "A4 Size Book")).trim();
+                if (bookSize.isEmpty()) bookSize = "A4 Size Book";
+                String periodFrom = String.valueOf(r.getOrDefault("periodFrom", "")).trim();
+                String periodTo = String.valueOf(r.getOrDefault("periodTo", "")).trim();
+                String receivedDate = String.valueOf(r.getOrDefault("receivedDate", LocalDate.now().toString())).trim();
+                String maintainedDate = String.valueOf(r.getOrDefault("maintainedAllowedDate", receivedDate)).trim();
+                String rackNo = String.valueOf(r.getOrDefault("rackNo", "")).trim();
+                String shelfNo = String.valueOf(r.getOrDefault("shelfNo", "")).trim();
+                String retentionPeriod = String.valueOf(r.getOrDefault("retentionPeriod", "5 Years")).trim();
+                if (retentionPeriod.isEmpty()) retentionPeriod = "5 Years";
+                String lockStatus = String.valueOf(r.getOrDefault("lockStatus", "Unlocked")).trim();
+                String source = String.valueOf(r.getOrDefault("source", "RESTORE_BACKUP")).trim();
+
+                // Check if record already exists by ref_no or auto_no; preserve existing records and update missing fields
+                List<Map<String, Object>> existing = Collections.emptyList();
+                if (!refNo.isEmpty()) {
+                    existing = jdbcTemplate.queryForList("SELECT id FROM record_room_register_inventory WHERE ref_no = ? LIMIT 1", refNo);
+                }
+                if (existing.isEmpty() && !autoNo.isEmpty()) {
+                    existing = jdbcTemplate.queryForList("SELECT id FROM record_room_register_inventory WHERE auto_no = ? LIMIT 1", autoNo);
+                }
+                if (!existing.isEmpty()) {
+                    Long exId = ((Number) existing.get(0).get("id")).longValue();
+                    jdbcTemplate.update(
+                        "UPDATE record_room_register_inventory SET "
+                        + "record_type = ?, employee_name = ?, submitted_by = ?, designation = ?, department_or_ward = ?, "
+                        + "register_name = ?, total_pages = ?, book_size = ?, period_from = ?, period_to = ?, "
+                        + "maintained_allowed_date = ?, rack_no = ?, shelf_no = ?, retention_period = ?, received_date = ?, lock_status = ? "
+                        + "WHERE id = ?",
+                        recordType, emp, emp, designation, dept, regName, totalPages, bookSize, periodFrom, periodTo,
+                        maintainedDate, rackNo, shelfNo, retentionPeriod, receivedDate, lockStatus, exId
+                    );
+                } else {
+                    Long maxId = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM record_room_register_inventory", Long.class);
+                    long nextSeq = (maxId != null ? maxId : 0L) + 1L;
+                    if (refNo.isEmpty()) refNo = String.format("RR/%d/%04d", year, nextSeq);
+                    if (autoNo.isEmpty()) autoNo = String.format("REG-%06d", nextSeq);
+                    jdbcTemplate.update(
+                        "INSERT INTO record_room_register_inventory "
+                        + "(ref_no, auto_no, record_type, employee_name, submitted_by, designation, department_or_ward, "
+                        + "register_name, total_pages, book_size, lock_status, period_from, period_to, maintained_allowed_date, "
+                        + "rack_no, shelf_no, received_date, retention_period, source) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                        refNo, autoNo, recordType, emp, emp, designation, dept, regName, totalPages, bookSize, lockStatus,
+                        periodFrom, periodTo, maintainedDate, rackNo, shelfNo, receivedDate, retentionPeriod, source
+                    );
+                }
+                restoredCount++;
+            }
+            List<Map<String, Object>> allRows = jdbcTemplate.queryForList("SELECT * FROM record_room_register_inventory ORDER BY id ASC");
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Map<String, Object> row : allRows) out.add(mapRow(row));
+            return ResponseEntity.ok(Map.of("restored", restoredCount, "total", out.size(), "records", out));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Failed to restore backup."));
+        }
+    }
+
     @DeleteMapping("/{id}")
-    public ResponseEntity<Map<String, Object>> deleteRecord(@PathVariable Long id) {
+    public ResponseEntity<Map<String, Object>> deleteRecordByPath(@PathVariable Long id) {
         try {
             jdbcTemplate.update("DELETE FROM record_room_register_inventory WHERE id = ?", id);
             return ResponseEntity.ok(Map.of("deleted", true, "id", id));
@@ -255,5 +428,10 @@ public class RecordRoomInventoryController {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Failed to delete record."));
         }
+    }
+
+    @DeleteMapping
+    public ResponseEntity<Map<String, Object>> deleteRecordByQuery(@RequestParam Long id) {
+        return deleteRecordByPath(id);
     }
 }
