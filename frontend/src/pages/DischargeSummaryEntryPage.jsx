@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
@@ -9,9 +9,13 @@ import {
   Printer,
   Download,
   Info,
-  ChevronDown,
   CheckCircle2,
-  Users
+  BookOpen,
+  Plus,
+  Pencil,
+  Trash2,
+  X,
+  Check
 } from 'lucide-react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -32,25 +36,20 @@ const DISCHARGE_TYPES = [
   'Expired / Death'
 ];
 
-const DEFAULT_CLINICAL_PHRASES = [
-  'The patient was treated with appropriate medications.',
-  'The patient showed good clinical improvement.',
-  'The patient remained stable and is fit for discharge.',
-  'The patient is advised to continue the prescribed medications.',
-  'The patient is advised to follow up in the concerned OPD.',
-  'The patient was admitted with complaints of fever and body pain.',
-  'The patient was maintained on regular medications and showed significant improvement.',
-  'Vital signs were stable throughout the stay. The patient tolerated feeds well and had no new complaints.',
-  'The patient is advised to continue the prescribed medications, maintain diet as advised and follow up in the concerned OPD after 7 days.',
-  'All routine investigations were done and found to be within normal limits.',
-  'IV fluids, antibiotics, and supportive treatment were administered.',
-  'Wound dressing was done regularly and healing is satisfactory.',
-  'Post-operative period was uneventful and patient recovered well.',
-  'Normal vaginal delivery conducted; both mother and baby are healthy and stable.',
-  'Patient is hemodynamically stable at the time of discharge.'
+const DEFAULT_CLINICAL_SENTENCES = [
+  { id: 'def-1', sentence: 'The patient showed good clinical improvement.', status: 'Active' },
+  { id: 'def-2', sentence: 'The patient is advised to continue the prescribed medications.', status: 'Active' },
+  { id: 'def-3', sentence: 'The patient remained stable and is fit for discharge.', status: 'Active' },
+  { id: 'def-4', sentence: 'The patient was treated with appropriate medications.', status: 'Active' },
+  { id: 'def-5', sentence: 'The patient is advised to follow up in the concerned OPD.', status: 'Active' },
+  { id: 'def-6', sentence: 'The patient was maintained on regular medications and showed significant improvement.', status: 'Active' },
+  { id: 'def-7', sentence: 'Vital signs were stable throughout the stay. The patient tolerated feeds well and had no new complaints.', status: 'Active' },
+  { id: 'def-8', sentence: 'The patient is advised to continue the prescribed medications, maintain diet as advised and follow up in the concerned OPD after 7 days.', status: 'Active' },
+  { id: 'def-9', sentence: 'All routine investigations were done and found to be within normal limits.', status: 'Active' },
+  { id: 'def-10', sentence: 'IV fluids, antibiotics, and supportive treatment were administered.', status: 'Active' }
 ];
 
-const PHRASES_STORAGE_KEY = 'ghvdm_clinical_phrases_v1';
+const SENTENCES_LOCAL_KEY = 'ghvdm_clinical_sentence_master_v2';
 
 const formatDateDDMMYYYY = (val) => {
   if (!val) return '—';
@@ -75,10 +74,7 @@ const formatTime12Hr = (val) => {
 
 const getTodayIsoDate = () => {
   const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
 const getCurrentTime24 = () => {
@@ -99,6 +95,23 @@ const getGeneratedTimestamp = () => {
   return `${dd}-${mm}-${yyyy} ${String(hh).padStart(2, '0')}:${min}:${sec} ${ampm}`;
 };
 
+// Extract ONLY a single sentence for F3 insertion (matches partial word if multi-sentence, else first sentence)
+const extractSingleSentence = (fullText, partialWord = '') => {
+  const clean = String(fullText || '').trim();
+  if (!clean) return '';
+  const parts = clean
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.length <= 1) return clean;
+  if (partialWord) {
+    const lower = partialWord.toLowerCase();
+    const matched = parts.find((p) => p.toLowerCase().includes(lower));
+    if (matched) return matched;
+  }
+  return parts[0];
+};
+
 const splitSummaryForPages = (text) => {
   const clean = (text || '').trim();
   if (!clean) return { page1: '', page2: '' };
@@ -107,7 +120,7 @@ const splitSummaryForPages = (text) => {
   const MAX_PAGE1_LINES = 11;
   const lines = clean.split('\n');
 
-  let p1Lines = [];
+  const p1Lines = [];
   let charCount = 0;
   let splitIdx = lines.length;
 
@@ -119,7 +132,6 @@ const splitSummaryForPages = (text) => {
       break;
     }
     if (line.length > MAX_PAGE1_CHARS && i === 0) {
-      // Split single long paragraph cleanly at word boundary
       let cut = line.lastIndexOf(' ', MAX_PAGE1_CHARS);
       if (cut < 200) cut = MAX_PAGE1_CHARS;
       const firstPart = line.slice(0, cut).trim();
@@ -143,14 +155,12 @@ const DischargeSummaryEntryPage = () => {
   const initialPatient = location.state?.patient || null;
 
   const [patient, setPatient] = useState(initialPatient);
-  const [loadingPatient, setLoadingPatient] = useState(!initialPatient && Boolean(routePatientId));
+  const [loadingPatient, setLoadingPatient] = useState(!initialPatient);
 
-  // Ward Name dropdown + IP Number list box state
+  // Ward Name + Full IP Number dropdown state
   const [selectedWard, setSelectedWard] = useState(initialPatient?.wardName || '');
   const [wardPatients, setWardPatients] = useState([]);
   const [loadingWardPatients, setLoadingWardPatients] = useState(false);
-  const [showWardIpList, setShowWardIpList] = useState(false);
-  const wardDropdownRef = useRef(null);
 
   // Form fields
   const [dischargeType, setDischargeType] = useState('Normal Discharge');
@@ -160,47 +170,66 @@ const DischargeSummaryEntryPage = () => {
   const [customCondition, setCustomCondition] = useState('');
   const [clinicalSummary, setClinicalSummary] = useState('');
 
-  // F2 Autocomplete state
-  const [savedPhrases, setSavedPhrases] = useState(() => {
+  // Sentence Master (DB-backed with localStorage mirror)
+  const [sentenceMaster, setSentenceMaster] = useState(() => {
     try {
-      const raw = localStorage.getItem(PHRASES_STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return Array.from(new Set([...DEFAULT_CLINICAL_PHRASES, ...parsed]));
-      }
+      const raw = localStorage.getItem(SENTENCES_LOCAL_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     } catch {}
-    return DEFAULT_CLINICAL_PHRASES;
+    return DEFAULT_CLINICAL_SENTENCES;
   });
+  const [showSentenceMasterModal, setShowSentenceMasterModal] = useState(false);
+  const [newSentenceText, setNewSentenceText] = useState('');
+  const [newSentenceStatus, setNewSentenceStatus] = useState('Active');
+  const [sentenceMasterError, setSentenceMasterError] = useState('');
+  const [sentenceMasterBusy, setSentenceMasterBusy] = useState(false);
+  const [editingSentenceId, setEditingSentenceId] = useState(null);
+  const [editingSentenceText, setEditingSentenceText] = useState('');
+  const [editingSentenceStatus, setEditingSentenceStatus] = useState('Active');
+
+  // F2 / F3 Suggestion state + cursor tracking
   const [selectedSuggestionIdx, setSelectedSuggestionIdx] = useState(0);
+  const [cursorPos, setCursorPos] = useState(0);
   const textareaRef = useRef(null);
 
-  // Toast / PDF export state
+  // Toast / PDF state
   const [toastMsg, setToastMsg] = useState('');
   const [exportingPdf, setExportingPdf] = useState(false);
   const page1Ref = useRef(null);
   const page2Ref = useRef(null);
 
-  const showToast = (msg) => {
+  const showToast = useCallback((msg) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(''), 3000);
-  };
-
-  // Close Ward IP popover on outside click
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (wardDropdownRef.current && !wardDropdownRef.current.contains(e.target)) {
-        setShowWardIpList(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Load patient by route param if not passed via location.state;
-  // if opened directly (e.g. from Patient Summary), auto-load the latest admitted patient
-  useEffect(() => {
-    if (patient) return;
+  // Load Sentence Master from PostgreSQL backend
+  const fetchSentenceMaster = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/patients/clinical-sentences`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data) && data.length > 0) {
+          setSentenceMaster(data);
+          localStorage.setItem(SENTENCES_LOCAL_KEY, JSON.stringify(data));
+        }
+      }
+    } catch (err) {
+      console.error('Failed to fetch Sentence Master:', err);
+    }
+  }, []);
 
+  useEffect(() => {
+    fetchSentenceMaster();
+  }, [fetchSentenceMaster]);
+
+  // Load initial patient (by route param or latest active patient)
+  useEffect(() => {
+    if (patient) {
+      setLoadingPatient(false);
+      return;
+    }
     const loadInitial = async () => {
       setLoadingPatient(true);
       try {
@@ -234,13 +263,13 @@ const DischargeSummaryEntryPage = () => {
           }
         }
       } catch (err) {
-        console.error('Error loading patient:', err);
+        console.error('Error loading initial patient:', err);
       } finally {
         setLoadingPatient(false);
       }
     };
     loadInitial();
-  }, [routePatientId]);
+  }, [routePatientId, patient]);
 
   // Load saved draft whenever active patient changes
   useEffect(() => {
@@ -260,7 +289,6 @@ const DischargeSummaryEntryPage = () => {
       }
     } catch {}
 
-    // Default starter clinical summary
     setDischargeType('Normal Discharge');
     setDischargeDate(patient.dischargeDate ? String(patient.dischargeDate).slice(0, 10) : getTodayIsoDate());
     setDischargeTime(patient.dischargeTime ? String(patient.dischargeTime).slice(0, 5) : getCurrentTime24());
@@ -276,22 +304,20 @@ const DischargeSummaryEntryPage = () => {
     setClinicalSummary(patient.diagnosis || patient.summary || starter);
   }, [patient?.patientId]);
 
-  // Fetch IP numbers in selected ward
-  const fetchWardPatients = async (wardName) => {
+  // Fetch full IP numbers for the selected ward
+  const fetchWardPatients = useCallback(async (wardName) => {
     if (!wardName) {
       setWardPatients([]);
       return;
     }
     setLoadingWardPatients(true);
     try {
-      // Try active patients in this ward first
       let res = await fetch(`${API_BASE_URL}/api/patients/portal-search?scope=ACTIVE&field=wardName&query=${encodeURIComponent(wardName)}&sort=LATEST&size=200`);
       let list = [];
       if (res.ok) {
         const data = await res.json();
         list = Array.isArray(data.content) ? data.content : [];
       }
-      // If none active, pull from Master Admissions for that ward
       if (list.length === 0) {
         const resAll = await fetch(`${API_BASE_URL}/api/patients/portal-search?scope=ALL&field=wardName&query=${encodeURIComponent(wardName)}&sort=LATEST&size=200`);
         if (resAll.ok) {
@@ -301,92 +327,292 @@ const DischargeSummaryEntryPage = () => {
       }
       setWardPatients(list);
     } catch (err) {
-      console.error('Error fetching ward IP list:', err);
+      console.error('Error fetching ward IP numbers:', err);
       setWardPatients([]);
     } finally {
       setLoadingWardPatients(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (selectedWard) {
       fetchWardPatients(selectedWard);
     }
-  }, [selectedWard]);
+  }, [selectedWard, fetchWardPatients]);
 
   const handleWardSelectChange = (ward) => {
     setSelectedWard(ward);
-    if (ward) {
-      setShowWardIpList(true);
-    } else {
+    if (!ward) {
       setWardPatients([]);
-      setShowWardIpList(false);
     }
   };
 
-  const handleSelectPatientFromWardList = (p) => {
-    setPatient(p);
-    setShowWardIpList(false);
-    if (p.patientId) {
-      navigate(`/discharge-summary-entry/${encodeURIComponent(p.patientId)}`, { replace: true, state: { patient: p } });
+  const handleIpSelectChange = (ipValue) => {
+    if (!ipValue) return;
+    const found = wardPatients.find((wp) => String(wp.patientId) === String(ipValue));
+    if (found) {
+      setPatient(found);
+      if (location.pathname.startsWith('/discharge-summary-entry')) {
+        navigate(`/discharge-summary-entry/${encodeURIComponent(found.patientId)}`, { replace: true, state: { patient: found } });
+      }
     }
   };
 
-  // Compute F2 autocomplete suggestions based on current line/fragment being typed
-  const activeFragment = useMemo(() => {
-    const lines = (clinicalSummary || '').split('\n');
-    const lastLine = lines[lines.length - 1] || '';
-    const lastSentence = lastLine.split('.').pop() || '';
-    return lastSentence.trim().toLowerCase();
-  }, [clinicalSummary]);
+  // Active sentences only for F2 / F3 suggestions
+  const activeSentences = useMemo(
+    () => sentenceMaster.filter((s) => String(s.status || 'Active').toLowerCase() === 'active').map((s) => s.sentence),
+    [sentenceMaster]
+  );
+
+  // Extract partial word/fragment right before cursor for live matching
+  const currentTypingToken = useMemo(() => {
+    const pos = Math.min(cursorPos, clinicalSummary.length);
+    const before = clinicalSummary.slice(0, pos);
+    const m = before.match(/([A-Za-z0-9\u0B80-\u0BFF]+)$/);
+    return m ? m[1] : '';
+  }, [clinicalSummary, cursorPos]);
 
   const filteredSuggestions = useMemo(() => {
-    if (!activeFragment) return savedPhrases.slice(0, 6);
-    const matches = savedPhrases.filter((p) => p.toLowerCase().includes(activeFragment));
-    return (matches.length > 0 ? matches : savedPhrases).slice(0, 6);
-  }, [activeFragment, savedPhrases]);
+    if (!currentTypingToken) return activeSentences.slice(0, 8);
+    const lower = currentTypingToken.toLowerCase();
+    const startsWithMatches = activeSentences.filter((s) => s.toLowerCase().startsWith(lower));
+    const wordMatches = activeSentences.filter(
+      (s) => !s.toLowerCase().startsWith(lower) && s.toLowerCase().includes(lower)
+    );
+    const combined = [...startsWithMatches, ...wordMatches];
+    return (combined.length > 0 ? combined : activeSentences).slice(0, 8);
+  }, [activeSentences, currentTypingToken]);
 
   useEffect(() => {
     if (selectedSuggestionIdx >= filteredSuggestions.length) {
       setSelectedSuggestionIdx(0);
     }
-  }, [filteredSuggestions, selectedSuggestionIdx]);
+  }, [filteredSuggestions.length, selectedSuggestionIdx]);
 
-  const insertSuggestion = (phrase) => {
-    if (!phrase) return;
-    setClinicalSummary((prev) => {
-      const current = prev || '';
-      if (!current.trim()) return phrase;
-      // Replace the current trailing fragment if it's a prefix of the phrase, else append cleanly
-      const lines = current.split('\n');
-      const lastLine = lines[lines.length - 1];
-      const trimmedLast = lastLine.trim();
-      if (trimmedLast && phrase.toLowerCase().startsWith(trimmedLast.toLowerCase())) {
-        lines[lines.length - 1] = phrase;
-        return lines.join('\n');
-      }
-      if (current.endsWith('\n') || current.endsWith(' ')) {
-        return current + phrase;
-      }
-      return `${current}\n${phrase}`;
-    });
-    if (textareaRef.current) {
-      textareaRef.current.focus();
+  // Core Cursor-Exact Insertion for BOTH F2 (full sentence) and F3 (single sentence)
+  const insertAtCursor = useCallback((mode) => {
+    const chosen = filteredSuggestions[selectedSuggestionIdx] || filteredSuggestions[0];
+    if (!chosen) return;
+
+    const el = textareaRef.current;
+    const currentText = clinicalSummary || '';
+    const selStart = el && typeof el.selectionStart === 'number' ? el.selectionStart : currentText.length;
+    const selEnd = el && typeof el.selectionEnd === 'number' ? el.selectionEnd : selStart;
+
+    const beforeCursor = currentText.slice(0, selStart);
+    const afterCursor = currentText.slice(selEnd);
+
+    // Check if there is a partial word directly before cursor (e.g. "Cont") that matches inside the chosen sentence
+    const partialMatch = beforeCursor.match(/([A-Za-z0-9\u0B80-\u0BFF]+)$/);
+    const partialWord = partialMatch ? partialMatch[1] : '';
+
+    const textToInsert = mode === 'SINGLE'
+      ? extractSingleSentence(chosen, partialWord)
+      : chosen;
+
+    let cleanBefore = beforeCursor;
+    if (partialWord && textToInsert.toLowerCase().includes(partialWord.toLowerCase())) {
+      // Replace ONLY the partial trigger word right before cursor; never delete existing sentences!
+      cleanBefore = beforeCursor.slice(0, beforeCursor.length - partialWord.length);
     }
-  };
 
-  const handleSummaryKeyDown = (e) => {
-    if (e.key === 'F2') {
+    const needsLeadingSpace =
+      cleanBefore.length > 0 &&
+      !/[\s\n]$/.test(cleanBefore) &&
+      !/^[\s.,;:]/.test(textToInsert);
+
+    const needsTrailingSpace =
+      afterCursor.length > 0 &&
+      !/^[\s\n.,;:]/.test(afterCursor);
+
+    const insertedChunk = `${needsLeadingSpace ? ' ' : ''}${textToInsert}${needsTrailingSpace ? ' ' : ''}`;
+    const updatedText = `${cleanBefore}${insertedChunk}${afterCursor}`;
+    const nextCursor = cleanBefore.length + insertedChunk.length;
+
+    setClinicalSummary(updatedText);
+    setCursorPos(nextCursor);
+
+    requestAnimationFrame(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        textareaRef.current.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  }, [clinicalSummary, filteredSuggestions, selectedSuggestionIdx]);
+
+  // GLOBAL CAPTURE KEYBOARD HANDLER: F2 (Full Sentence) & F3 (Single Sentence)
+  // Blocks browser F3 Find bar, popups, page refresh, and any other shortcut!
+  useEffect(() => {
+    const onGlobalKeyDown = (e) => {
+      if (showSentenceMasterModal) return;
+      if (e.key === 'F2' || e.key === 'F3') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === 'function') {
+          e.stopImmediatePropagation();
+        }
+        insertAtCursor(e.key === 'F3' ? 'SINGLE' : 'FULL');
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown, true);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown, true);
+  }, [insertAtCursor, showSentenceMasterModal]);
+
+  const handleTextareaKeyDown = (e) => {
+    if (e.key === 'F2' || e.key === 'F3') {
       e.preventDefault();
-      const chosen = filteredSuggestions[selectedSuggestionIdx] || filteredSuggestions[0];
-      if (chosen) insertSuggestion(chosen);
-    } else if (e.key === 'ArrowDown' && e.altKey) {
+      e.stopPropagation();
+      return;
+    }
+    if (e.key === 'ArrowDown' && e.altKey) {
       e.preventDefault();
       setSelectedSuggestionIdx((prev) => (prev + 1) % Math.max(1, filteredSuggestions.length));
     } else if (e.key === 'ArrowUp' && e.altKey) {
       e.preventDefault();
       setSelectedSuggestionIdx((prev) => (prev - 1 + Math.max(1, filteredSuggestions.length)) % Math.max(1, filteredSuggestions.length));
     }
+  };
+
+  // Sentence Master CRUD handlers
+  const handleAddSentence = async (e) => {
+    e.preventDefault();
+    const clean = newSentenceText.trim();
+    if (!clean) {
+      setSentenceMasterError('Please enter a clinical summary sentence.');
+      return;
+    }
+    const localDup = sentenceMaster.some((s) => String(s.sentence || '').trim().toLowerCase() === clean.toLowerCase());
+    if (localDup) {
+      setSentenceMasterError('Duplicate sentence already exists in Sentence Master.');
+      return;
+    }
+
+    setSentenceMasterBusy(true);
+    setSentenceMasterError('');
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/patients/clinical-sentences`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sentence: clean, status: newSentenceStatus })
+      });
+      if (res.status === 409) {
+        const err = await res.json().catch(() => ({}));
+        setSentenceMasterError(err.error || 'Duplicate sentence already exists.');
+        return;
+      }
+      if (res.ok) {
+        const created = await res.json();
+        const updated = [...sentenceMaster, created];
+        setSentenceMaster(updated);
+        localStorage.setItem(SENTENCES_LOCAL_KEY, JSON.stringify(updated));
+        setNewSentenceText('');
+        setNewSentenceStatus('Active');
+        showToast('Sentence added to Master ✓');
+      } else {
+        // Local fallback if backend is restarting
+        const fallbackItem = { id: `local-${Date.now()}`, sentence: clean, status: newSentenceStatus };
+        const updated = [...sentenceMaster, fallbackItem];
+        setSentenceMaster(updated);
+        localStorage.setItem(SENTENCES_LOCAL_KEY, JSON.stringify(updated));
+        setNewSentenceText('');
+        showToast('Sentence saved locally ✓');
+      }
+    } catch {
+      const fallbackItem = { id: `local-${Date.now()}`, sentence: clean, status: newSentenceStatus };
+      const updated = [...sentenceMaster, fallbackItem];
+      setSentenceMaster(updated);
+      localStorage.setItem(SENTENCES_LOCAL_KEY, JSON.stringify(updated));
+      setNewSentenceText('');
+      showToast('Sentence saved locally ✓');
+    } finally {
+      setSentenceMasterBusy(false);
+    }
+  };
+
+  const handleStartEditSentence = (item) => {
+    setEditingSentenceId(item.id);
+    setEditingSentenceText(item.sentence);
+    setEditingSentenceStatus(item.status || 'Active');
+    setSentenceMasterError('');
+  };
+
+  const handleSaveEditSentence = async (id) => {
+    const clean = editingSentenceText.trim();
+    if (!clean) {
+      setSentenceMasterError('Sentence cannot be empty.');
+      return;
+    }
+    const localDup = sentenceMaster.some(
+      (s) => String(s.id) !== String(id) && String(s.sentence || '').trim().toLowerCase() === clean.toLowerCase()
+    );
+    if (localDup) {
+      setSentenceMasterError('Duplicate sentence already exists in Sentence Master.');
+      return;
+    }
+
+    setSentenceMasterBusy(true);
+    setSentenceMasterError('');
+    try {
+      const isNumericId = /^\d+$/.test(String(id));
+      if (isNumericId) {
+        const res = await fetch(`${API_BASE_URL}/api/patients/clinical-sentences/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sentence: clean, status: editingSentenceStatus })
+        });
+        if (res.status === 409) {
+          const err = await res.json().catch(() => ({}));
+          setSentenceMasterError(err.error || 'Duplicate sentence already exists.');
+          return;
+        }
+      }
+      const updated = sentenceMaster.map((s) =>
+        String(s.id) === String(id) ? { ...s, sentence: clean, status: editingSentenceStatus } : s
+      );
+      setSentenceMaster(updated);
+      localStorage.setItem(SENTENCES_LOCAL_KEY, JSON.stringify(updated));
+      setEditingSentenceId(null);
+      showToast('Sentence updated ✓');
+    } catch {
+      const updated = sentenceMaster.map((s) =>
+        String(s.id) === String(id) ? { ...s, sentence: clean, status: editingSentenceStatus } : s
+      );
+      setSentenceMaster(updated);
+      localStorage.setItem(SENTENCES_LOCAL_KEY, JSON.stringify(updated));
+      setEditingSentenceId(null);
+    } finally {
+      setSentenceMasterBusy(false);
+    }
+  };
+
+  const handleToggleSentenceStatus = async (item) => {
+    const nextStatus = String(item.status || 'Active').toLowerCase() === 'active' ? 'Inactive' : 'Active';
+    try {
+      if (/^\d+$/.test(String(item.id))) {
+        await fetch(`${API_BASE_URL}/api/patients/clinical-sentences/${item.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sentence: item.sentence, status: nextStatus })
+        });
+      }
+    } catch {}
+    const updated = sentenceMaster.map((s) =>
+      String(s.id) === String(item.id) ? { ...s, status: nextStatus } : s
+    );
+    setSentenceMaster(updated);
+    localStorage.setItem(SENTENCES_LOCAL_KEY, JSON.stringify(updated));
+  };
+
+  const handleDeleteSentence = async (id) => {
+    try {
+      if (/^\d+$/.test(String(id))) {
+        await fetch(`${API_BASE_URL}/api/patients/clinical-sentences/${id}`, { method: 'DELETE' });
+      }
+    } catch {}
+    const updated = sentenceMaster.filter((s) => String(s.id) !== String(id));
+    setSentenceMaster(updated);
+    localStorage.setItem(SENTENCES_LOCAL_KEY, JSON.stringify(updated));
+    showToast('Sentence deleted ✓');
   };
 
   const handleSaveDraft = () => {
@@ -407,17 +633,6 @@ const DischargeSummaryEntryPage = () => {
     };
     try {
       localStorage.setItem(draftKey, JSON.stringify(payload));
-      // Learn new sentences for future F2 autocomplete
-      const newSentences = clinicalSummary
-        .split(/[\n.]/)
-        .map((s) => s.trim())
-        .filter((s) => s.length >= 18)
-        .map((s) => (s.endsWith('.') ? s : `${s}.`));
-      if (newSentences.length > 0) {
-        const merged = Array.from(new Set([...savedPhrases, ...newSentences])).slice(-60);
-        setSavedPhrases(merged);
-        localStorage.setItem(PHRASES_STORAGE_KEY, JSON.stringify(merged));
-      }
       showToast(`Draft saved for ${patient.patientId} ✓`);
     } catch (err) {
       console.error('Save draft error:', err);
@@ -427,6 +642,7 @@ const DischargeSummaryEntryPage = () => {
 
   const handleClear = () => {
     setClinicalSummary('');
+    setCursorPos(0);
     setCustomCondition('');
     setConditionAtDischarge('Stable / Improved');
     if (textareaRef.current) textareaRef.current.focus();
@@ -500,11 +716,11 @@ const DischargeSummaryEntryPage = () => {
         </div>
       )}
 
-      <div style={{ maxWidth: '1620px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'minmax(500px, 1.05fr) minmax(460px, 0.95fr)', gap: '14px', alignItems: 'start' }}>
+      <div style={{ maxWidth: '1660px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'minmax(540px, 1.08fr) minmax(480px, 0.92fr)', gap: '14px', alignItems: 'start' }}>
         {/* ================= LEFT PANE: DISCHARGE SUMMARY ENTRY ================= */}
         <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', boxShadow: '0 8px 24px rgba(15, 45, 92, 0.12)', overflow: 'visible' }}>
           {/* Top Hospital Banner */}
-          <div style={{ padding: '0.8rem 1rem 0.65rem', borderBottom: '1px solid #e2e8f0', background: 'linear-gradient(180deg, #eff6ff 0%, #ffffff 100%)', borderRadius: '12px 12px 0 0' }}>
+          <div style={{ padding: '0.8rem 1rem 0.7rem', borderBottom: '1px solid #e2e8f0', background: 'linear-gradient(180deg, #eff6ff 0%, #ffffff 100%)', borderRadius: '12px 12px 0 0' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <img src="/new_logo.jpg" alt="Logo" style={{ width: '46px', height: '46px', borderRadius: '50%', objectFit: 'cover', border: '2px solid #cbd5e1' }} />
               <div style={{ flex: 1, textAlign: 'center', paddingRight: '40px' }}>
@@ -517,7 +733,7 @@ const DischargeSummaryEntryPage = () => {
               </div>
             </div>
 
-            {/* Action Row: Back to Patient Search | Title Pill | Ward Name + IP Number List Box */}
+            {/* Action Row: Back to Patient Search | Title Pill | Ward Name + FULL IP Number Select */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginTop: '10px' }}>
               <button
                 type="button"
@@ -539,122 +755,74 @@ const DischargeSummaryEntryPage = () => {
                 <ArrowLeft size={15} /> Patient Search
               </button>
 
-              <div style={{ backgroundColor: '#0f3b7a', color: '#ffffff', padding: '6px 18px', borderRadius: '8px', fontSize: '0.9rem', fontWeight: '800', letterSpacing: '0.3px' }}>
+              <div style={{ backgroundColor: '#0f3b7a', color: '#ffffff', padding: '6px 16px', borderRadius: '8px', fontSize: '0.88rem', fontWeight: '800', letterSpacing: '0.3px' }}>
                 Discharge Summary Entry
               </div>
 
-              {/* Ward Name Selector + IP Number List Box */}
-              <div ref={wardDropdownRef} style={{ position: 'relative' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <select
-                    value={selectedWard}
-                    onChange={(e) => handleWardSelectChange(e.target.value)}
-                    title="Select Ward Name to list IP Numbers"
-                    style={{
-                      padding: '6px 10px',
-                      borderRadius: '7px',
-                      border: '2px solid #dc2626',
-                      backgroundColor: '#fff5f5',
-                      color: '#991b1b',
-                      fontWeight: '800',
-                      fontSize: '0.84rem',
-                      cursor: 'pointer',
-                      minWidth: '132px'
-                    }}
-                  >
-                    <option value="">Ward Name</option>
-                    {HOSPITAL_WARDS.map((w) => (
-                      <option key={w} value={w}>{w}</option>
-                    ))}
-                  </select>
-                  {selectedWard && (
-                    <button
-                      type="button"
-                      onClick={() => setShowWardIpList((prev) => !prev)}
-                      title="Show IP Numbers in selected Ward"
-                      style={{
-                        padding: '6px 9px',
-                        borderRadius: '7px',
-                        border: '2px solid #dc2626',
-                        backgroundColor: '#dc2626',
-                        color: '#ffffff',
-                        fontWeight: '800',
-                        fontSize: '0.78rem',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px'
-                      }}
-                    >
-                      <Users size={13} />
-                      <span>{wardPatients.length}</span>
-                      <ChevronDown size={13} />
-                    </button>
-                  )}
-                </div>
+              {/* Ward Name + FULL IP NUMBER LIST BOX (Never truncated!) */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <select
+                  value={selectedWard}
+                  onChange={(e) => handleWardSelectChange(e.target.value)}
+                  title="Select Ward Name"
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: '7px',
+                    border: '2px solid #dc2626',
+                    backgroundColor: '#fff5f5',
+                    color: '#991b1b',
+                    fontWeight: '800',
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                    minWidth: '105px'
+                  }}
+                >
+                  <option value="">Ward Name</option>
+                  {HOSPITAL_WARDS.map((w) => (
+                    <option key={w} value={w}>{w}</option>
+                  ))}
+                </select>
 
-                {/* IP Number List Box Popover */}
-                {showWardIpList && selectedWard && (
-                  <div style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', width: '310px', maxHeight: '320px', backgroundColor: '#ffffff', border: '2px solid #dc2626', borderRadius: '10px', boxShadow: '0 14px 30px rgba(0,0,0,0.22)', zIndex: 10040, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-                    <div style={{ backgroundColor: '#991b1b', color: '#ffffff', padding: '7px 11px', fontSize: '0.8rem', fontWeight: '800', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span>Ward {selectedWard} — IP Numbers ({wardPatients.length})</span>
-                      <button
-                        type="button"
-                        onClick={() => setShowWardIpList(false)}
-                        style={{ background: 'transparent', border: 'none', color: '#ffffff', cursor: 'pointer', fontWeight: '800' }}
-                      >
-                        ✕
-                      </button>
-                    </div>
-                    <div style={{ overflowY: 'auto', maxHeight: '275px' }}>
-                      {loadingWardPatients ? (
-                        <div style={{ padding: '14px', textAlign: 'center', fontSize: '0.82rem', color: '#64748b' }}>
-                          Loading IP Numbers...
-                        </div>
-                      ) : wardPatients.length === 0 ? (
-                        <div style={{ padding: '14px', textAlign: 'center', fontSize: '0.82rem', color: '#64748b' }}>
-                          No patients found in Ward {selectedWard}.
-                        </div>
-                      ) : (
-                        wardPatients.map((wp, idx) => {
-                          const isCurrent = wp.patientId === patient?.patientId;
-                          return (
-                            <button
-                              key={wp.id || `${wp.patientId}-${idx}`}
-                              type="button"
-                              onClick={() => handleSelectPatientFromWardList(wp)}
-                              style={{
-                                width: '100%',
-                                textAlign: 'left',
-                                padding: '8px 11px',
-                                border: 'none',
-                                borderBottom: '1px solid #f1f5f9',
-                                backgroundColor: isCurrent ? '#fef9c3' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc'),
-                                cursor: 'pointer',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: '8px'
-                              }}
-                            >
-                              <div>
-                                <div style={{ fontFamily: 'monospace', fontWeight: '900', fontSize: '0.86rem', color: '#1d4ed8' }}>
-                                  {wp.patientId || '—'}
-                                </div>
-                                <div style={{ fontSize: '0.78rem', fontWeight: '700', color: '#0f172a' }}>
-                                  {wp.patientName || '—'}
-                                </div>
-                              </div>
-                              <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#475569', whiteSpace: 'nowrap' }}>
-                                {wp.age ?? '—'}Y / {wp.gender || '—'}
-                              </span>
-                            </button>
-                          );
-                        })
+                <select
+                  value={patient?.patientId || ''}
+                  onChange={(e) => handleIpSelectChange(e.target.value)}
+                  disabled={!selectedWard || loadingWardPatients}
+                  title="Full Patient IP Number List for selected Ward"
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '7px',
+                    border: '2px solid #1d4ed8',
+                    backgroundColor: '#eff6ff',
+                    color: '#0f172a',
+                    fontFamily: 'monospace',
+                    fontWeight: '900',
+                    fontSize: '0.92rem',
+                    cursor: selectedWard ? 'pointer' : 'not-allowed',
+                    minWidth: '225px',
+                    maxWidth: '300px'
+                  }}
+                >
+                  {loadingWardPatients ? (
+                    <option value="">Loading IP Numbers...</option>
+                  ) : !selectedWard ? (
+                    <option value="">-- Select Ward First --</option>
+                  ) : wardPatients.length === 0 ? (
+                    <option value="">No IP Numbers in {selectedWard}</option>
+                  ) : (
+                    <>
+                      {patient?.patientId && !wardPatients.some((wp) => String(wp.patientId) === String(patient.patientId)) && (
+                        <option value={patient.patientId}>
+                          {patient.patientId} — {patient.patientName || ''}
+                        </option>
                       )}
-                    </div>
-                  </div>
-                )}
+                      {wardPatients.map((wp, idx) => (
+                        <option key={wp.id || `${wp.patientId}-${idx}`} value={wp.patientId || ''}>
+                          {wp.patientId} — {wp.patientName || ''}
+                        </option>
+                      ))}
+                    </>
+                  )}
+                </select>
               </div>
             </div>
           </div>
@@ -667,17 +835,22 @@ const DischargeSummaryEntryPage = () => {
               </div>
             ) : (
               <>
-                {/* Patient IP No & Full Name Highlight Bar */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px', justifyContent: 'space-between', padding: '4px 0' }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontWeight: '800', fontSize: '0.86rem', color: '#0f2d5c' }}>Patient IP No :</span>
-                    <span style={{ backgroundColor: '#fef08a', color: '#1d4ed8', fontFamily: 'monospace', fontWeight: '900', fontSize: '1rem', padding: '4px 12px', borderRadius: '6px', border: '1px solid #fde047' }}>
+                {/* EXTRA LARGE PATIENT IP NUMBER & PATIENT FULL NAME */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', alignItems: 'stretch' }}>
+                  <div style={{ backgroundColor: '#fef9c3', border: '2px solid #eab308', borderRadius: '10px', padding: '8px 14px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                    <span style={{ fontSize: '0.72rem', fontWeight: '900', color: '#854d0e', letterSpacing: '0.6px', textTransform: 'uppercase' }}>
+                      PATIENT IP NUMBER
+                    </span>
+                    <span style={{ fontFamily: 'monospace', fontSize: '1.65rem', fontWeight: '900', color: '#0f172a', letterSpacing: '0.8px', lineHeight: '1.2', whiteSpace: 'nowrap', marginTop: '2px' }}>
                       {ipDisplay}
                     </span>
                   </div>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flex: 1, justifyContent: 'flex-end' }}>
-                    <span style={{ fontWeight: '800', fontSize: '0.86rem', color: '#0f2d5c' }}>Patient Full Name :</span>
-                    <span style={{ backgroundColor: '#f5d0fe', color: '#1e1b4b', fontWeight: '900', fontSize: '1.12rem', padding: '4px 16px', borderRadius: '6px', border: '1px solid #e879f9', letterSpacing: '0.5px' }}>
+
+                  <div style={{ backgroundColor: '#f5d0fe', border: '2px solid #c026d3', borderRadius: '10px', padding: '8px 14px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                    <span style={{ fontSize: '0.72rem', fontWeight: '900', color: '#701a75', letterSpacing: '0.6px', textTransform: 'uppercase' }}>
+                      PATIENT FULL NAME
+                    </span>
+                    <span style={{ fontSize: '1.38rem', fontWeight: '900', color: '#1e1b4b', letterSpacing: '0.4px', lineHeight: '1.2', wordBreak: 'break-word', marginTop: '2px' }}>
                       {nameDisplay}
                     </span>
                   </div>
@@ -772,16 +945,43 @@ const DischargeSummaryEntryPage = () => {
                   )}
                 </div>
 
-                {/* CLINICAL SUMMARY REPORT + F2 Autocomplete */}
+                {/* CLINICAL SUMMARY REPORT + F2 / F3 + SENTENCE MASTER */}
                 <div style={{ border: '1.5px solid #93c5fd', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
-                  <div style={{ backgroundColor: '#eff6ff', padding: '6px 10px', borderBottom: '1px solid #bfdbfe', fontWeight: '900', fontSize: '0.84rem', color: '#0f3b7a' }}>
-                    CLINICAL SUMMARY REPORT
+                  <div style={{ backgroundColor: '#eff6ff', padding: '6px 10px', borderBottom: '1px solid #bfdbfe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#0f3b7a' }}>
+                      CLINICAL SUMMARY REPORT
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSentenceMasterError('');
+                        setShowSentenceMasterModal(true);
+                      }}
+                      style={{
+                        backgroundColor: '#7c3aed',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '6px',
+                        padding: '4px 10px',
+                        fontSize: '0.76rem',
+                        fontWeight: '800',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px'
+                      }}
+                    >
+                      <BookOpen size={13} /> Sentence Master ({activeSentences.length})
+                    </button>
                   </div>
-                  <div style={{ backgroundColor: '#fef9c3', borderBottom: '1px solid #fde047', padding: '6px 10px', fontSize: '0.78rem', fontWeight: '700', color: '#854d0e', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+
+                  <div style={{ backgroundColor: '#fef9c3', borderBottom: '1px solid #fde047', padding: '6px 10px', fontSize: '0.77rem', fontWeight: '700', color: '#854d0e', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                     <Info size={14} color="#ca8a04" />
-                    <span>முன்பே உள்ள வார்த்தைகள் கீழே தோன்றும். தேவையான வார்த்தையை தேர்வுசெய்ய</span>
-                    <kbd style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '1px 6px', borderRadius: '4px', fontWeight: '800', fontSize: '0.76rem' }}>F2</kbd>
-                    <span>அழுத்தவும்.</span>
+                    <span>முழு வாக்கியம்:</span>
+                    <kbd style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '1px 6px', borderRadius: '4px', fontWeight: '800', fontSize: '0.75rem' }}>F2</kbd>
+                    <span>| ஒரு வாக்கியம் மட்டும்:</span>
+                    <kbd style={{ backgroundColor: '#7c3aed', color: '#ffffff', padding: '1px 6px', borderRadius: '4px', fontWeight: '800', fontSize: '0.75rem' }}>F3</kbd>
+                    <span>(Cursor இருக்கும் இடத்தில் மட்டுமே Insert ஆகும்)</span>
                   </div>
 
                   <div style={{ padding: '8px 10px' }}>
@@ -789,9 +989,14 @@ const DischargeSummaryEntryPage = () => {
                       ref={textareaRef}
                       rows={5}
                       value={clinicalSummary}
-                      onChange={(e) => setClinicalSummary(e.target.value)}
-                      onKeyDown={handleSummaryKeyDown}
-                      placeholder="Type clinical summary here... Press F2 to insert the highlighted suggestion below."
+                      onChange={(e) => {
+                        setClinicalSummary(e.target.value);
+                        setCursorPos(e.target.selectionStart || 0);
+                      }}
+                      onClick={(e) => setCursorPos(e.target.selectionStart || 0)}
+                      onKeyUp={(e) => setCursorPos(e.target.selectionStart || 0)}
+                      onKeyDown={handleTextareaKeyDown}
+                      placeholder="Type clinical summary here... Press F2 (Full Sentence) or F3 (Single Sentence) to insert at cursor."
                       style={{
                         width: '100%',
                         padding: '8px 10px',
@@ -806,46 +1011,98 @@ const DischargeSummaryEntryPage = () => {
                       }}
                     />
 
-                    {/* Suggestion List Box + F2 Badge */}
-                    <div style={{ marginTop: '6px', display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', alignItems: 'center' }}>
-                      <div style={{ border: '1px solid #93c5fd', borderRadius: '6px', overflow: 'hidden', backgroundColor: '#f8fafc' }}>
-                        {filteredSuggestions.map((phrase, idx) => {
-                          const active = idx === selectedSuggestionIdx;
-                          return (
-                            <div
-                              key={idx}
-                              onClick={() => {
-                                setSelectedSuggestionIdx(idx);
-                                insertSuggestion(phrase);
-                              }}
-                              onMouseEnter={() => setSelectedSuggestionIdx(idx)}
-                              style={{
-                                padding: '5px 10px',
-                                fontSize: '0.79rem',
-                                fontWeight: active ? '700' : '500',
-                                backgroundColor: active ? '#1d4ed8' : 'transparent',
-                                color: active ? '#ffffff' : '#1e293b',
-                                cursor: 'pointer',
-                                borderBottom: idx < filteredSuggestions.length - 1 ? '1px solid #e2e8f0' : 'none',
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis'
-                              }}
-                              title={phrase}
-                            >
-                              {phrase}
-                            </div>
-                          );
-                        })}
+                    {/* Suggestion List Box + F2 / F3 Quick Buttons */}
+                    <div style={{ marginTop: '6px', display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', alignItems: 'stretch' }}>
+                      <div style={{ border: '1px solid #93c5fd', borderRadius: '6px', overflow: 'hidden', backgroundColor: '#f8fafc', maxHeight: '152px', overflowY: 'auto' }}>
+                        {filteredSuggestions.length === 0 ? (
+                          <div style={{ padding: '10px', fontSize: '0.78rem', color: '#64748b' }}>
+                            No Active sentences in Sentence Master. Click "Sentence Master" to add.
+                          </div>
+                        ) : (
+                          filteredSuggestions.map((phrase, idx) => {
+                            const active = idx === selectedSuggestionIdx;
+                            return (
+                              <div
+                                key={idx}
+                                onMouseDown={(e) => {
+                                  // Prevent textarea blur so cursor position stays intact!
+                                  e.preventDefault();
+                                  setSelectedSuggestionIdx(idx);
+                                }}
+                                onDoubleClick={(e) => {
+                                  e.preventDefault();
+                                  setSelectedSuggestionIdx(idx);
+                                  insertAtCursor('FULL');
+                                }}
+                                style={{
+                                  padding: '5px 10px',
+                                  fontSize: '0.79rem',
+                                  fontWeight: active ? '700' : '500',
+                                  backgroundColor: active ? '#1d4ed8' : 'transparent',
+                                  color: active ? '#ffffff' : '#1e293b',
+                                  cursor: 'pointer',
+                                  borderBottom: idx < filteredSuggestions.length - 1 ? '1px solid #e2e8f0' : 'none',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis'
+                                }}
+                                title={phrase}
+                              >
+                                {phrase}
+                              </div>
+                            );
+                          })
+                        )}
                       </div>
 
-                      <div style={{ backgroundColor: '#fefce8', border: '1px solid #fde047', borderRadius: '8px', padding: '8px 10px', textAlign: 'center', minWidth: '108px' }}>
-                        <div style={{ display: 'inline-block', backgroundColor: '#e2e8f0', border: '2px solid #64748b', borderRadius: '5px', padding: '2px 10px', fontWeight: '900', fontSize: '0.82rem', color: '#0f172a', marginBottom: '4px' }}>
-                          F2
-                        </div>
-                        <div style={{ fontSize: '0.7rem', fontWeight: '700', color: '#713f12', lineHeight: '1.25' }}>
-                          Press F2 to Insert<br />Selected Suggestion
-                        </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: '122px' }}>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            insertAtCursor('FULL');
+                          }}
+                          style={{
+                            flex: 1,
+                            backgroundColor: '#eff6ff',
+                            border: '1.5px solid #1d4ed8',
+                            borderRadius: '7px',
+                            padding: '6px 8px',
+                            cursor: 'pointer',
+                            textAlign: 'center'
+                          }}
+                        >
+                          <div style={{ display: 'inline-block', backgroundColor: '#1d4ed8', color: '#ffffff', borderRadius: '4px', padding: '1px 8px', fontWeight: '900', fontSize: '0.78rem' }}>
+                            F2
+                          </div>
+                          <div style={{ fontSize: '0.68rem', fontWeight: '800', color: '#1e3a8a', marginTop: '2px' }}>
+                            Full Sentence
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            insertAtCursor('SINGLE');
+                          }}
+                          style={{
+                            flex: 1,
+                            backgroundColor: '#f5f3ff',
+                            border: '1.5px solid #7c3aed',
+                            borderRadius: '7px',
+                            padding: '6px 8px',
+                            cursor: 'pointer',
+                            textAlign: 'center'
+                          }}
+                        >
+                          <div style={{ display: 'inline-block', backgroundColor: '#7c3aed', color: '#ffffff', borderRadius: '4px', padding: '1px 8px', fontWeight: '900', fontSize: '0.78rem' }}>
+                            F3
+                          </div>
+                          <div style={{ fontSize: '0.68rem', fontWeight: '800', color: '#5b21b6', marginTop: '2px' }}>
+                            Single Sentence
+                          </div>
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -933,29 +1190,38 @@ const DischargeSummaryEntryPage = () => {
                 </div>
               </div>
 
-              {/* Identity Strip */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '0.76rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                  <strong>Patient IP No :</strong>
-                  <span style={{ backgroundColor: '#fef08a', color: '#1d4ed8', fontFamily: 'monospace', fontWeight: '900', padding: '2px 7px', borderRadius: '4px' }}>
+              {/* PDF PATIENT DETAILS DESIGN: Top Row = Extra-Large IP Number (Left) + Extra-Large Full Name (Right) */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div style={{ backgroundColor: '#fef08a', border: '2px solid #eab308', borderRadius: '8px', padding: '6px 10px' }}>
+                  <div style={{ fontSize: '0.64rem', fontWeight: '900', color: '#854d0e', letterSpacing: '0.6px' }}>
+                    PATIENT IP NUMBER
+                  </div>
+                  <div style={{ fontFamily: 'monospace', fontSize: '1.45rem', fontWeight: '900', color: '#0f172a', letterSpacing: '0.7px', lineHeight: '1.18', whiteSpace: 'nowrap', marginTop: '2px' }}>
                     {ipDisplay}
-                  </span>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', justifyContent: 'flex-end' }}>
-                  <strong>Discharge Type :</strong>
-                  <span style={{ backgroundColor: '#fce7f3', color: '#831843', fontWeight: '800', padding: '2px 7px', borderRadius: '4px' }}>
+
+                <div style={{ backgroundColor: '#f5d0fe', border: '2px solid #c026d3', borderRadius: '8px', padding: '6px 10px' }}>
+                  <div style={{ fontSize: '0.64rem', fontWeight: '900', color: '#701a75', letterSpacing: '0.6px' }}>
+                    PATIENT FULL NAME
+                  </div>
+                  <div style={{ fontSize: '1.28rem', fontWeight: '900', color: '#1e1b4b', letterSpacing: '0.4px', lineHeight: '1.18', wordBreak: 'break-word', marginTop: '2px' }}>
+                    {nameDisplay}
+                  </div>
+                </div>
+              </div>
+
+              {/* Next Row (Directly BELOW IP Number & Full Name): Discharge Type (Left) + Discharge Date & Time (Right) */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', padding: '5px 8px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.76rem' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <strong style={{ color: '#0f2d5c' }}>Discharge Type :</strong>
+                  <span style={{ backgroundColor: '#fce7f3', color: '#831843', border: '1px solid #f472b6', fontWeight: '900', padding: '2px 9px', borderRadius: '5px' }}>
                     {dischargeType}
                   </span>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                  <strong>Patient Full Name :</strong>
-                  <span style={{ backgroundColor: '#f5d0fe', color: '#1e1b4b', fontWeight: '900', padding: '2px 8px', borderRadius: '4px', fontSize: '0.82rem' }}>
-                    {nameDisplay}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', justifyContent: 'flex-end' }}>
-                  <strong>Discharge Date &amp; Time :</strong>
-                  <span style={{ backgroundColor: '#fef9c3', color: '#0f2d5c', fontWeight: '800', padding: '2px 7px', borderRadius: '4px' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <strong style={{ color: '#0f2d5c' }}>Discharge Date &amp; Time :</strong>
+                  <span style={{ backgroundColor: '#fef9c3', color: '#0f2d5c', border: '1px solid #fde047', fontWeight: '800', padding: '2px 8px', borderRadius: '5px' }}>
                     {disDateDisplay} {disTimeDisplay}
                   </span>
                 </div>
@@ -1033,7 +1299,7 @@ const DischargeSummaryEntryPage = () => {
             </div>
           </div>
 
-          {/* PAGE 2 (A4) — Continuation Page (renders automatically when text continues) */}
+          {/* PAGE 2 (A4) — Continuation Page */}
           {page2Text && (
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
               <div
@@ -1062,18 +1328,14 @@ const DischargeSummaryEntryPage = () => {
                   Discharge Summary - Continuation (Page 2)
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem' }}>
-                  <div>
-                    <strong>IP No :</strong>{' '}
-                    <span style={{ backgroundColor: '#fef08a', color: '#1d4ed8', fontFamily: 'monospace', fontWeight: '900', padding: '2px 7px', borderRadius: '4px' }}>
-                      {ipDisplay}
-                    </span>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <div style={{ backgroundColor: '#fef08a', border: '2px solid #eab308', borderRadius: '6px', padding: '4px 8px' }}>
+                    <span style={{ fontSize: '0.62rem', fontWeight: '900', color: '#854d0e' }}>PATIENT IP NUMBER: </span>
+                    <span style={{ fontFamily: 'monospace', fontSize: '1.05rem', fontWeight: '900', color: '#0f172a' }}>{ipDisplay}</span>
                   </div>
-                  <div>
-                    <strong>Patient Name :</strong>{' '}
-                    <span style={{ backgroundColor: '#f5d0fe', color: '#1e1b4b', fontWeight: '900', padding: '2px 8px', borderRadius: '4px' }}>
-                      {nameDisplay}
-                    </span>
+                  <div style={{ backgroundColor: '#f5d0fe', border: '2px solid #c026d3', borderRadius: '6px', padding: '4px 8px' }}>
+                    <span style={{ fontSize: '0.62rem', fontWeight: '900', color: '#701a75' }}>PATIENT FULL NAME: </span>
+                    <span style={{ fontSize: '1rem', fontWeight: '900', color: '#1e1b4b' }}>{nameDisplay}</span>
                   </div>
                 </div>
 
@@ -1098,6 +1360,191 @@ const DischargeSummaryEntryPage = () => {
           )}
         </div>
       </div>
+
+      {/* ================= CLINICAL SUMMARY SENTENCE MASTER MODAL ================= */}
+      {showSentenceMasterModal && (
+        <div
+          onClick={() => setShowSentenceMasterModal(false)}
+          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.72)', zIndex: 10070, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ backgroundColor: '#ffffff', borderRadius: '12px', maxWidth: '880px', width: '96%', maxHeight: '88vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '2px solid #7c3aed', boxShadow: '0 20px 50px rgba(0,0,0,0.35)' }}
+          >
+            {/* Modal Header */}
+            <div style={{ background: 'linear-gradient(135deg, #5b21b6 0%, #7c3aed 100%)', color: '#ffffff', padding: '0.9rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '900', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <BookOpen size={18} /> Clinical Summary — Sentence Master (F2 / F3)
+                </h3>
+                <div style={{ fontSize: '0.76rem', color: '#ede9fe', marginTop: '2px' }}>
+                  Add, Edit, Delete, or Toggle Active/Inactive clinical sentences. Active sentences appear in F2 &amp; F3 suggestions.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSentenceMasterModal(false)}
+                style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: '#ffffff', width: '32px', height: '32px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Add New Sentence Form */}
+            <form onSubmit={handleAddSentence} style={{ padding: '0.9rem 1.25rem', backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+              <input
+                type="text"
+                value={newSentenceText}
+                onChange={(e) => {
+                  setNewSentenceText(e.target.value);
+                  if (sentenceMasterError) setSentenceMasterError('');
+                }}
+                placeholder="Enter new Clinical Summary sentence..."
+                style={{ flex: '1 1 360px', padding: '8px 11px', borderRadius: '7px', border: '1.5px solid #a78bfa', fontSize: '0.88rem', fontWeight: '600' }}
+              />
+              <select
+                value={newSentenceStatus}
+                onChange={(e) => setNewSentenceStatus(e.target.value)}
+                style={{ padding: '8px 10px', borderRadius: '7px', border: '1.5px solid #cbd5e1', fontSize: '0.85rem', fontWeight: '700' }}
+              >
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
+              <button
+                type="submit"
+                disabled={sentenceMasterBusy}
+                style={{ backgroundColor: '#7c3aed', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '8px 15px', fontSize: '0.85rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              >
+                <Plus size={15} /> Add Sentence
+              </button>
+              {sentenceMasterError && (
+                <div style={{ width: '100%', color: '#b91c1c', backgroundColor: '#fef2f2', border: '1px solid #fca5a5', borderRadius: '6px', padding: '6px 10px', fontSize: '0.8rem', fontWeight: '700' }}>
+                  ⚠️ {sentenceMasterError}
+                </div>
+              )}
+            </form>
+
+            {/* Sentence Master Table */}
+            <div style={{ flex: 1, overflowY: 'auto', padding: '0.9rem 1.25rem' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', textAlign: 'left', border: '1px solid #cbd5e1' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#0f2d5c', color: '#ffffff' }}>
+                    <th style={{ padding: '8px 10px', width: '60px', textAlign: 'center' }}>Sl.No</th>
+                    <th style={{ padding: '8px 10px' }}>Sentence / Clinical Summary</th>
+                    <th style={{ padding: '8px 10px', width: '115px', textAlign: 'center' }}>Status</th>
+                    <th style={{ padding: '8px 10px', width: '150px', textAlign: 'center' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sentenceMaster.map((item, idx) => {
+                    const isEditing = String(editingSentenceId) === String(item.id);
+                    const isActive = String(item.status || 'Active').toLowerCase() === 'active';
+                    return (
+                      <tr key={item.id || idx} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                        <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '700', color: '#64748b' }}>
+                          {idx + 1}
+                        </td>
+                        <td style={{ padding: '8px 10px' }}>
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              value={editingSentenceText}
+                              onChange={(e) => setEditingSentenceText(e.target.value)}
+                              style={{ width: '100%', padding: '5px 8px', borderRadius: '5px', border: '1.5px solid #2563eb', fontSize: '0.84rem', fontWeight: '600', boxSizing: 'border-box' }}
+                            />
+                          ) : (
+                            <span style={{ fontWeight: '600', color: '#0f172a' }}>{item.sentence}</span>
+                          )}
+                        </td>
+                        <td style={{ padding: '8px 10px', textAlign: 'center' }}>
+                          {isEditing ? (
+                            <select
+                              value={editingSentenceStatus}
+                              onChange={(e) => setEditingSentenceStatus(e.target.value)}
+                              style={{ padding: '4px 7px', borderRadius: '5px', border: '1px solid #94a3b8', fontSize: '0.8rem', fontWeight: '700' }}
+                            >
+                              <option value="Active">Active</option>
+                              <option value="Inactive">Inactive</option>
+                            </select>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSentenceStatus(item)}
+                              title="Click to toggle Active / Inactive"
+                              style={{
+                                backgroundColor: isActive ? '#dcfce7' : '#f1f5f9',
+                                color: isActive ? '#166534' : '#64748b',
+                                border: `1px solid ${isActive ? '#86efac' : '#cbd5e1'}`,
+                                padding: '3px 10px',
+                                borderRadius: '999px',
+                                fontSize: '0.75rem',
+                                fontWeight: '800',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {isActive ? 'Active' : 'Inactive'}
+                            </button>
+                          )}
+                        </td>
+                        <td style={{ padding: '8px 10px', textAlign: 'center' }}>
+                          {isEditing ? (
+                            <div style={{ display: 'inline-flex', gap: '5px' }}>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveEditSentence(item.id)}
+                                style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '5px', padding: '4px 9px', fontSize: '0.76rem', fontWeight: '700', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                              >
+                                <Check size={13} /> Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingSentenceId(null)}
+                                style={{ backgroundColor: '#64748b', color: '#ffffff', border: 'none', borderRadius: '5px', padding: '4px 8px', fontSize: '0.76rem', fontWeight: '700', cursor: 'pointer' }}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div style={{ display: 'inline-flex', gap: '6px' }}>
+                              <button
+                                type="button"
+                                onClick={() => handleStartEditSentence(item)}
+                                style={{ backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd', borderRadius: '5px', padding: '4px 9px', fontSize: '0.76rem', fontWeight: '700', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              >
+                                <Pencil size={12} /> Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSentence(item.id)}
+                                style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fca5a5', borderRadius: '5px', padding: '4px 9px', fontSize: '0.76rem', fontWeight: '700', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              >
+                                <Trash2 size={12} /> Delete
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div style={{ padding: '0.75rem 1.25rem', backgroundColor: '#f1f5f9', borderTop: '1px solid #cbd5e1', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#475569' }}>
+                Total: {sentenceMaster.length} sentences ({activeSentences.length} Active)
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowSentenceMasterModal(false)}
+                style={{ backgroundColor: '#475569', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '6px 16px', fontSize: '0.84rem', fontWeight: '700', cursor: 'pointer' }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
