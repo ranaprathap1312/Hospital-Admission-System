@@ -314,6 +314,15 @@ public class DischargeAccessController {
             String cleanPId = patientId != null ? patientId.trim() : "";
             String numPart = cleanPId.contains("-") ? cleanPId.substring(cleanPId.lastIndexOf("-") + 1).trim() : cleanPId;
 
+            // STRICT BACKEND VALIDATION: Block discharge for Temporary Active Patients
+            if (patientService.isTemporaryActivePatient(cleanPId)) {
+                return ResponseEntity.status(403).body(Map.of(
+                    "errorCode", "TEMPORARY_ACTIVE_DISCHARGE_BLOCKED",
+                    "error", "This patient belongs to Temporary Active Patients and cannot be discharged through this module.",
+                    "tamilMessage", "இந்த நோயாளர் Temporary Active Patients பட்டியலில் உள்ளதால், இந்த Module மூலம் Discharge செய்ய அனுமதி இல்லை."
+                ));
+            }
+
             // Check if patient exists in active_patients (either format)
             String activePatientSql = "SELECT patient_id FROM active_patients WHERE patient_id = ? OR patient_id = ? OR patient_id LIKE ? LIMIT 1";
             java.util.List<String> activeIds = jdbcTemplate.queryForList(activePatientSql, String.class, cleanPId, numPart, "%-" + numPart);

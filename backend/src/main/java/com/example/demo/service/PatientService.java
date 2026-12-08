@@ -1462,12 +1462,35 @@ public class PatientService {
         return dischargePatient(patientId, dischargeType, dischargeWard, dischargeDateStr, destinationTable, updatedCaseType, summaryText, null, null, null);
     }
 
+    public boolean isTemporaryActivePatient(String patientId) {
+        if (patientId == null || patientId.trim().isEmpty()) return false;
+        String cleanPId = patientId.trim().toUpperCase();
+        String numPart = cleanPId.contains("-") ? cleanPId.substring(cleanPId.lastIndexOf("-") + 1).trim() : cleanPId;
+        String yearPrefixed = (java.time.Year.now().getValue() + "-" + numPart).toUpperCase();
+        java.util.Set<String> tempIds = getTemporaryActivePatientIdSet();
+        if (tempIds == null || tempIds.isEmpty()) return false;
+        for (String tid : tempIds) {
+            if (tid == null) continue;
+            String norm = tid.trim().toUpperCase();
+            String tidNum = norm.contains("-") ? norm.substring(norm.lastIndexOf("-") + 1).trim() : norm;
+            if (norm.equals(cleanPId) || norm.equals(yearPrefixed) || (!numPart.isEmpty() && tidNum.equals(numPart))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Transactional
     public String dischargePatient(String patientId, String dischargeType, String dischargeWard,
             String dischargeDateStr, String destinationTable, String updatedCaseType, String summaryText,
             String documentCompletedDateStr, String documentCompletedTimeStr, String documentPreparedBy) {
         String cleanPId = patientId != null ? patientId.trim() : "";
         String numPart = cleanPId.contains("-") ? cleanPId.substring(cleanPId.lastIndexOf("-") + 1).trim() : cleanPId;
+
+        // STRICT BACKEND VALIDATION: Temporary Active Patients cannot be discharged through this module
+        if (isTemporaryActivePatient(cleanPId)) {
+            throw new IllegalStateException("TEMPORARY_ACTIVE_DISCHARGE_BLOCKED: This patient belongs to Temporary Active Patients and cannot be discharged through this module.");
+        }
 
         // Try exact match first, then numeric-only or year-prefixed
         java.util.Optional<Patient> patientOpt = patientRepository.findByPatientId(cleanPId);

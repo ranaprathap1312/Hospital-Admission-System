@@ -381,7 +381,7 @@ export default function DischargeStandalonePage() {
   const [showTopOverflowMenu, setShowTopOverflowMenu] = useState(false);
 
   const [currentUser, setCurrentUser] = useState(null);
-  const [selectedWard, setSelectedWard] = useState('All Ward');
+  const [selectedWard, setSelectedWard] = useState('');
   const [ipPrefix] = useState(`${new Date().getFullYear()}-`);
   const [ipNumber, setIpNumber] = useState('');
   
@@ -408,6 +408,8 @@ export default function DischargeStandalonePage() {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successData, setSuccessData] = useState(null);
+  const [showTempActiveSectionInDischarge, setShowTempActiveSectionInDischarge] = useState(false);
+  const [tempDischargeBlockedWarning, setTempDischargeBlockedWarning] = useState(null);
 
   // =========================================================================
   // WARD CHANGES WINDOW STATE (Step 1/3 -> Step 2/3 -> Step 3/3)
@@ -586,13 +588,13 @@ export default function DischargeStandalonePage() {
       try {
         const parsed = JSON.parse(rawUser);
         setCurrentUser(parsed);
-        if (parsed?.wardName) {
+        if (parsed?.wardName && getCanonicalWardId(parsed.wardName) !== 'ALL_WARD' && getCanonicalWardId(parsed.wardName) !== 'WARD_TEMP_ACTIVE') {
           setSelectedWard(getCanonicalWardName(parsed.wardName) || parsed.wardName);
         } else {
-          setSelectedWard('All Ward');
+          setSelectedWard('');
         }
       } catch (e) {
-        setSelectedWard('All Ward');
+        setSelectedWard('');
       }
     }
   }, []);
@@ -853,9 +855,11 @@ export default function DischargeStandalonePage() {
 
       hasLoadedOnceRef.current = true;
 
-      // Filter Active Patients by selectedWard for the Discharge view
+      // Filter Active Patients strictly by selectedWard for the Discharge view (Ward selection is mandatory)
       const strictlyFiltered = formattedActiveList.filter(p => {
-        if (targetWardId === 'ALL_WARD') return true;
+        if (!targetWardId || targetWardId === 'WARD_UNKNOWN' || targetWardId === 'ALL_WARD' || targetWardId === 'WARD_TEMP_ACTIVE') {
+          return false;
+        }
         const pWardId = p.wardId || getCanonicalWardId(p.wardName || p.admissionWard, p.gender);
         return pWardId === targetWardId;
       });
@@ -921,16 +925,23 @@ export default function DischargeStandalonePage() {
     }
   };
 
-  // Filtered IP dropdown options in Discharge window based on typed digits
+  // Active Patients list for the selected ward (manual IP typing is disabled; always show full ward list)
   const filteredDischargeIpPatients = useMemo(() => {
-    const q = ipNumber.trim().toLowerCase();
-    if (!q) return wardPatients;
-    return wardPatients.filter(p => {
-      const pid = String(p.patientId || '').toLowerCase();
-      const pName = String(p.patientName || '').toLowerCase();
-      return pid.includes(q) || pName.includes(q);
+    return wardPatients;
+  }, [wardPatients]);
+
+  // Helper to check if a patient belongs to Temporary Active Patients
+  const isTempActivePatientById = useCallback((pid) => {
+    if (!pid) return false;
+    const norm = String(pid).trim().toUpperCase();
+    const numOnly = norm.includes('-') ? norm.substring(norm.lastIndexOf('-') + 1).trim() : norm;
+    if (isPatientTransferredToTempActive(norm) || isPatientTransferredToTempActive(numOnly)) return true;
+    return wcTempActiveList.some((tp) => {
+      const tpid = String(tp.patientId || tp.ipNumber || '').trim().toUpperCase();
+      const tnum = tpid.includes('-') ? tpid.substring(tpid.lastIndexOf('-') + 1).trim() : tpid;
+      return tpid === norm || (numOnly && tnum === numOnly);
     });
-  }, [wardPatients, ipNumber]);
+  }, [wcTempActiveList]);
 
   // Combined deduplicated list for Step A lookup dropdown in Ward Changes (Active + Temporary Active)
   const filteredWardChangeIpSuggestions = useMemo(() => {
@@ -1663,6 +1674,22 @@ export default function DischargeStandalonePage() {
 
   const handleConfirmDischarge = async () => {
     if (isSubmitting || !patientData) return;
+
+    // STRICT TEMPORARY ACTIVE PATIENT DISCHARGE BLOCK (Frontend + Backend)
+    if (
+      patientData.tableSource === 'TEMPORARY_ACTIVE' ||
+      patientData.isTemporaryActive ||
+      isTempActivePatientById(patientData.patientId || patientData.ipNumber)
+    ) {
+      setShowConfirmModal(false);
+      setTempDischargeBlockedWarning({
+        ipNumber: patientData.patientId || patientData.ipNumber || '',
+        patientName: patientData.patientName || '',
+        destinationWard: patientData.destinationWard || patientData.wardName || 'Temporary Active Patients'
+      });
+      return;
+    }
+
     if (!dischargeType || !dischargeType.trim()) {
       alert('Please select a Discharge Type before proceeding.');
       return;
@@ -1738,6 +1765,19 @@ export default function DischargeStandalonePage() {
       if (res.ok) {
         data = await res.json();
       } else {
+        if (res.status === 403) {
+          let errBody = {};
+          try { errBody = await res.json(); } catch {}
+          if (errBody?.errorCode === 'TEMPORARY_ACTIVE_DISCHARGE_BLOCKED') {
+            setShowConfirmModal(false);
+            setTempDischargeBlockedWarning({
+              ipNumber: patientData.patientId || patientData.ipNumber || '',
+              patientName: patientData.patientName || '',
+              destinationWard: patientData.destinationWard || patientData.wardName || 'Temporary Active Patients'
+            });
+            return;
+          }
+        }
         const fallbackRes = await fetch(`${API_BASE_URL}/api/patients/${patientData.patientId}/discharge`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -1881,14 +1921,27 @@ export default function DischargeStandalonePage() {
   ];
 
   const handleSaveDischargeDirectly = async () => {
+    if (!selectedWard || selectedWard === 'All Ward' || selectedWard === 'Temporary Active Patients') {
+      alert('Please select a valid Ward first. / முதலில் சரியான வார்டைத் தேர்ந்தெடுக்கவும்.');
+      if (isMobileView) setDisSlideStep(1);
+      return;
+    }
     if (!patientData) {
-      if (ipNumber.trim()) {
-        await handleFindPatient();
-      } else {
-        alert('Please enter IP Number and select an active patient first. / முதலில் நோயாளியின் IP எண்ணை உள்ளிடவும்.');
-        if (isMobileView) setDisSlideStep(1);
-        return;
-      }
+      alert('Please select an Active Patient from the dropdown list first. / முதலில் Active Patients பட்டியலில் இருந்து நோயாளியைத் தேர்ந்தெடுக்கவும்.');
+      if (isMobileView) setDisSlideStep(1);
+      return;
+    }
+    if (
+      patientData.tableSource === 'TEMPORARY_ACTIVE' ||
+      patientData.isTemporaryActive ||
+      isTempActivePatientById(patientData.patientId || patientData.ipNumber)
+    ) {
+      setTempDischargeBlockedWarning({
+        ipNumber: patientData.patientId || patientData.ipNumber || '',
+        patientName: patientData.patientName || '',
+        destinationWard: patientData.destinationWard || patientData.wardName || 'Temporary Active Patients'
+      });
+      return;
     }
     if (!dischargeType) {
       alert('Please select a Discharge Type. / டிஸ்சார்ஜ் வகையைத் தேர்ந்தெடுக்கவும்.');
@@ -2009,7 +2062,9 @@ export default function DischargeStandalonePage() {
                   boxSizing: 'border-box'
                 }}
               >
-                <span>{selectedWard || 'All Ward'}</span>
+                <span style={{ color: selectedWard ? '#0f172a' : '#64748b' }}>
+                  {selectedWard || '-- Select Ward / வார்டு தேர்வு செய்க --'}
+                </span>
                 {isSelectedWardListOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
               </button>
 
@@ -2026,17 +2081,20 @@ export default function DischargeStandalonePage() {
                     border: '2px solid #1d4ed8',
                     borderRadius: '10px',
                     boxShadow: '0 12px 24px rgba(15, 23, 42, 0.2)',
-                    maxHeight: '260px',
+                    maxHeight: '280px',
                     overflowY: 'auto'
                   }}
                 >
-                  {['All Ward', ...STANDARD_WARD_LIST].map((w) => {
-                    const isCurrentSelected = (selectedWard || 'All Ward') === w;
+                  {STANDARD_WARD_LIST.map((w) => {
+                    const isCurrentSelected = selectedWard === w;
                     return (
                       <div
                         key={w}
                         onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => handleSelectWardChange(w)}
+                        onClick={() => {
+                          setShowTempActiveSectionInDischarge(false);
+                          handleSelectWardChange(w);
+                        }}
                         style={{
                           padding: '0.62rem 0.95rem',
                           cursor: 'pointer',
@@ -2055,6 +2113,47 @@ export default function DischargeStandalonePage() {
                       </div>
                     );
                   })}
+
+                  {/* Separate Temporary Active Patients Label inside Ward Selection */}
+                  <div
+                    style={{
+                      padding: '0.45rem 0.95rem',
+                      backgroundColor: '#fef3c7',
+                      borderTop: '2px solid #f59e0b',
+                      borderBottom: '1px solid #fcd34d',
+                      fontSize: '0.72rem',
+                      fontWeight: 900,
+                      color: '#92400e',
+                      letterSpacing: '0.4px',
+                      textTransform: 'uppercase'
+                    }}
+                  >
+                    Temporary Active Patients (Discharge Not Allowed)
+                  </div>
+                  <div
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setIsSelectedWardListOpen(false);
+                      setIsDropdownOpen(false);
+                      setShowTempActiveSectionInDischarge(true);
+                    }}
+                    style={{
+                      padding: '0.65rem 0.95rem',
+                      cursor: 'pointer',
+                      fontSize: '0.9rem',
+                      fontWeight: 800,
+                      backgroundColor: '#fffbeb',
+                      color: '#b45309',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between'
+                    }}
+                  >
+                    <span>⏱️ Temporary Active Patients ({wcTempActiveList.length})</span>
+                    <span style={{ fontSize: '0.72rem', fontWeight: 800, backgroundColor: '#fee2e2', color: '#b91c1c', padding: '2px 7px', borderRadius: '999px' }}>
+                      View Table
+                    </span>
+                  </div>
                 </div>
               )}
             </div>
@@ -2062,7 +2161,7 @@ export default function DischargeStandalonePage() {
         </div>
       </div>
 
-      {/* Field 2: IP Number / IP எண் * */}
+      {/* Field 2: IP Number / IP எண் * (STRICT SELECTION ONLY — NO MANUAL TYPING) */}
       <div ref={disIpSectionRef} style={{ marginBottom: '0.95rem', position: 'relative' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.65rem' }}>
           <div
@@ -2090,6 +2189,16 @@ export default function DischargeStandalonePage() {
             </label>
             <div style={{ display: 'flex', alignItems: 'stretch', gap: '0.45rem', position: 'relative' }}>
               <div
+                onClick={() => {
+                  if (!selectedWard) {
+                    setSearchError('Please select a Ward first. / முதலில் வார்டைத் தேர்ந்தெடுக்கவும்.');
+                    setIsSelectedWardListOpen(true);
+                    return;
+                  }
+                  setSearchError('');
+                  setIsSelectedWardListOpen(false);
+                  setIsDropdownOpen((prev) => !prev);
+                }}
                 style={{
                   display: 'flex',
                   flex: 1,
@@ -2097,7 +2206,8 @@ export default function DischargeStandalonePage() {
                   border: '1.5px solid #93c5fd',
                   borderRadius: '10px',
                   overflow: 'hidden',
-                  backgroundColor: '#ffffff'
+                  backgroundColor: '#f8fafc',
+                  cursor: 'pointer'
                 }}
               >
                 <span
@@ -2117,40 +2227,40 @@ export default function DischargeStandalonePage() {
                 </span>
                 <input
                   type="text"
-                  placeholder="IP No... (Press Enter)"
-                  value={ipNumber}
-                  onChange={(e) => {
-                    setIpNumber(e.target.value.replace(/\D/g, ''));
-                    setIsSelectedWardListOpen(false);
-                    setIsDropdownOpen(true);
-                  }}
-                  onClick={() => {
-                    setIsSelectedWardListOpen(false);
-                    setIsDropdownOpen(true);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleFindPatient(e);
-                    }
-                  }}
+                  readOnly
+                  placeholder={selectedWard ? 'Select Active Patient from list...' : 'Select Ward first...'}
+                  value={patientData ? `${ipNumber} — ${patientData.patientName || ''}` : ipNumber}
+                  onKeyDown={(e) => e.preventDefault()}
+                  onPaste={(e) => e.preventDefault()}
+                  onCut={(e) => e.preventDefault()}
                   style={{
                     flex: 1,
                     minWidth: 0,
                     padding: '0.68rem 0.75rem',
                     border: 'none',
                     outline: 'none',
-                    fontSize: '0.95rem',
+                    fontSize: '0.93rem',
                     fontWeight: 800,
-                    color: '#0f172a'
+                    color: '#0f172a',
+                    backgroundColor: '#f8fafc',
+                    cursor: 'pointer',
+                    caretColor: 'transparent'
                   }}
                 />
               </div>
               <button
                 type="button"
-                onClick={(e) => handleFindPatient(e)}
-                disabled={isSearching}
-                title="Search IP Number"
+                onClick={() => {
+                  if (!selectedWard) {
+                    setSearchError('Please select a Ward first. / முதலில் வார்டைத் தேர்ந்தெடுக்கவும்.');
+                    setIsSelectedWardListOpen(true);
+                    return;
+                  }
+                  setSearchError('');
+                  setIsSelectedWardListOpen(false);
+                  setIsDropdownOpen((prev) => !prev);
+                }}
+                title="Open Active Patients List"
                 style={{
                   width: '46px',
                   backgroundColor: '#1d4ed8',
@@ -2165,10 +2275,10 @@ export default function DischargeStandalonePage() {
                   boxShadow: '0 2px 6px rgba(29, 78, 216, 0.25)'
                 }}
               >
-                <Search size={20} />
+                {isDropdownOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
               </button>
 
-              {/* Active Patient Autocomplete Dropdown */}
+              {/* Active Patients Dropdown (Select Only) */}
               {isDropdownOpen && (
                 <div
                   className="gh-listbox-dropdown"
@@ -2182,7 +2292,7 @@ export default function DischargeStandalonePage() {
                     border: '2px solid #1d4ed8',
                     borderRadius: '10px',
                     boxShadow: '0 12px 24px rgba(15, 23, 42, 0.2)',
-                    maxHeight: '220px',
+                    maxHeight: '240px',
                     overflowY: 'auto'
                   }}
                 >
@@ -2193,15 +2303,15 @@ export default function DischargeStandalonePage() {
                       zIndex: 2,
                       backgroundColor: '#1d4ed8',
                       color: '#ffffff',
-                      padding: '0.4rem 0.8rem',
-                      fontSize: '0.74rem',
+                      padding: '0.45rem 0.8rem',
+                      fontSize: '0.75rem',
                       fontWeight: 800,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between'
                     }}
                   >
-                    <span>ACTIVE PATIENTS ({filteredDischargeIpPatients.length})</span>
+                    <span>ACTIVE PATIENTS — {selectedWard} ({filteredDischargeIpPatients.length})</span>
                     <button
                       type="button"
                       onClick={(e) => {
@@ -2236,7 +2346,7 @@ export default function DischargeStandalonePage() {
                             fontSize: '0.88rem'
                           }}
                         >
-                          <span style={{ fontWeight: 800, color: '#1d4ed8' }}>{p.patientId || `${ipPrefix}${cleanId}`}</span>
+                          <span style={{ fontWeight: 800, color: '#1d4ed8', fontFamily: 'monospace' }}>{p.patientId || `${ipPrefix}${cleanId}`}</span>
                           <span style={{ fontWeight: 700, color: '#0f172a', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginLeft: '0.4rem' }}>
                             {p.patientName}
                           </span>
@@ -2248,7 +2358,7 @@ export default function DischargeStandalonePage() {
                     })
                   ) : (
                     <div style={{ padding: '0.75rem', fontSize: '0.84rem', color: '#64748b', textAlign: 'center', fontWeight: 600 }}>
-                      No matching active patients in {selectedWard}
+                      No active patients in {selectedWard}
                     </div>
                   )}
                 </div>
@@ -2256,10 +2366,88 @@ export default function DischargeStandalonePage() {
             </div>
 
             {patientData && (
-              <div style={{ marginTop: '0.4rem', fontSize: '0.8rem', fontWeight: 800, color: '#15803d', backgroundColor: '#f0fdf4', border: '1px solid #86efac', borderRadius: '6px', padding: '0.28rem 0.6rem', display: 'inline-block' }}>
-                ✓ {patientData.patientName} — Ward: {patientData.wardName} ({patientData.caseType})
+              <div style={{ marginTop: '0.45rem', fontSize: '0.82rem', fontWeight: 800, color: '#15803d', backgroundColor: '#f0fdf4', border: '1px solid #86efac', borderRadius: '6px', padding: '0.32rem 0.65rem', display: 'inline-block' }}>
+                ✓ {patientData.patientId} — {patientData.patientName} | Ward: {patientData.wardName} ({patientData.caseType})
               </div>
             )}
+
+            {/* SEPARATE LABEL & TABLE: Temporary Active Patients (Discharge Restricted) */}
+            <div style={{ marginTop: '0.7rem', border: '1.5px solid #f59e0b', borderRadius: '9px', overflow: 'hidden', backgroundColor: '#fffbeb' }}>
+              <button
+                type="button"
+                onClick={() => setShowTempActiveSectionInDischarge((prev) => !prev)}
+                style={{
+                  width: '100%',
+                  backgroundColor: '#fef3c7',
+                  border: 'none',
+                  padding: '0.5rem 0.75rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  cursor: 'pointer',
+                  fontSize: '0.8rem',
+                  fontWeight: 900,
+                  color: '#92400e'
+                }}
+              >
+                <span>⏱️ Temporary Active Patients ({wcTempActiveList.length})</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ fontSize: '0.68rem', fontWeight: 800, backgroundColor: '#fee2e2', color: '#b91c1c', border: '1px solid #fca5a5', padding: '1px 6px', borderRadius: '999px' }}>
+                    Discharge Blocked
+                  </span>
+                  {showTempActiveSectionInDischarge ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                </span>
+              </button>
+
+              {showTempActiveSectionInDischarge && (
+                <div style={{ maxHeight: '190px', overflowY: 'auto', backgroundColor: '#ffffff', borderTop: '1px solid #fcd34d' }}>
+                  {wcTempActiveList.length === 0 ? (
+                    <div style={{ padding: '0.7rem', fontSize: '0.78rem', color: '#64748b', textAlign: 'center', fontWeight: 600 }}>
+                      No Temporary Active Patients found.
+                    </div>
+                  ) : (
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem', textAlign: 'left' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#fef9c3', color: '#78350f', borderBottom: '1px solid #fde047' }}>
+                          <th style={{ padding: '5px 7px' }}>IP Number</th>
+                          <th style={{ padding: '5px 7px' }}>Patient Name</th>
+                          <th style={{ padding: '5px 7px' }}>Destination Ward</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {wcTempActiveList.map((tp, idx) => {
+                          const destWard = tp.destinationWard || tp.newWardName || tp.previousWard || tp.wardName || 'Temporary Active';
+                          return (
+                            <tr
+                              key={tp.patientId || tp.ipNumber || idx}
+                              onClick={() => {
+                                setTempDischargeBlockedWarning({
+                                  ipNumber: tp.patientId || tp.ipNumber || '',
+                                  patientName: tp.patientName || '',
+                                  destinationWard: destWard
+                                });
+                              }}
+                              title="Click — Discharge Not Allowed for Temporary Active Patients"
+                              style={{ borderBottom: '1px solid #f1f5f9', cursor: 'pointer', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fffbeb' }}
+                            >
+                              <td style={{ padding: '5px 7px', fontWeight: 800, color: '#b45309', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                                {tp.patientId || tp.ipNumber}
+                              </td>
+                              <td style={{ padding: '5px 7px', fontWeight: 700, color: '#0f172a' }}>
+                                {tp.patientName || '—'}
+                              </td>
+                              <td style={{ padding: '5px 7px', fontWeight: 800, color: '#991b1b', whiteSpace: 'nowrap' }}>
+                                {destWard}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -4591,6 +4779,91 @@ export default function DischargeStandalonePage() {
             >
               OK
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* CENTRE SCREEN WARNING POPUP — DISCHARGE NOT ALLOWED (TEMPORARY ACTIVE PATIENT) */}
+      {tempDischargeBlockedWarning && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.72)',
+            zIndex: 10090,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              maxWidth: '480px',
+              width: '100%',
+              overflow: 'hidden',
+              border: '3px solid #dc2626',
+              boxShadow: '0 24px 55px rgba(0, 0, 0, 0.4)',
+              textAlign: 'center'
+            }}
+          >
+            <div style={{ backgroundColor: '#dc2626', color: '#ffffff', padding: '1rem 1.25rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
+              <AlertTriangle size={34} />
+              <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 900, letterSpacing: '0.6px' }}>
+                DISCHARGE NOT ALLOWED
+              </h3>
+            </div>
+
+            <div style={{ padding: '1.25rem 1.4rem', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <span style={{ display: 'inline-block', backgroundColor: '#fef3c7', color: '#92400e', border: '1.5px solid #f59e0b', padding: '4px 14px', borderRadius: '999px', fontSize: '0.84rem', fontWeight: 900 }}>
+                  Temporary Active Patient
+                </span>
+              </div>
+
+              {tempDischargeBlockedWarning.ipNumber && (
+                <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '8px 12px', fontSize: '0.86rem', fontWeight: 700, color: '#0f172a' }}>
+                  <span style={{ fontFamily: 'monospace', color: '#1d4ed8', fontWeight: 900 }}>{tempDischargeBlockedWarning.ipNumber}</span>
+                  {tempDischargeBlockedWarning.patientName ? ` — ${tempDischargeBlockedWarning.patientName}` : ''}
+                  {tempDischargeBlockedWarning.destinationWard ? (
+                    <div style={{ fontSize: '0.78rem', color: '#b45309', marginTop: '2px' }}>
+                      Destination Ward: {tempDischargeBlockedWarning.destinationWard}
+                    </div>
+                  ) : null}
+                </div>
+              )}
+
+              <p style={{ margin: 0, fontSize: '0.94rem', fontWeight: 700, color: '#1e293b', lineHeight: 1.5 }}>
+                This patient belongs to Temporary Active Patients and cannot be discharged through this module.
+              </p>
+
+              <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: '#991b1b', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '10px 12px', lineHeight: 1.55 }}>
+                இந்த நோயாளர் Temporary Active Patients பட்டியலில் உள்ளதால், இந்த Module மூலம் Discharge செய்ய அனுமதி இல்லை.
+              </p>
+
+              <button
+                type="button"
+                onClick={() => setTempDischargeBlockedWarning(null)}
+                style={{
+                  marginTop: '4px',
+                  width: '100%',
+                  padding: '0.75rem 1.5rem',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  fontSize: '1rem',
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                  letterSpacing: '0.5px',
+                  boxShadow: '0 4px 10px rgba(220, 38, 38, 0.35)'
+                }}
+              >
+                OK
+              </button>
+            </div>
           </div>
         </div>
       )}

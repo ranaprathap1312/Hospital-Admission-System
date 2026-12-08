@@ -504,6 +504,16 @@ public class PatientController {
                 documentCompletedDate, documentCompletedTime, documentPreparedBy
             );
             return ResponseEntity.ok(java.util.Collections.singletonMap("destinationId", destinationId));
+        } catch (IllegalStateException e) {
+            if (e.getMessage() != null && e.getMessage().contains("TEMPORARY_ACTIVE_DISCHARGE_BLOCKED")) {
+                java.util.Map<String, String> errBody = new java.util.HashMap<>();
+                errBody.put("errorCode", "TEMPORARY_ACTIVE_DISCHARGE_BLOCKED");
+                errBody.put("error", "This patient belongs to Temporary Active Patients and cannot be discharged through this module.");
+                errBody.put("tamilMessage", "இந்த நோயாளர் Temporary Active Patients பட்டியலில் உள்ளதால், இந்த Module மூலம் Discharge செய்ய அனுமதி இல்லை.");
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(errBody);
+            }
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(java.util.Collections.singletonMap("error", e.getMessage()));
         } catch (RuntimeException e) {
             System.err.println("Discharge error for patient " + patientId + ": " + e.getMessage());
             e.printStackTrace();
