@@ -2774,6 +2774,11 @@ public class PatientService {
 
     public java.util.Map<String, Object> portalSearchPatients(
             String scope, String field, String query, String sort, int page, int size) {
+        return portalSearchPatients(scope, field, query, sort, "ALL", page, size);
+    }
+
+    public java.util.Map<String, Object> portalSearchPatients(
+            String scope, String field, String query, String sort, String dateFilter, int page, int size) {
         java.util.Map<String, Object> result = new java.util.HashMap<>();
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(1, size), 200);
@@ -2901,6 +2906,26 @@ public class PatientService {
             }
         }
 
+        // Apply Discharge Table date filters (TODAY / THIS_MONTH) when searching discharge_entry
+        if (isDischarge && dateFilter != null && !dateFilter.trim().isEmpty()) {
+            String df = dateFilter.trim().toUpperCase();
+            java.time.LocalDate todayIst = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+            if ("TODAY".equals(df)) {
+                whereClause = whereClause.isEmpty()
+                        ? " WHERE CAST(discharge_date AS DATE) = ? "
+                        : whereClause + " AND CAST(discharge_date AS DATE) = ? ";
+                params.add(java.sql.Date.valueOf(todayIst));
+            } else if ("THIS_MONTH".equals(df)) {
+                java.time.LocalDate firstOfMonth = todayIst.withDayOfMonth(1);
+                java.time.LocalDate endOfMonth = todayIst.withDayOfMonth(todayIst.lengthOfMonth());
+                whereClause = whereClause.isEmpty()
+                        ? " WHERE CAST(discharge_date AS DATE) >= ? AND CAST(discharge_date AS DATE) <= ? "
+                        : whereClause + " AND CAST(discharge_date AS DATE) >= ? AND CAST(discharge_date AS DATE) <= ? ";
+                params.add(java.sql.Date.valueOf(firstOfMonth));
+                params.add(java.sql.Date.valueOf(endOfMonth));
+            }
+        }
+
         String orderBy;
         if ("LATEST".equalsIgnoreCase(sort)) {
             orderBy = " ORDER BY id DESC ";
@@ -2947,8 +2972,14 @@ public class PatientService {
                 norm.put("income", row.get("income"));
                 norm.put("address", row.get("address"));
                 norm.put("dischargeNumber", row.get("discharge_number"));
+                norm.put("dischargeType", row.get("discharge_type"));
                 norm.put("dischargeDate", row.get("discharge_date") != null ? row.get("discharge_date").toString() : "");
                 norm.put("dischargeTime", row.get("discharge_time") != null ? row.get("discharge_time").toString() : "");
+                norm.put("caseSheetFrom", row.get("case_sheet_from"));
+                norm.put("caseSheetTo", row.get("case_sheet_to"));
+                norm.put("boxNumber", row.get("box_number"));
+                norm.put("cupboardNumber", row.get("cupboard_number"));
+                norm.put("layerNumber", row.get("layer_number"));
                 norm.put("diagnosis", row.getOrDefault("diagnosis", row.get("summary")));
                 Object rawStatus = row.get("status");
                 norm.put("status", isDischarge ? "DISCHARGED" : (rawStatus != null && !rawStatus.toString().isBlank() ? rawStatus.toString() : "ADMITTED"));
@@ -2976,6 +3007,111 @@ public class PatientService {
         }
 
         return result;
+    }
+
+    private void ensureDischargeStorageColumns() {
+        String[] alters = new String[] {
+            "ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS case_sheet_from VARCHAR(100)",
+            "ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS case_sheet_to VARCHAR(100)",
+            "ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS box_number VARCHAR(50)",
+            "ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS cupboard_number VARCHAR(50)",
+            "ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS layer_number VARCHAR(50)"
+        };
+        for (String sql : alters) {
+            try {
+                jdbcTemplate.execute(sql);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    @Transactional
+    public java.util.Map<String, Object> saveDischargeRecordDetails(java.util.Map<String, Object> payload) {
+        ensureDischargeStorageColumns();
+
+        Object idObj = payload.get("id");
+        String patientId = payload.get("patientId") != null ? String.valueOf(payload.get("patientId")).trim() : "";
+        String patientName = payload.get("patientName") != null ? String.valueOf(payload.get("patientName")).trim() : "";
+        String ageStr = payload.get("age") != null ? String.valueOf(payload.get("age")).trim() : "";
+        String gender = payload.get("gender") != null ? String.valueOf(payload.get("gender")).trim() : "";
+        String motherName = payload.get("motherName") != null ? String.valueOf(payload.get("motherName")).trim() : "";
+        String address = payload.get("address") != null ? String.valueOf(payload.get("address")).trim() : "";
+        String dischargeDateStr = payload.get("dischargeDate") != null ? String.valueOf(payload.get("dischargeDate")).trim() : "";
+        String dischargeNumber = payload.get("dischargeNumber") != null ? String.valueOf(payload.get("dischargeNumber")).trim() : "";
+        String arNo = payload.get("arNo") != null ? String.valueOf(payload.get("arNo")).trim() : "";
+        String mobileNo = payload.get("mobileNo") != null ? String.valueOf(payload.get("mobileNo")).trim() : "";
+        String dischargeType = payload.get("dischargeType") != null ? String.valueOf(payload.get("dischargeType")).trim() : "";
+        String caseSheetFrom = payload.get("caseSheetFrom") != null ? String.valueOf(payload.get("caseSheetFrom")).trim() : "";
+        String caseSheetTo = payload.get("caseSheetTo") != null ? String.valueOf(payload.get("caseSheetTo")).trim() : "";
+        String boxNumber = payload.get("boxNumber") != null ? String.valueOf(payload.get("boxNumber")).trim() : "";
+        String cupboardNumber = payload.get("cupboardNumber") != null ? String.valueOf(payload.get("cupboardNumber")).trim() : "";
+        String layerNumber = payload.get("layerNumber") != null ? String.valueOf(payload.get("layerNumber")).trim() : "";
+
+        if (patientId.isEmpty() || patientName.isEmpty() || dischargeDateStr.isEmpty()
+                || dischargeNumber.isEmpty() || dischargeType.isEmpty()
+                || caseSheetFrom.isEmpty() || caseSheetTo.isEmpty()
+                || boxNumber.isEmpty() || cupboardNumber.isEmpty() || layerNumber.isEmpty()) {
+            throw new IllegalArgumentException("Please fill all mandatory Discharge Details, Case Sheet, and Storage Location fields.");
+        }
+
+        // Parse date (accept YYYY-MM-DD or DD-MM-YYYY)
+        java.time.LocalDate parsedDate;
+        if (dischargeDateStr.matches("^\\d{2}[-/]\\d{2}[-/]\\d{4}$")) {
+            String[] p = dischargeDateStr.split("[-/]");
+            parsedDate = java.time.LocalDate.of(Integer.parseInt(p[2]), Integer.parseInt(p[1]), Integer.parseInt(p[0]));
+        } else {
+            parsedDate = java.time.LocalDate.parse(dischargeDateStr.substring(0, 10));
+        }
+
+        Integer parsedAge = null;
+        if (!ageStr.isEmpty()) {
+            try { parsedAge = Integer.parseInt(ageStr.replaceAll("[^0-9]", "")); } catch (Exception ignored) {}
+        }
+
+        // Update existing record in-place by ID or custom_patient_id (prevents duplicate records)
+        int updated = 0;
+        if (idObj != null && String.valueOf(idObj).matches("^\\d+$")) {
+            Long rowId = Long.parseLong(String.valueOf(idObj));
+            updated = jdbcTemplate.update(
+                "UPDATE discharge_entry SET patient_name = ?, age = COALESCE(?, age), gender = ?, mother_name = ?, address = ?, "
+                    + "discharge_date = ?, discharge_number = ?, ar_no = ?, mobile_no = ?, discharge_type = ?, "
+                    + "case_sheet_from = ?, case_sheet_to = ?, box_number = ?, cupboard_number = ?, layer_number = ? "
+                    + "WHERE id = ?",
+                patientName, parsedAge, gender, motherName, address,
+                java.sql.Date.valueOf(parsedDate), dischargeNumber, arNo, mobileNo, dischargeType,
+                caseSheetFrom, caseSheetTo, boxNumber, cupboardNumber, layerNumber,
+                rowId
+            );
+        }
+        if (updated == 0) {
+            updated = jdbcTemplate.update(
+                "UPDATE discharge_entry SET patient_name = ?, age = COALESCE(?, age), gender = ?, mother_name = ?, address = ?, "
+                    + "discharge_date = ?, discharge_number = ?, ar_no = ?, mobile_no = ?, discharge_type = ?, "
+                    + "case_sheet_from = ?, case_sheet_to = ?, box_number = ?, cupboard_number = ?, layer_number = ? "
+                    + "WHERE custom_patient_id = ?",
+                patientName, parsedAge, gender, motherName, address,
+                java.sql.Date.valueOf(parsedDate), dischargeNumber, arNo, mobileNo, dischargeType,
+                caseSheetFrom, caseSheetTo, boxNumber, cupboardNumber, layerNumber,
+                patientId
+            );
+        }
+
+        if (updated == 0) {
+            throw new java.util.NoSuchElementException("Discharge record not found for IP Number: " + patientId);
+        }
+
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("success", true);
+        out.put("patientId", patientId);
+        out.put("patientName", patientName);
+        out.put("dischargeDate", parsedDate.toString());
+        out.put("dischargeNumber", dischargeNumber);
+        out.put("dischargeType", dischargeType);
+        out.put("caseSheetFrom", caseSheetFrom);
+        out.put("caseSheetTo", caseSheetTo);
+        out.put("boxNumber", boxNumber);
+        out.put("cupboardNumber", cupboardNumber);
+        out.put("layerNumber", layerNumber);
+        return out;
     }
 
     // =========================================================================

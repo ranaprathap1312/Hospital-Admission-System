@@ -268,14 +268,31 @@ public class PatientController {
             @org.springframework.web.bind.annotation.RequestParam(required = false) String field,
             @org.springframework.web.bind.annotation.RequestParam(required = false) String query,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "NAME_ASC") String sort,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "ALL") String dateFilter,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "50") int size) {
         try {
-            java.util.Map<String, Object> result = patientService.portalSearchPatients(scope, field, query, sort, page, size);
+            java.util.Map<String, Object> result = patientService.portalSearchPatients(scope, field, query, sort, dateFilter, page, size);
             return ResponseEntity.ok(result);
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    @PostMapping("/discharge-details/save")
+    public ResponseEntity<java.util.Map<String, Object>> saveDischargeDetails(
+            @RequestBody java.util.Map<String, Object> payload) {
+        try {
+            return ResponseEntity.ok(patientService.saveDischargeRecordDetails(payload));
+        } catch (IllegalArgumentException bad) {
+            return ResponseEntity.badRequest().body(java.util.Map.of("error", bad.getMessage()));
+        } catch (java.util.NoSuchElementException missing) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(java.util.Map.of("error", missing.getMessage()));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(java.util.Map.of("error", e.getMessage() != null ? e.getMessage() : "Failed to save discharge details"));
         }
     }
 

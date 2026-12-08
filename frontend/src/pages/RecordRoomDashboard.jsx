@@ -10,6 +10,7 @@ import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import tnLogo from '../../asserts/tn_logo.jpg';
+import CaseSheetReceivedPanel from '../components/recordroom/CaseSheetReceivedPanel';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -673,6 +674,7 @@ const RecordRoomDashboard = () => {
   const navItems = [
     { key: 'DASHBOARD', label: 'Dashboard', sub: '', icon: LayoutDashboard },
     { key: 'REGISTER_RECEIVING', label: 'Register Receiving', sub: '(பதிவு & Rack)', icon: ClipboardList },
+    { key: 'CASE_SHEET_RECEIVED', label: 'Patient Case Sheet Received', sub: '(மருத்துவச் சீட்டு பெறுதல்)', icon: BookOpen },
     { key: 'ACKNOWLEDGEMENT', label: 'Acknowledgement Letter', sub: '(ஒப்புதல்கடிதம்)', icon: FileText },
     { key: 'SEARCH', label: 'Search Register', sub: '(பதிவேடு தேடல்)', icon: Search },
     { key: 'REPORTS', label: 'Reports', sub: '(அறிக்கைகள்)', icon: FileSpreadsheet },
@@ -936,6 +938,11 @@ const RecordRoomDashboard = () => {
                 </button>
               </div>
             </div>
+          )}
+
+          {/* NEW: PATIENT CASE SHEET RECEIVED (2 -> 3 -> 4 -> 2 Receiving Data Entry) */}
+          {activeTab === 'CASE_SHEET_RECEIVED' && (
+            <CaseSheetReceivedPanel onClose={() => setActiveTab('REGISTER_RECEIVING')} />
           )}
 
           {/* B – RECORD ROOM DASHBOARD: RECEIVE & RACK ENTRY + REGISTERED RECORDS LIST */}
