@@ -262,6 +262,23 @@ public class PatientController {
         }
     }
 
+    @GetMapping("/portal-search")
+    public ResponseEntity<java.util.Map<String, Object>> portalSearchPatients(
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "ALL") String scope,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String field,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String query,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "NAME_ASC") String sort,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "50") int size) {
+        try {
+            java.util.Map<String, Object> result = patientService.portalSearchPatients(scope, field, query, sort, page, size);
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
     @GetMapping("/destination/{tableName}")
     public ResponseEntity<java.util.List<com.example.demo.entity.DischargeEntry>> getDestinationRecords(@org.springframework.web.bind.annotation.PathVariable String tableName) {
         try {

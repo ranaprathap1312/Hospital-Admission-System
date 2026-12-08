@@ -886,4 +886,96 @@ public class AssistantDatabaseService {
         result.put("message", "Database successfully restored into " + clean + " independent permanent storage.");
         return result;
     }
+
+    public List<Map<String, Object>> getLiveScopeBills() {
+        List<Map<String, Object>> all = new ArrayList<>();
+
+        List<Map<String, Object>> b1Pending = getPendingBills("B1");
+        b1Pending.forEach(b -> {
+            b.put("dashboardScope", "B1");
+            b.put("currentStatus", "Pending");
+        });
+        all.addAll(b1Pending);
+
+        List<Map<String, Object>> b1Paid = getPaidBills("B1");
+        b1Paid.forEach(b -> {
+            b.put("dashboardScope", "B1");
+            b.put("currentStatus", "Paid");
+        });
+        all.addAll(b1Paid);
+
+        List<Map<String, Object>> cmchisPending = getPendingBills("CMCHIS");
+        cmchisPending.forEach(b -> {
+            b.put("dashboardScope", "CMCHIS");
+            b.put("currentStatus", "Pending");
+        });
+        all.addAll(cmchisPending);
+
+        List<Map<String, Object>> cmchisPaid = getPaidBills("CMCHIS");
+        cmchisPaid.forEach(b -> {
+            b.put("dashboardScope", "CMCHIS");
+            b.put("currentStatus", "Paid");
+        });
+        all.addAll(cmchisPaid);
+
+        return all;
+    }
+
+    private String normalizeComparisonKey(String s) {
+        if (s == null) return "";
+        return s.trim().toUpperCase().replaceAll("[^A-Z0-9]", "");
+    }
+
+    public Map<String, Object> checkDuplicate(String companyName, String invoiceNo) {
+        return checkDuplicate("", companyName, invoiceNo);
+    }
+
+    public Map<String, Object> checkDuplicate(String companyCode, String companyName, String invoiceNo) {
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("duplicate", false);
+
+        if (invoiceNo == null || invoiceNo.trim().isEmpty()) {
+            return res;
+        }
+
+        String normInv = normalizeComparisonKey(invoiceNo);
+        String normCode = normalizeComparisonKey(companyCode);
+        String normComp = normalizeComparisonKey(companyName);
+
+        List<Map<String, Object>> scopeBills = getLiveScopeBills();
+        for (Map<String, Object> b : scopeBills) {
+            String bInv = normalizeComparisonKey(String.valueOf(b.getOrDefault("invoiceNo", "")));
+            if (normInv.isEmpty() || !normInv.equals(bInv)) {
+                continue;
+            }
+
+            String bCode = normalizeComparisonKey(String.valueOf(b.getOrDefault("companyCode", "")));
+            String bComp = normalizeComparisonKey(String.valueOf(b.getOrDefault("companyName", "")));
+
+            boolean matched = false;
+            if (!normCode.isEmpty() && !bCode.isEmpty()) {
+                matched = normCode.equals(bCode);
+            } else if (!normComp.isEmpty() && !bComp.isEmpty()) {
+                matched = normComp.contains(bComp) || bComp.contains(normComp);
+            } else {
+                matched = true;
+            }
+
+            if (matched) {
+                res.put("duplicate", true);
+                res.put("existingBillReferenceNo", b.getOrDefault("billRegisterNo", ""));
+                res.put("companyCode", b.getOrDefault("companyCode", ""));
+                res.put("supplierName", b.getOrDefault("companyName", ""));
+                res.put("invoiceNo", b.getOrDefault("invoiceNo", ""));
+                res.put("currentStatus", b.getOrDefault("currentStatus", "Pending"));
+                res.put("dashboardScope", b.getOrDefault("dashboardScope", ""));
+                res.put("billEntryDate", b.getOrDefault("brDate", b.getOrDefault("receivedDate", b.getOrDefault("invoiceDate", ""))));
+                res.put("paidDate", b.getOrDefault("paidDate", ""));
+                res.put("amount", b.getOrDefault("amount", 0));
+                res.put("rawBill", b);
+                return res;
+            }
+        }
+        return res;
+    }
 }

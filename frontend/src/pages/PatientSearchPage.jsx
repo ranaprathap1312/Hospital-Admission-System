@@ -11,13 +11,31 @@ import {
   Calendar,
   FileText,
   X,
-  RefreshCw,
-  ChevronLeft,
-  ChevronRight,
+  RotateCcw,
+  Eye,
+  Info,
   Printer
 } from 'lucide-react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
+const SEARCH_FIELDS = [
+  { value: '', label: '-- Select Field --' },
+  { value: 'patientId', label: 'IP Number / Patient ID' },
+  { value: 'patientName', label: 'Patient Name' },
+  { value: 'age', label: 'Age' },
+  { value: 'gender', label: 'Gender' },
+  { value: 'motherName', label: 'Relation Name' },
+  { value: 'wardName', label: 'Ward Name' },
+  { value: 'admissionDate', label: 'Admission Date' },
+  { value: 'mobileNo', label: 'Mobile Number' },
+  { value: 'arNo', label: 'AR Number' },
+  { value: 'aadharNo', label: 'Aadhar Number' },
+  { value: 'address', label: 'Address' },
+  { value: 'caseType', label: 'Case Type' },
+  { value: 'dischargeNumber', label: 'Discharge Number' },
+  { value: 'dischargeDate', label: 'Discharge Date' }
+];
 
 const formatDateDDMMYYYY = (val) => {
   if (!val) return '—';
@@ -27,61 +45,117 @@ const formatDateDDMMYYYY = (val) => {
   return s;
 };
 
+const formatIndianNumber = (n) => {
+  const num = Number(n || 0);
+  if (Number.isNaN(num)) return '0';
+  return num.toLocaleString('en-IN');
+};
+
 const PatientSearchPage = () => {
   const navigate = useNavigate();
+  const [searchTable, setSearchTable] = useState('ADMISSION'); // 'ADMISSION' | 'DISCHARGE'
   const [activeTab, setActiveTab] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'DISCHARGED'
+  const [selectedField, setSelectedField] = useState('');
   const [query, setQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [appliedField, setAppliedField] = useState('');
+  const [appliedQuery, setAppliedQuery] = useState('');
+  const [sortMode, setSortMode] = useState('NAME_ASC'); // 'NAME_ASC' | 'LATEST'
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(50);
   const [totalPages, setTotalPages] = useState(0);
-  const [totalElements, setTotalElements] = useState(0);
+  const [foundCount, setFoundCount] = useState(0);
+  const [totalRecords, setTotalRecords] = useState(0);
   const [selectedPatient, setSelectedPatient] = useState(null);
-  const pageSize = 50;
 
+  // Sync debounced live typing
   useEffect(() => {
     const t = setTimeout(() => {
-      setDebouncedQuery(query.trim());
+      setAppliedQuery(query.trim());
+      setAppliedField(selectedField);
       setPage(0);
     }, 300);
     return () => clearTimeout(t);
-  }, [query]);
+  }, [query, selectedField]);
+
+  const handleSearchTableRadio = (tbl) => {
+    setSearchTable(tbl);
+    if (tbl === 'DISCHARGE') {
+      setActiveTab('DISCHARGED');
+    } else if (activeTab === 'DISCHARGED') {
+      setActiveTab('ALL');
+    }
+    setPage(0);
+  };
+
+  const handleTabClick = (tab) => {
+    setActiveTab(tab);
+    if (tab === 'DISCHARGED') {
+      setSearchTable('DISCHARGE');
+    } else {
+      setSearchTable('ADMISSION');
+    }
+    setPage(0);
+  };
+
+  const handleFieldChange = (val) => {
+    setSelectedField(val);
+    if (val === 'dischargeNumber' || val === 'dischargeDate') {
+      setSearchTable('DISCHARGE');
+      setActiveTab('DISCHARGED');
+    }
+    setPage(0);
+  };
+
+  const handleClear = () => {
+    setSelectedField('');
+    setQuery('');
+    setAppliedField('');
+    setAppliedQuery('');
+    setPage(0);
+  };
 
   const fetchPatients = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
       const params = new URLSearchParams({
+        scope: activeTab,
+        sort: sortMode,
         page: String(page),
         size: String(pageSize)
       });
-      if (debouncedQuery) {
-        params.set('query', debouncedQuery);
-      }
+      if (appliedField) params.set('field', appliedField);
+      if (appliedQuery) params.set('query', appliedQuery);
 
-      let endpoint = `${API_BASE_URL}/api/patients/master-admissions/paginated`;
-      if (activeTab === 'ACTIVE') {
-        endpoint = `${API_BASE_URL}/api/patients/active/paginated`;
-      } else if (activeTab === 'DISCHARGED') {
-        endpoint = `${API_BASE_URL}/api/patients/discharge-entries/paginated`;
-      }
-
-      const res = await fetch(`${endpoint}?${params.toString()}`);
-      if (!res.ok) {
-        throw new Error(`Server returned HTTP ${res.status}`);
-      }
-      const data = await res.json();
-      if (Array.isArray(data)) {
-        setRows(data);
-        setTotalPages(1);
-        setTotalElements(data.length);
-      } else {
+      const res = await fetch(`${API_BASE_URL}/api/patients/portal-search?${params.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
         setRows(Array.isArray(data.content) ? data.content : []);
         setTotalPages(Number(data.totalPages || 0));
-        setTotalElements(Number(data.totalElements || 0));
+        setFoundCount(Number(data.foundCount ?? data.totalElements ?? 0));
+        setTotalRecords(Number(data.totalRecords ?? data.totalElements ?? 0));
+        return;
       }
+
+      // Graceful fallback to legacy paginated endpoints while backend deploys
+      const fallbackParams = new URLSearchParams({ page: String(page), size: String(pageSize) });
+      if (appliedQuery) fallbackParams.set('query', appliedQuery);
+      let fallbackUrl = `${API_BASE_URL}/api/patients/master-admissions/paginated`;
+      if (activeTab === 'ACTIVE') fallbackUrl = `${API_BASE_URL}/api/patients/active/paginated`;
+      if (activeTab === 'DISCHARGED') fallbackUrl = `${API_BASE_URL}/api/patients/discharge-entries/paginated`;
+
+      const fbRes = await fetch(`${fallbackUrl}?${fallbackParams.toString()}`);
+      if (!fbRes.ok) throw new Error(`Server returned HTTP ${fbRes.status}`);
+      const fbData = await fbRes.json();
+      const content = Array.isArray(fbData) ? fbData : (Array.isArray(fbData.content) ? fbData.content : []);
+      setRows(content);
+      setTotalPages(Array.isArray(fbData) ? 1 : Number(fbData.totalPages || 0));
+      const count = Array.isArray(fbData) ? content.length : Number(fbData.totalElements || 0);
+      setFoundCount(count);
+      setTotalRecords(count);
     } catch (err) {
       console.error('Patient search fetch error:', err);
       setError('நோயாளர் தகவல்களை ஏற்ற முடியவில்லை (Failed to load patient records).');
@@ -89,14 +163,16 @@ const PatientSearchPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [activeTab, debouncedQuery, page]);
+  }, [activeTab, appliedField, appliedQuery, sortMode, page, pageSize]);
 
   useEffect(() => {
     fetchPatients();
   }, [fetchPatients]);
 
-  const handleTabChange = (tab) => {
-    setActiveTab(tab);
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    setAppliedField(selectedField);
+    setAppliedQuery(query.trim());
     setPage(0);
   };
 
@@ -105,30 +181,46 @@ const PatientSearchPage = () => {
     const isDischarged = st.includes('DISCHARGE') || activeTab === 'DISCHARGED' || Boolean(p.dischargeDate);
     if (isDischarged) {
       return (
-        <span style={{ backgroundColor: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: '800' }}>
+        <span style={{ backgroundColor: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', padding: '3px 11px', borderRadius: '999px', fontSize: '11px', fontWeight: '800', letterSpacing: '0.3px', display: 'inline-block' }}>
           DISCHARGED
         </span>
       );
     }
     return (
-      <span style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac', padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: '800' }}>
+      <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '3px 11px', borderRadius: '999px', fontSize: '11px', fontWeight: '800', letterSpacing: '0.3px', display: 'inline-block' }}>
         ADMITTED
       </span>
     );
   };
 
+  // Compute numbered pagination buttons (window of up to 5 pages)
+  const getPageNumbers = () => {
+    if (totalPages <= 1) return [0];
+    const maxButtons = 5;
+    let start = Math.max(0, page - Math.floor(maxButtons / 2));
+    let end = Math.min(totalPages - 1, start + maxButtons - 1);
+    if (end - start + 1 < maxButtons) {
+      start = Math.max(0, end - maxButtons + 1);
+    }
+    const nums = [];
+    for (let i = start; i <= end; i += 1) nums.push(i);
+    return nums;
+  };
+
+  const isDischargeView = activeTab === 'DISCHARGED';
+
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#0f294a', padding: '1rem', fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" }}>
-      <div style={{ maxWidth: '1500px', margin: '0 auto', backgroundColor: '#ffffff', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 16px 40px rgba(0,0,0,0.28)' }}>
+    <div style={{ minHeight: '100vh', backgroundColor: '#dbeafe', background: 'linear-gradient(180deg, #e0f2fe 0%, #f1f5f9 100%)', padding: '0.75rem', fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" }}>
+      <div style={{ maxWidth: '1580px', margin: '0 auto', backgroundColor: '#ffffff', borderRadius: '12px', overflow: 'hidden', border: '1px solid #bfdbfe', boxShadow: '0 10px 30px rgba(15, 45, 92, 0.14)' }}>
         {/* Header */}
-        <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', padding: '1rem 1.5rem', backgroundColor: '#ffffff', borderBottom: '2px solid #e2e8f0' }}>
+        <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', padding: '0.85rem 1.4rem', backgroundColor: '#ffffff', borderBottom: '2px solid #e2e8f0' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <img src="/new_logo.jpg" alt="Logo" style={{ width: '48px', height: '48px', borderRadius: '50%', objectFit: 'cover' }} />
+            <img src="/new_logo.jpg" alt="Logo" style={{ width: '50px', height: '50px', borderRadius: '50%', objectFit: 'cover', border: '2px solid #e2e8f0' }} />
             <button
               type="button"
               onClick={() => navigate('/departments')}
               style={{
-                backgroundColor: '#004e92',
+                backgroundColor: '#1d4ed8',
                 color: '#ffffff',
                 border: 'none',
                 borderRadius: '8px',
@@ -138,7 +230,8 @@ const PatientSearchPage = () => {
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px'
+                gap: '6px',
+                boxShadow: '0 2px 6px rgba(29, 78, 216, 0.25)'
               }}
             >
               <ArrowLeft size={16} />
@@ -148,11 +241,11 @@ const PatientSearchPage = () => {
               type="button"
               onClick={() => navigate('/')}
               style={{
-                backgroundColor: '#f1f5f9',
-                color: '#0f172a',
+                backgroundColor: '#ffffff',
+                color: '#1e293b',
                 border: '1px solid #cbd5e1',
                 borderRadius: '8px',
-                padding: '0.5rem 0.9rem',
+                padding: '0.5rem 0.95rem',
                 fontSize: '0.85rem',
                 fontWeight: '700',
                 cursor: 'pointer',
@@ -167,260 +260,500 @@ const PatientSearchPage = () => {
           </div>
 
           <div style={{ textAlign: 'center', flex: 1 }}>
-            <h1 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '800', color: '#0b2545', letterSpacing: '0.4px' }}>
+            <h1 style={{ margin: 0, fontSize: '1.35rem', fontWeight: '900', color: '#0b2545', letterSpacing: '0.5px' }}>
               GOVERNMENT HOSPITAL, VIRUDHACHALAM
             </h1>
-            <p style={{ margin: '2px 0 0', fontSize: '0.82rem', fontWeight: '700', color: '#1d4ed8' }}>
+            <p style={{ margin: '2px 0 0', fontSize: '0.88rem', fontWeight: '800', color: '#1d4ed8' }}>
               PATIENT SEARCH PORTAL — நோயாளர் தேடல்
             </p>
           </div>
 
-          <div style={{ fontSize: '0.82rem', fontWeight: '700', color: '#334155', backgroundColor: '#eff6ff', border: '1px solid #93c5fd', borderRadius: '8px', padding: '0.45rem 0.85rem' }}>
-            Total Found: <span style={{ color: '#1d4ed8', fontSize: '0.95rem' }}>{totalElements}</span>
+          <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#334155', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.5rem 1rem', whiteSpace: 'nowrap' }}>
+            Total Records : <span style={{ color: '#1d4ed8', fontSize: '1.05rem', fontWeight: '900' }}>{formatIndianNumber(totalRecords)}</span>
           </div>
         </header>
 
-        {/* Search & Filter Toolbar */}
-        <div style={{ padding: '1.15rem 1.5rem', backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
-            <div style={{ position: 'relative', flex: '1 1 340px' }}>
-              <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search by IP No, Patient Name, Mobile No, Aadhar No, Ward, Address..."
-                autoFocus
-                style={{
-                  width: '100%',
-                  padding: '0.72rem 2.4rem 0.72rem 2.5rem',
-                  fontSize: '0.95rem',
-                  border: '2px solid #93c5fd',
-                  borderRadius: '8px',
-                  outline: 'none',
-                  backgroundColor: '#ffffff',
-                  color: '#0f172a',
-                  boxSizing: 'border-box'
-                }}
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  title="Clear search"
-                  style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'transparent', cursor: 'pointer', color: '#64748b', display: 'flex' }}
-                >
-                  <X size={17} />
-                </button>
-              )}
+        {/* Search Panel */}
+        <div style={{ padding: '1rem 1.4rem', backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {/* Row 1: Search Patient label + Field Selector + Input + Search + Clear */}
+          <form onSubmit={handleSearchSubmit} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '10px', padding: '10px 12px' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontWeight: '800', color: '#0f2d5c', fontSize: '0.92rem', padding: '0 6px', whiteSpace: 'nowrap' }}>
+              <Search size={18} color="#1d4ed8" />
+              <span>Search Patient (தேடல்)</span>
             </div>
 
+            <select
+              value={selectedField}
+              onChange={(e) => handleFieldChange(e.target.value)}
+              style={{
+                minWidth: '215px',
+                padding: '0.62rem 0.85rem',
+                fontSize: '0.9rem',
+                fontWeight: '700',
+                color: '#0f172a',
+                backgroundColor: '#ffffff',
+                border: '2px solid #93c5fd',
+                borderRadius: '8px',
+                outline: 'none',
+                cursor: 'pointer'
+              }}
+            >
+              {SEARCH_FIELDS.map((f) => (
+                <option key={f.value || 'ALL'} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                selectedField === 'admissionDate' || selectedField === 'dischargeDate'
+                  ? 'Enter date (DD-MM-YYYY or YYYY-MM-DD)...'
+                  : 'Enter search value... (எ.கா. IP No, Name, Mobile No...)'
+              }
+              autoFocus
+              style={{
+                flex: '1 1 280px',
+                padding: '0.64rem 0.95rem',
+                fontSize: '0.92rem',
+                border: '1.5px solid #93c5fd',
+                borderRadius: '8px',
+                outline: 'none',
+                backgroundColor: '#ffffff',
+                color: '#0f172a',
+                minWidth: '220px'
+              }}
+            />
+
             <button
-              type="button"
-              onClick={fetchPatients}
+              type="submit"
               disabled={loading}
               style={{
-                backgroundColor: '#2563eb',
+                backgroundColor: '#1d4ed8',
                 color: '#ffffff',
                 border: 'none',
                 borderRadius: '8px',
-                padding: '0.72rem 1.2rem',
+                padding: '0.64rem 1.3rem',
+                fontSize: '0.9rem',
+                fontWeight: '800',
+                cursor: loading ? 'wait' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: '0 2px 6px rgba(29, 78, 216, 0.25)'
+              }}
+            >
+              <Search size={16} />
+              <span>{loading ? 'Searching...' : 'Search'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleClear}
+              style={{
+                backgroundColor: '#ffffff',
+                color: '#334155',
+                border: '1.5px solid #cbd5e1',
+                borderRadius: '8px',
+                padding: '0.62rem 1.1rem',
                 fontSize: '0.88rem',
                 fontWeight: '700',
-                cursor: loading ? 'wait' : 'pointer',
+                cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '6px'
               }}
             >
-              <RefreshCw size={16} />
-              <span>{loading ? 'Searching...' : 'Search'}</span>
+              <RotateCcw size={15} />
+              <span>Clear</span>
             </button>
-          </div>
+          </form>
 
-          {/* Filter Tabs */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-            {[
-              { id: 'ALL', label: 'All Admissions (Master)' },
-              { id: 'ACTIVE', label: 'Currently Admitted (Active)' },
-              { id: 'DISCHARGED', label: 'Discharged Patients' }
-            ].map((t) => {
-              const active = activeTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => handleTabChange(t.id)}
-                  style={{
-                    padding: '0.45rem 1rem',
-                    borderRadius: '999px',
-                    border: active ? '2px solid #1d4ed8' : '1px solid #cbd5e1',
-                    backgroundColor: active ? '#1d4ed8' : '#ffffff',
-                    color: active ? '#ffffff' : '#334155',
-                    fontSize: '0.82rem',
-                    fontWeight: '700',
-                    cursor: 'pointer'
-                  }}
-                >
-                  {t.label}
-                </button>
-              );
-            })}
+          {/* Row 2: Search In Radios (Left) + Quick Filter Pills (Right) */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#0f2d5c' }}>Search In :</span>
+
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  padding: '0.4rem 0.9rem',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  fontSize: '0.86rem',
+                  fontWeight: '700',
+                  backgroundColor: searchTable === 'ADMISSION' ? '#dcfce7' : '#ffffff',
+                  color: searchTable === 'ADMISSION' ? '#166534' : '#334155',
+                  border: searchTable === 'ADMISSION' ? '1.5px solid #86efac' : '1px solid #cbd5e1'
+                }}
+              >
+                <input
+                  type="radio"
+                  name="searchTable"
+                  checked={searchTable === 'ADMISSION'}
+                  onChange={() => handleSearchTableRadio('ADMISSION')}
+                  style={{ accentColor: '#1d4ed8', cursor: 'pointer' }}
+                />
+                <span>Admission Table</span>
+              </label>
+
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  padding: '0.4rem 0.9rem',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  fontSize: '0.86rem',
+                  fontWeight: '700',
+                  backgroundColor: searchTable === 'DISCHARGE' ? '#ffe4e6' : '#fff1f2',
+                  color: searchTable === 'DISCHARGE' ? '#9f1239' : '#475569',
+                  border: searchTable === 'DISCHARGE' ? '1.5px solid #fda4af' : '1px solid #fecdd3'
+                }}
+              >
+                <input
+                  type="radio"
+                  name="searchTable"
+                  checked={searchTable === 'DISCHARGE'}
+                  onChange={() => handleSearchTableRadio('DISCHARGE')}
+                  style={{ accentColor: '#e11d48', cursor: 'pointer' }}
+                />
+                <span>Discharge Table</span>
+              </label>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              {[
+                { id: 'ALL', label: 'All Admissions (Master)' },
+                { id: 'ACTIVE', label: 'Currently Admitted (Active)' },
+                { id: 'DISCHARGED', label: 'Discharged Patients' }
+              ].map((t) => {
+                const active = activeTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => handleTabClick(t.id)}
+                    style={{
+                      padding: '0.46rem 1.05rem',
+                      borderRadius: '999px',
+                      border: active ? '1.5px solid #1d4ed8' : '1px solid #cbd5e1',
+                      backgroundColor: active ? '#1d4ed8' : '#ffffff',
+                      color: active ? '#ffffff' : '#1e293b',
+                      fontSize: '0.84rem',
+                      fontWeight: '700',
+                      cursor: 'pointer',
+                      boxShadow: active ? '0 2px 6px rgba(29, 78, 216, 0.25)' : 'none'
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
         {/* Error */}
         {error && (
-          <div style={{ margin: '1rem 1.5rem 0', padding: '0.8rem 1rem', backgroundColor: '#fef2f2', border: '1px solid #fca5a5', borderRadius: '8px', color: '#991b1b', fontWeight: '600', fontSize: '0.88rem' }}>
+          <div style={{ margin: '0.85rem 1.4rem 0', padding: '0.75rem 1rem', backgroundColor: '#fef2f2', border: '1px solid #fca5a5', borderRadius: '8px', color: '#991b1b', fontWeight: '600', fontSize: '0.88rem' }}>
             ❌ {error}
           </div>
         )}
 
-        {/* Table */}
-        <div style={{ padding: '1rem 1.5rem', overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left' }}>
-            <thead>
-              <tr style={{ backgroundColor: '#0b2545', color: '#ffffff' }}>
-                <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>IP No</th>
-                <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Patient Name</th>
-                <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Age / Gender</th>
-                <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Relation</th>
-                <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Ward</th>
-                <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Adm. Date</th>
-                {activeTab === 'DISCHARGED' && <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Discharge Date</th>}
-                <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Mobile</th>
-                <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Status</th>
-                <th style={{ padding: '10px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={activeTab === 'DISCHARGED' ? 10 : 9} style={{ padding: '2.5rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
-                    Loading patient records...
-                  </td>
+        {/* Section Banner + Table */}
+        <div style={{ padding: '0.9rem 1.4rem 1.2rem' }}>
+          {/* Blue Banner */}
+          <div style={{ background: 'linear-gradient(90deg, #0f3b7a 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.6rem 1rem', borderRadius: '8px 8px 0 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            <div style={{ fontWeight: '800', fontSize: '0.95rem', letterSpacing: '0.2px' }}>
+              {isDischargeView
+                ? 'Discharge Records — நோயாளர் விடுவிப்பு பதிவுகள்'
+                : activeTab === 'ACTIVE'
+                  ? 'Currently Admitted Patients — தற்போது உள்நோயாளர்கள்'
+                  : 'Admission Records — நோயாளர் சேர்க்கை பதிவுகள்'}
+            </div>
+            <div style={{ backgroundColor: '#ffffff', color: '#0f2d5c', padding: '0.25rem 0.85rem', borderRadius: '6px', fontSize: '0.82rem', fontWeight: '800' }}>
+              Found : <span style={{ color: '#1d4ed8' }}>{formatIndianNumber(foundCount)}</span> Records
+            </div>
+          </div>
+
+          {/* Data Table */}
+          <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderTop: 'none', borderRadius: '0 0 8px 8px' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#0f2d5c', color: '#ffffff' }}>
+                  <th style={{ padding: '10px 10px', textAlign: 'center', width: '56px', whiteSpace: 'nowrap' }}>Sl.No</th>
+                  <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>IP Number</th>
+                  <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Patient Name</th>
+                  <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Age / Gender</th>
+                  <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Relation Name</th>
+                  <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Ward</th>
+                  <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Admission Date</th>
+                  {isDischargeView && <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Discharge No</th>}
+                  {isDischargeView && <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Discharge Date</th>}
+                  <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Mobile No</th>
+                  <th style={{ padding: '10px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>Status</th>
+                  <th style={{ padding: '10px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>Action</th>
                 </tr>
-              ) : rows.length === 0 ? (
-                <tr>
-                  <td colSpan={activeTab === 'DISCHARGED' ? 10 : 9} style={{ padding: '2.5rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
-                    No matching patients found. Try searching by IP Number, Name, Mobile, or Ward.
-                  </td>
-                </tr>
-              ) : (
-                rows.map((p, idx) => (
-                  <tr
-                    key={p.id || `${p.patientId}-${idx}`}
-                    onClick={() => setSelectedPatient(p)}
-                    style={{
-                      borderBottom: '1px solid #e2e8f0',
-                      backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <td style={{ padding: '9px 12px', fontWeight: '800', color: '#1d4ed8', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
-                      {p.patientId || '—'}
-                    </td>
-                    <td style={{ padding: '9px 12px', fontWeight: '700', color: '#0f172a' }}>
-                      {p.patientName || '—'}
-                    </td>
-                    <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', color: '#334155' }}>
-                      {p.age != null && p.age !== '' ? `${p.age} Y` : '—'} / {p.gender || '—'}
-                    </td>
-                    <td style={{ padding: '9px 12px', color: '#475569' }}>
-                      {p.motherName || p.relationName || '—'}
-                    </td>
-                    <td style={{ padding: '9px 12px', fontWeight: '600', color: '#0f172a' }}>
-                      {p.wardName || '—'}
-                    </td>
-                    <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', color: '#334155' }}>
-                      {formatDateDDMMYYYY(p.admissionDate)}
-                    </td>
-                    {activeTab === 'DISCHARGED' && (
-                      <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', color: '#92400e', fontWeight: '600' }}>
-                        {formatDateDDMMYYYY(p.dischargeDate)}
-                      </td>
-                    )}
-                    <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', color: '#334155' }}>
-                      {p.mobileNo || '—'}
-                    </td>
-                    <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
-                      {getStatusBadge(p)}
-                    </td>
-                    <td style={{ padding: '9px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedPatient(p);
-                        }}
-                        style={{
-                          backgroundColor: '#eff6ff',
-                          color: '#1d4ed8',
-                          border: '1px solid #93c5fd',
-                          borderRadius: '6px',
-                          padding: '4px 10px',
-                          fontSize: '0.78rem',
-                          fontWeight: '700',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        View
-                      </button>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan={isDischargeView ? 12 : 10} style={{ padding: '2.5rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
+                      Loading patient records...
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={isDischargeView ? 12 : 10} style={{ padding: '2.5rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
+                      No matching patients found. Try another field or search value.
+                    </td>
+                  </tr>
+                ) : (
+                  rows.map((p, idx) => (
+                    <tr
+                      key={p.id || `${p.patientId}-${idx}`}
+                      onClick={() => setSelectedPatient(p)}
+                      style={{
+                        borderBottom: '1px solid #e2e8f0',
+                        backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '700', color: '#475569' }}>
+                        {page * pageSize + idx + 1}
+                      </td>
+                      <td style={{ padding: '8px 12px', whiteSpace: 'nowrap' }}>
+                        <span style={{ backgroundColor: '#fef9c3', color: '#1d4ed8', fontWeight: '800', fontFamily: 'monospace', fontSize: '0.88rem', padding: '3px 8px', borderRadius: '6px', display: 'inline-block' }}>
+                          {p.patientId || '—'}
+                        </span>
+                      </td>
+                      <td style={{ padding: '8px 12px' }}>
+                        <span style={{ backgroundColor: '#fce7f3', color: '#0f172a', fontWeight: '800', padding: '3px 10px', borderRadius: '6px', display: 'inline-block' }}>
+                          {p.patientName || '—'}
+                        </span>
+                      </td>
+                      <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', color: '#1e293b', fontWeight: '600' }}>
+                        {p.age != null && p.age !== '' ? `${p.age} Y` : '—'} / {p.gender || '—'}
+                      </td>
+                      <td style={{ padding: '8px 12px', color: '#334155', fontWeight: '500' }}>
+                        {p.motherName || p.relationName || '—'}
+                      </td>
+                      <td style={{ padding: '8px 12px', fontWeight: '800', color: '#0f2d5c', whiteSpace: 'nowrap' }}>
+                        {p.wardName || '—'}
+                      </td>
+                      <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', color: '#1e293b', fontWeight: '600' }}>
+                        {formatDateDDMMYYYY(p.admissionDate)}
+                      </td>
+                      {isDischargeView && (
+                        <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', color: '#7c2d12', fontWeight: '700', fontFamily: 'monospace' }}>
+                          {p.dischargeNumber || '—'}
+                        </td>
+                      )}
+                      {isDischargeView && (
+                        <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', color: '#92400e', fontWeight: '700' }}>
+                          {formatDateDDMMYYYY(p.dischargeDate)}
+                        </td>
+                      )}
+                      <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', color: '#1e293b', fontWeight: '600' }}>
+                        {p.mobileNo || '—'}
+                      </td>
+                      <td style={{ padding: '8px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        {getStatusBadge(p)}
+                      </td>
+                      <td style={{ padding: '8px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedPatient(p);
+                          }}
+                          style={{
+                            backgroundColor: '#1d4ed8',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '5px 12px',
+                            fontSize: '0.78rem',
+                            fontWeight: '700',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            boxShadow: '0 1px 3px rgba(29, 78, 216, 0.3)'
+                          }}
+                        >
+                          <Eye size={14} />
+                          <span>View Details</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
 
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid #e2e8f0' }}>
-              <span style={{ fontSize: '0.84rem', color: '#475569', fontWeight: '600' }}>
-                Page {page + 1} of {totalPages} ({totalElements} records)
+          {/* Footer: Sort Info + Records Per Page + Numbered Pagination */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginTop: '0.9rem', paddingTop: '0.75rem', borderTop: '1px solid #e2e8f0' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setSortMode((prev) => (prev === 'NAME_ASC' ? 'LATEST' : 'NAME_ASC'));
+                setPage(0);
+              }}
+              title="Click to toggle sort order"
+              style={{
+                background: 'transparent',
+                border: 'none',
+                padding: 0,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                fontSize: '0.84rem',
+                fontWeight: '700',
+                color: '#0f2d5c'
+              }}
+            >
+              <Info size={16} color="#1d4ed8" />
+              <span>
+                Sorted by :{' '}
+                {sortMode === 'NAME_ASC'
+                  ? 'Patient Name (A - Z)  |  Then IP Number (Ascending)'
+                  : 'Latest Records First (ID Descending)'}
               </span>
-              <div style={{ display: 'flex', gap: '8px' }}>
+            </button>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', fontWeight: '700', color: '#334155' }}>
+                <span>Records per page :</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPage(0);
+                  }}
+                  style={{
+                    padding: '4px 8px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    fontWeight: '700',
+                    color: '#0f172a',
+                    backgroundColor: '#ffffff',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {[25, 50, 100, 200].map((sz) => (
+                    <option key={sz} value={sz}>{sz}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                 <button
                   type="button"
                   disabled={page <= 0 || loading}
-                  onClick={() => setPage((prev) => Math.max(0, prev - 1))}
+                  onClick={() => setPage(0)}
                   style={{
-                    padding: '0.45rem 0.9rem',
+                    padding: '5px 9px',
                     borderRadius: '6px',
                     border: '1px solid #cbd5e1',
                     backgroundColor: page <= 0 ? '#f1f5f9' : '#ffffff',
                     color: page <= 0 ? '#94a3b8' : '#0f172a',
                     cursor: page <= 0 ? 'not-allowed' : 'pointer',
                     fontWeight: '700',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px'
+                    fontSize: '0.82rem'
                   }}
                 >
-                  <ChevronLeft size={16} /> Prev
+                  «
                 </button>
+                <button
+                  type="button"
+                  disabled={page <= 0 || loading}
+                  onClick={() => setPage((prev) => Math.max(0, prev - 1))}
+                  style={{
+                    padding: '5px 9px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    backgroundColor: page <= 0 ? '#f1f5f9' : '#ffffff',
+                    color: page <= 0 ? '#94a3b8' : '#0f172a',
+                    cursor: page <= 0 ? 'not-allowed' : 'pointer',
+                    fontWeight: '700',
+                    fontSize: '0.82rem'
+                  }}
+                >
+                  ‹
+                </button>
+
+                {getPageNumbers().map((num) => {
+                  const isCurrent = num === page;
+                  return (
+                    <button
+                      key={num}
+                      type="button"
+                      disabled={loading}
+                      onClick={() => setPage(num)}
+                      style={{
+                        minWidth: '32px',
+                        padding: '5px 9px',
+                        borderRadius: '6px',
+                        border: isCurrent ? '1px solid #1d4ed8' : '1px solid #cbd5e1',
+                        backgroundColor: isCurrent ? '#1d4ed8' : '#ffffff',
+                        color: isCurrent ? '#ffffff' : '#0f172a',
+                        cursor: 'pointer',
+                        fontWeight: '800',
+                        fontSize: '0.82rem'
+                      }}
+                    >
+                      {num + 1}
+                    </button>
+                  );
+                })}
+
                 <button
                   type="button"
                   disabled={page + 1 >= totalPages || loading}
                   onClick={() => setPage((prev) => prev + 1)}
                   style={{
-                    padding: '0.45rem 0.9rem',
+                    padding: '5px 9px',
                     borderRadius: '6px',
                     border: '1px solid #cbd5e1',
                     backgroundColor: page + 1 >= totalPages ? '#f1f5f9' : '#ffffff',
                     color: page + 1 >= totalPages ? '#94a3b8' : '#0f172a',
                     cursor: page + 1 >= totalPages ? 'not-allowed' : 'pointer',
                     fontWeight: '700',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px'
+                    fontSize: '0.82rem'
                   }}
                 >
-                  Next <ChevronRight size={16} />
+                  ›
+                </button>
+                <button
+                  type="button"
+                  disabled={page + 1 >= totalPages || loading}
+                  onClick={() => setPage(Math.max(0, totalPages - 1))}
+                  style={{
+                    padding: '5px 9px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    backgroundColor: page + 1 >= totalPages ? '#f1f5f9' : '#ffffff',
+                    color: page + 1 >= totalPages ? '#94a3b8' : '#0f172a',
+                    cursor: page + 1 >= totalPages ? 'not-allowed' : 'pointer',
+                    fontWeight: '700',
+                    fontSize: '0.82rem'
+                  }}
+                >
+                  »
                 </button>
               </div>
             </div>
-          )}
+          </div>
         </div>
       </div>
 
@@ -431,7 +764,7 @@ const PatientSearchPage = () => {
           style={{
             position: 'fixed',
             inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.7)',
+            backgroundColor: 'rgba(15, 23, 42, 0.72)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -444,19 +777,19 @@ const PatientSearchPage = () => {
             style={{
               backgroundColor: '#ffffff',
               borderRadius: '12px',
-              maxWidth: '680px',
+              maxWidth: '700px',
               width: '100%',
               overflow: 'hidden',
               boxShadow: '0 20px 50px rgba(0,0,0,0.35)'
             }}
           >
-            <div style={{ backgroundColor: '#0b2545', color: '#ffffff', padding: '1rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ backgroundColor: '#0f2d5c', color: '#ffffff', padding: '1rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <User size={18} />
                   {selectedPatient.patientName || 'Patient Record'}
                 </h3>
-                <div style={{ fontSize: '0.8rem', color: '#bae6fd', marginTop: '2px', fontFamily: 'monospace', fontWeight: '700' }}>
+                <div style={{ fontSize: '0.82rem', color: '#fde047', marginTop: '2px', fontFamily: 'monospace', fontWeight: '800' }}>
                   IP No: {selectedPatient.patientId || '—'}
                 </div>
               </div>
@@ -471,17 +804,20 @@ const PatientSearchPage = () => {
 
             <div style={{ padding: '1.25rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', fontSize: '0.88rem' }}>
               <div><strong>Age / Gender:</strong> {selectedPatient.age ?? '—'} / {selectedPatient.gender || '—'}</div>
-              <div><strong>Relation &amp; Name:</strong> {selectedPatient.motherName || '—'}</div>
+              <div><strong>Relation Name:</strong> {selectedPatient.motherName || '—'}</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}><Bed size={15} color="#1d4ed8" /> <strong>Ward:</strong> {selectedPatient.wardName || '—'}</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}><Calendar size={15} color="#1d4ed8" /> <strong>Admission Date:</strong> {formatDateDDMMYYYY(selectedPatient.admissionDate)}</div>
               <div><strong>Admission Time:</strong> {selectedPatient.admissionTime || '—'}</div>
+              {selectedPatient.dischargeNumber && (
+                <div><strong>Discharge No:</strong> {selectedPatient.dischargeNumber}</div>
+              )}
               {selectedPatient.dischargeDate && (
                 <div><strong>Discharge Date:</strong> {formatDateDDMMYYYY(selectedPatient.dischargeDate)}</div>
               )}
               <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}><Phone size={15} color="#16a34a" /> <strong>Mobile:</strong> {selectedPatient.mobileNo || '—'}</div>
               <div><strong>Aadhar No:</strong> {selectedPatient.aadharNo || '—'}</div>
               <div><strong>Case Type:</strong> {selectedPatient.caseType || '—'}</div>
-              <div><strong>OP No / AR No:</strong> {selectedPatient.opNo || '—'} / {selectedPatient.arNo || '—'}</div>
+              <div><strong>AR No / OP No:</strong> {selectedPatient.arNo || '—'} / {selectedPatient.opNo || '—'}</div>
               <div><strong>Occupation:</strong> {selectedPatient.occupation || '—'}</div>
               <div><strong>Income:</strong> {selectedPatient.income || '—'}</div>
               <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'flex-start', gap: '5px' }}>
@@ -491,7 +827,7 @@ const PatientSearchPage = () => {
               {selectedPatient.diagnosis && (
                 <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'flex-start', gap: '5px' }}>
                   <FileText size={15} color="#7c3aed" style={{ marginTop: '2px', flexShrink: 0 }} />
-                  <span><strong>Diagnosis:</strong> {selectedPatient.diagnosis}</span>
+                  <span><strong>Diagnosis / Summary:</strong> {selectedPatient.diagnosis}</span>
                 </div>
               )}
             </div>
@@ -502,14 +838,14 @@ const PatientSearchPage = () => {
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.45rem 1rem', fontSize: '0.82rem', fontWeight: '700', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.48rem 1.05rem', fontSize: '0.82rem', fontWeight: '700', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                 >
                   <Printer size={15} /> Print
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedPatient(null)}
-                  style={{ backgroundColor: '#475569', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.45rem 1rem', fontSize: '0.82rem', fontWeight: '700', cursor: 'pointer' }}
+                  style={{ backgroundColor: '#475569', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.48rem 1.05rem', fontSize: '0.82rem', fontWeight: '700', cursor: 'pointer' }}
                 >
                   Close
                 </button>

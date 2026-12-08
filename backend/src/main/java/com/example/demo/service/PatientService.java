@@ -2749,6 +2749,212 @@ public class PatientService {
         return result;
     }
 
+    public java.util.Map<String, Object> portalSearchPatients(
+            String scope, String field, String query, String sort, int page, int size) {
+        java.util.Map<String, Object> result = new java.util.HashMap<>();
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 200);
+        int offset = safePage * safeSize;
+
+        String cleanField = field == null ? "" : field.trim().toLowerCase();
+        String cleanQuery = query == null ? "" : query.trim();
+
+        String table = "master_admission_table_of_patients";
+        boolean isDischarge = false;
+        if ("ACTIVE".equalsIgnoreCase(scope)) {
+            table = "active_patients";
+        } else if ("DISCHARGED".equalsIgnoreCase(scope) || "DISCHARGE".equalsIgnoreCase(scope)
+                || "dischargenumber".equals(cleanField) || "discharge_number".equals(cleanField)
+                || "dischargedate".equals(cleanField) || "discharge_date".equals(cleanField)) {
+            table = "discharge_entry";
+            isDischarge = true;
+        }
+
+        String idCol = isDischarge ? "custom_patient_id" : "patient_id";
+        String wardCol = isDischarge ? "discharge_ward" : "ward_name";
+
+        String colName = null;
+        if (!cleanField.isEmpty() && !"all".equals(cleanField)) {
+            switch (cleanField) {
+                case "patientid":
+                case "patient_id":
+                case "ipno":
+                    colName = idCol;
+                    break;
+                case "patientname":
+                case "patient_name":
+                case "name":
+                    colName = "patient_name";
+                    break;
+                case "age":
+                    colName = "age";
+                    break;
+                case "gender":
+                    colName = "gender";
+                    break;
+                case "mothername":
+                case "mother_name":
+                case "relationname":
+                    colName = "mother_name";
+                    break;
+                case "wardname":
+                case "ward_name":
+                case "ward":
+                    colName = wardCol;
+                    break;
+                case "admissiondate":
+                case "admission_date":
+                    colName = "admission_date";
+                    break;
+                case "mobileno":
+                case "mobile_no":
+                case "mobile":
+                    colName = "mobile_no";
+                    break;
+                case "arno":
+                case "ar_no":
+                    colName = "ar_no";
+                    break;
+                case "aadharno":
+                case "aadhar_no":
+                    colName = "aadhar_no";
+                    break;
+                case "address":
+                    colName = "address";
+                    break;
+                case "casetype":
+                case "case_type":
+                    colName = "case_type";
+                    break;
+                case "dischargenumber":
+                case "discharge_number":
+                    colName = "discharge_number";
+                    break;
+                case "dischargedate":
+                case "discharge_date":
+                    colName = "discharge_date";
+                    break;
+                default:
+                    colName = null;
+            }
+        }
+
+        // Normalize DD-MM-YYYY or DD/MM/YYYY to YYYY-MM-DD when searching date columns
+        String effectiveQuery = cleanQuery;
+        if (("admission_date".equals(colName) || "discharge_date".equals(colName))
+                && cleanQuery.matches("^\\d{2}[-/]\\d{2}[-/]\\d{4}$")) {
+            String[] parts = cleanQuery.split("[-/]");
+            effectiveQuery = parts[2] + "-" + parts[1] + "-" + parts[0];
+        }
+
+        String whereClause = "";
+        java.util.List<Object> params = new java.util.ArrayList<>();
+        if (!effectiveQuery.isEmpty()) {
+            String likePattern = "%" + effectiveQuery.toLowerCase() + "%";
+            if (colName != null) {
+                whereClause = " WHERE LOWER(COALESCE(CAST(" + colName + " AS VARCHAR), '')) LIKE ? ";
+                params.add(likePattern);
+            } else {
+                StringBuilder sb = new StringBuilder(" WHERE (");
+                sb.append("LOWER(COALESCE(CAST(").append(idCol).append(" AS VARCHAR), '')) LIKE ? OR ");
+                sb.append("LOWER(COALESCE(CAST(patient_name AS VARCHAR), '')) LIKE ? OR ");
+                sb.append("LOWER(COALESCE(CAST(mobile_no AS VARCHAR), '')) LIKE ? OR ");
+                sb.append("LOWER(COALESCE(CAST(aadhar_no AS VARCHAR), '')) LIKE ? OR ");
+                sb.append("LOWER(COALESCE(CAST(").append(wardCol).append(" AS VARCHAR), '')) LIKE ? OR ");
+                sb.append("LOWER(COALESCE(CAST(mother_name AS VARCHAR), '')) LIKE ? OR ");
+                sb.append("LOWER(COALESCE(CAST(address AS VARCHAR), '')) LIKE ? OR ");
+                sb.append("LOWER(COALESCE(CAST(ar_no AS VARCHAR), '')) LIKE ? OR ");
+                sb.append("LOWER(COALESCE(CAST(case_type AS VARCHAR), '')) LIKE ?");
+                int paramCount = 9;
+                if (isDischarge) {
+                    sb.append(" OR LOWER(COALESCE(CAST(discharge_number AS VARCHAR), '')) LIKE ?");
+                    paramCount = 10;
+                }
+                sb.append(") ");
+                whereClause = sb.toString();
+                for (int i = 0; i < paramCount; i++) {
+                    params.add(likePattern);
+                }
+            }
+        }
+
+        String orderBy;
+        if ("LATEST".equalsIgnoreCase(sort)) {
+            orderBy = " ORDER BY id DESC ";
+        } else {
+            // Default: Patient Name (A - Z) | Then IP Number (Ascending)
+            orderBy = " ORDER BY LOWER(COALESCE(patient_name, '')) ASC, COALESCE(CAST(" + idCol + " AS VARCHAR), '') ASC ";
+        }
+
+        try {
+            Long totalRecordsObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + table, Long.class);
+            long totalRecords = totalRecordsObj != null ? totalRecordsObj : 0L;
+
+            Long foundCountObj = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM " + table + whereClause,
+                    Long.class,
+                    params.toArray());
+            long foundCount = foundCountObj != null ? foundCountObj : 0L;
+
+            java.util.List<Object> dataParams = new java.util.ArrayList<>(params);
+            dataParams.add(safeSize);
+            dataParams.add(offset);
+
+            String dataSql = "SELECT * FROM " + table + whereClause + orderBy + " LIMIT ? OFFSET ?";
+            java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.queryForList(dataSql, dataParams.toArray());
+
+            java.util.List<java.util.Map<String, Object>> content = new java.util.ArrayList<>();
+            for (java.util.Map<String, Object> row : rows) {
+                java.util.Map<String, Object> norm = new java.util.HashMap<>();
+                norm.put("id", row.get("id"));
+                norm.put("patientId", row.getOrDefault("patient_id", row.get("custom_patient_id")));
+                norm.put("patientName", row.get("patient_name"));
+                norm.put("age", row.get("age"));
+                norm.put("gender", row.get("gender"));
+                norm.put("motherName", row.get("mother_name"));
+                norm.put("wardName", row.getOrDefault("ward_name", row.getOrDefault("discharge_ward", row.get("admission_ward"))));
+                norm.put("admissionDate", row.get("admission_date") != null ? row.get("admission_date").toString() : "");
+                norm.put("admissionTime", row.get("admission_time") != null ? row.get("admission_time").toString() : "");
+                norm.put("mobileNo", row.get("mobile_no"));
+                norm.put("aadharNo", row.get("aadhar_no"));
+                norm.put("arNo", row.get("ar_no"));
+                norm.put("opNo", row.get("op_no"));
+                norm.put("caseType", row.get("case_type"));
+                norm.put("occupation", row.get("occupation"));
+                norm.put("income", row.get("income"));
+                norm.put("address", row.get("address"));
+                norm.put("dischargeNumber", row.get("discharge_number"));
+                norm.put("dischargeDate", row.get("discharge_date") != null ? row.get("discharge_date").toString() : "");
+                norm.put("dischargeTime", row.get("discharge_time") != null ? row.get("discharge_time").toString() : "");
+                norm.put("diagnosis", row.getOrDefault("diagnosis", row.get("summary")));
+                Object rawStatus = row.get("status");
+                norm.put("status", isDischarge ? "DISCHARGED" : (rawStatus != null && !rawStatus.toString().isBlank() ? rawStatus.toString() : "ADMITTED"));
+                content.add(norm);
+            }
+
+            int totalPages = (int) Math.ceil((double) foundCount / (double) safeSize);
+            result.put("totalRecords", totalRecords);
+            result.put("foundCount", foundCount);
+            result.put("totalElements", foundCount);
+            result.put("totalPages", totalPages);
+            result.put("page", safePage);
+            result.put("size", safeSize);
+            result.put("content", content);
+        } catch (Exception e) {
+            System.err.println("Error executing portalSearchPatients on " + table + ": " + e.getMessage());
+            result.put("totalRecords", 0);
+            result.put("foundCount", 0);
+            result.put("totalElements", 0);
+            result.put("totalPages", 0);
+            result.put("page", safePage);
+            result.put("size", safeSize);
+            result.put("content", java.util.Collections.emptyList());
+            result.put("error", e.getMessage());
+        }
+
+        return result;
+    }
+
     // =========================================================================
     // WARD ID MAPPING, ACTIVE PATIENTS BY WARD, AND ATOMIC WARD TRANSFER LOGIC
     // =========================================================================
