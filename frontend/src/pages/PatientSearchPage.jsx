@@ -519,7 +519,7 @@ const PatientSearchPage = () => {
                   rows.map((p, idx) => (
                     <tr
                       key={p.id || `${p.patientId}-${idx}`}
-                      onClick={() => setSelectedPatient(p)}
+                      onClick={() => navigate(`/discharge-summary-entry/${encodeURIComponent(p.patientId || '')}`, { state: { patient: p } })}
                       style={{
                         borderBottom: '1px solid #e2e8f0',
                         backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
@@ -572,7 +572,7 @@ const PatientSearchPage = () => {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setSelectedPatient(p);
+                            navigate(`/discharge-summary-entry/${encodeURIComponent(p.patientId || '')}`, { state: { patient: p } });
                           }}
                           style={{
                             backgroundColor: '#1d4ed8',

@@ -54,6 +54,7 @@ import DietItemsReceivedPage from './pages/DietItemsReceivedPage';
 import WardDietBookPage from './pages/WardDietBookPage';
 import OpRegistrationPage from './pages/OpRegistrationPage';
 import PatientSearchPage from './pages/PatientSearchPage';
+import DischargeSummaryEntryPage from './pages/DischargeSummaryEntryPage';
 import { useAutoLogout } from './hooks/useAutoLogout';
 import { DialogProvider } from './components/DialogContext';
 import { RedCloseButton, GlobalRedCloseManager } from './components/RedCloseButton';
@@ -608,6 +609,8 @@ function AppLayout() {
 
           {/* Dedicated Patient Summary Portal (Patient Records) */}
           <Route path="/patient-search" element={<ErrorBoundary><PatientSearchPage /></ErrorBoundary>} />
+          <Route path="/discharge-summary-entry" element={<ErrorBoundary><DischargeSummaryEntryPage /></ErrorBoundary>} />
+          <Route path="/discharge-summary-entry/:patientId" element={<ErrorBoundary><DischargeSummaryEntryPage /></ErrorBoundary>} />
           <Route path="/patient-summary-login" element={<PatientSummaryLoginPage />} />
           <Route path="/patient-summary-dashboard" element={
             <PatientSummaryProtectedRoute>
