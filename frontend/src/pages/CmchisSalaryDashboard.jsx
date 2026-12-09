@@ -755,6 +755,159 @@ const CmchisSalaryDashboard = () => {
     if (win) { win.document.open(); win.document.write(html); win.document.close(); }
   };
 
+  const buildSingleSalarySlipHtml = (r, idx) => {
+    const mObj = MONTHS.find((x) => x.num === selectedMonth);
+    const shortMonth = `${mObj ? mObj.name : selectedMonth}-${String(selectedYear).slice(-2)}`;
+    const fyStart = selectedMonth >= 4 ? selectedYear : selectedYear - 1;
+    const fyEnd = String(fyStart + 1).slice(-2);
+    const slipNo = `CMCHIS/${fyStart}-${fyEnd}/${String(idx + 1).padStart(3, '0')}`;
+    const oldPay = Number(r.basicMonthlyRate) || 0;
+    const totalPay = Number(r.totalRate) || oldPay;
+    const incrementPay = Math.max(0, Math.round((totalPay - oldPay) * 100) / 100);
+    const netPay = Number(r.payableSalary) || 0;
+    const logoUrl = tnLogo;
+
+    return `
+      <div class="slip-card">
+        <div class="slip-hdr">
+          <div class="logo-col">
+            <img src="${logoUrl}" alt="TN Logo" class="tn-logo" />
+          </div>
+          <div class="title-col">
+            <div class="hosp-title">GOVERNMENT HOSPITAL, VRIDHACHALAM</div>
+            <div class="dist-title">CUDDALORE DISTRICT</div>
+            <div class="scheme-pill">CHIEF MINISTER'S COMPREHENSIVE HEALTH INSURANCE SCHEME (CMCHIS)</div>
+            <div class="sub-pill">TEMPORARY / CONTRACT STAFF – SALARY SLIP</div>
+          </div>
+          <div class="cmchis-col">
+            <svg width="68" height="58" viewBox="0 0 80 68" xmlns="http://www.w3.org/2000/svg">
+              <path d="M10 30 C10 12, 70 12, 70 30 Z" fill="#15803d"/>
+              <line x1="40" y1="6" x2="40" y2="14" stroke="#15803d" stroke-width="3" stroke-linecap="round"/>
+              <circle cx="28" cy="36" r="5" fill="#16a34a"/>
+              <path d="M20 52 C20 44, 36 44, 36 52 Z" fill="#16a34a"/>
+              <circle cx="42" cy="33" r="6" fill="#0f3b7a"/>
+              <path d="M33 52 C33 42, 51 42, 51 52 Z" fill="#0f3b7a"/>
+              <path d="M56 38 C52 34, 46 39, 50 45 L56 52 L62 45 C66 39, 60 34, 56 38 Z" fill="#dc2626"/>
+              <rect x="54.8" y="40.5" width="2.4" height="7" fill="#fff"/>
+              <rect x="52.5" y="42.8" width="7" height="2.4" fill="#fff"/>
+            </svg>
+            <div class="cmchis-txt">CMCHIS</div>
+          </div>
+        </div>
+
+        <div class="divider-blue"></div>
+
+        <div class="meta-bar">
+          <div><span class="meta-lbl">PAY BILL MONTH</span> : <span class="meta-red">${shortMonth}</span></div>
+          <div><span class="meta-lbl">SALARY SLIP NO.</span> : <span class="meta-red">${slipNo}</span></div>
+        </div>
+
+        <div class="emp-grid">
+          <div class="emp-left">
+            <div><span class="ek">Employee Name</span><span>:</span><span class="ev-blue">${r.employeeName || ''}</span></div>
+            <div><span class="ek">Designation</span><span>:</span><span class="ev-dark">${r.designation || ''}</span></div>
+            <div><span class="ek">Bank Account No.</span><span>:</span><span class="ev-blue">${r.bankAccountNo || ''}</span></div>
+            <div><span class="ek">IFSC Code</span><span>:</span><span class="ev-blue">${r.ifscCode || ''}</span></div>
+          </div>
+          <div class="emp-right">
+            <div><span class="ek2">No. of Working Days</span><span>:</span><span class="ev-blue">${r.workingDays}</span></div>
+            <div><span class="ek2">Total Days in Month</span><span>:</span><span class="ev-blue">${r.totalCalendarDays}</span></div>
+          </div>
+        </div>
+
+        <table class="pay-table">
+          <thead>
+            <tr>
+              <th style="text-align:center;">Particulars</th>
+              <th style="width:230px;text-align:center;">Amount (₹)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Old Pay</td>
+              <td class="amt">${fmtMoney(oldPay)}</td>
+            </tr>
+            <tr>
+              <td>Increment / Additional Pay</td>
+              <td class="amt">${fmtMoney(incrementPay)}</td>
+            </tr>
+            <tr>
+              <td>Total Pay</td>
+              <td class="amt">${fmtMoney(totalPay)}</td>
+            </tr>
+            <tr class="net-row">
+              <td>Claimed Amount / Net Pay</td>
+              <td class="amt net-amt">${fmtMoney(netPay)}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="words-bar">
+          <strong>Rupees in words :</strong> &nbsp; <em>Rupees ${numberToIndianWords(netPay)}.</em>
+        </div>
+
+        <div class="sig-row">
+          <div class="sig-box"><div class="sig-line"></div><div>Prepared by</div></div>
+          <div class="sig-box"><div class="sig-line"></div><div>Verified by</div></div>
+          <div class="sig-box"><div class="sig-line"></div><div>Chief Civil Surgeon &amp;<br/>Medical Officer</div></div>
+          <div class="sig-box"><div class="sig-line"></div><div>Employee Signature</div></div>
+        </div>
+      </div>
+    `;
+  };
+
+  const openSalarySlipPrintWindow = (rowsWithIdx) => {
+    if (!rowsWithIdx || rowsWithIdx.length === 0) return showToast('error', 'No salary records available for Salary Slip.');
+    const cardsHtml = rowsWithIdx.map(({ row, idx }) => buildSingleSalarySlipHtml(row, idx)).join('');
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>CMCHIS Salary Slip - ${currentMonthLabel}</title>
+      <style>
+        @page { size: A4 portrait; margin: 10mm; }
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 12px; font-family: 'Segoe UI', Arial, Helvetica, sans-serif; color: #0f172a; background: #ffffff; }
+        .slip-card { width: 100%; max-width: 820px; margin: 0 auto 18px; border: 2.5px solid #0a2472; border-radius: 10px; padding: 14px 18px 16px; background: #ffffff; break-inside: avoid; page-break-inside: avoid; }
+        .slip-hdr { display: grid; grid-template-columns: 82px 1fr 82px; align-items: center; gap: 10px; }
+        .tn-logo { width: 74px; height: 74px; object-fit: contain; }
+        .title-col { text-align: center; }
+        .hosp-title { font-size: 16pt; font-weight: 900; color: #071b44; letter-spacing: 0.3px; }
+        .dist-title { font-size: 11.5pt; font-weight: 900; color: #071b44; margin-bottom: 4px; }
+        .scheme-pill { display: inline-block; background: #0b3b75; color: #ffffff; padding: 3px 14px; border-radius: 999px; font-size: 8.8pt; font-weight: 900; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .sub-pill { display: inline-block; margin-top: 4px; background: #99dbf5; color: #071b44; padding: 3px 22px; border-radius: 8px; font-size: 10pt; font-weight: 900; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .cmchis-col { text-align: center; }
+        .cmchis-txt { font-size: 10pt; font-weight: 900; color: #071b44; margin-top: -4px; }
+        .divider-blue { height: 2.5px; background: #0284c7; margin: 8px 0 10px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .meta-bar { display: flex; justify-content: space-between; font-size: 10.5pt; font-weight: 900; margin-bottom: 8px; }
+        .meta-lbl { color: #0f172a; }
+        .meta-red { color: #b91c1c; }
+        .emp-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; margin-bottom: 10px; font-size: 10pt; }
+        .emp-left > div { display: grid; grid-template-columns: 140px 14px 1fr; padding: 2px 0; font-weight: 800; }
+        .emp-right { border-left: 1.5px solid #64748b; padding-left: 14px; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+        .emp-right > div { display: grid; grid-template-columns: 155px 14px 1fr; font-weight: 800; }
+        .ev-blue { color: #0f2d7a; font-weight: 900; }
+        .ev-dark { color: #0f172a; font-weight: 900; }
+        .pay-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 10.5pt; }
+        .pay-table th { background: #0b3b75; color: #ffffff; padding: 6px 10px; border: 1.5px solid #0f172a; font-weight: 900; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .pay-table td { padding: 6px 14px; border: 1.5px solid #0f172a; font-weight: 800; }
+        .pay-table td.amt { text-align: right; font-weight: 900; }
+        .pay-table tr.net-row td { background: #bce3f7; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .pay-table td.net-amt { color: #071b44; font-size: 12pt; }
+        .words-bar { margin-top: 10px; background: #d6eef9; border-radius: 7px; padding: 7px 14px; font-size: 10pt; color: #071b44; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .words-bar em { font-weight: 900; color: #0f2d7a; }
+        .sig-row { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 32px; text-align: center; font-size: 9.2pt; font-weight: 800; }
+        .sig-box { padding: 0 10px; border-right: 1.5px solid #475569; }
+        .sig-box:last-child { border-right: none; }
+        .sig-line { border-top: 1.5px solid #0f172a; margin-bottom: 5px; }
+        @media print { body { padding: 0; } }
+      </style></head><body>
+      ${cardsHtml}
+      <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 220); };</script>
+      </body></html>`;
+    const win = window.open('', '_blank', 'width=940,height=740');
+    if (win) { win.document.open(); win.document.write(html); win.document.close(); }
+  };
+
+  const handlePrintSalarySlip = (row, idx) => openSalarySlipPrintWindow([{ row, idx }]);
+  const handlePrintAllSalarySlips = () => openSalarySlipPrintWindow(monthDetails.map((row, idx) => ({ row, idx })));
+
   const handleLogout = () => {
     localStorage.removeItem('cmchisSalaryToken');
     localStorage.removeItem('cmchisSalaryEmail');
@@ -1336,6 +1489,14 @@ const CmchisSalaryDashboard = () => {
                             <td style={{ padding: '0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>
                               <button
                                 type="button"
+                                onClick={() => handlePrintSalarySlip(row, idx)}
+                                style={{ backgroundColor: '#facc15', color: '#071b44', border: '1px solid #ca8a04', borderRadius: '4px', padding: '3px 7px', fontWeight: 900, fontSize: '0.74rem', cursor: 'pointer', marginRight: '4px' }}
+                                title="Print Salary Slip"
+                              >
+                                Slip
+                              </button>
+                              <button
+                                type="button"
                                 disabled={monthStatus === 'LOCKED'}
                                 onClick={() => {
                                   const pNum = Number(row.salaryPercentage) || 100;
@@ -1586,9 +1747,14 @@ const CmchisSalaryDashboard = () => {
                 <div style={{ fontWeight: 900, fontSize: '1rem' }}>ANNEXURE-I — CMCHIS Contract Pay Salary Calculation ({currentMonthLabel})</div>
                 <div style={{ fontSize: '0.76rem', color: '#bfdbfe', fontWeight: 700 }}>Pure Contract Pay (No PF, No DA, No HRA, No Allowances, No Deductions)</div>
               </div>
-              <button type="button" onClick={handlePrintAnnexureI} style={{ padding: '0.48rem 1rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#facc15', color: '#071b44', fontWeight: 900, fontSize: '0.84rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                <Printer size={16} /> Print Annexure-I
-              </button>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button type="button" onClick={handlePrintAllSalarySlips} style={{ padding: '0.48rem 1rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.84rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <Printer size={16} /> Print All Salary Slips
+                </button>
+                <button type="button" onClick={handlePrintAnnexureI} style={{ padding: '0.48rem 1rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#facc15', color: '#071b44', fontWeight: 900, fontSize: '0.84rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <Printer size={16} /> Print Annexure-I
+                </button>
+              </div>
             </div>
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
@@ -1717,6 +1883,9 @@ const CmchisSalaryDashboard = () => {
                 </button>
                 <button type="button" onClick={() => handleExportBankPDF(monthDetails)} style={{ padding: '0.46rem 0.9rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                   <FileDown size={15} /> Download PDF
+                </button>
+                <button type="button" onClick={handlePrintAllSalarySlips} style={{ padding: '0.46rem 0.95rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#0284c7', color: '#ffffff', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                  <Printer size={15} /> Print Salary Slips
                 </button>
                 <button type="button" onClick={handlePrintBankStatement} style={{ padding: '0.46rem 1rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#facc15', color: '#071b44', fontWeight: 900, fontSize: '0.84rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                   <Printer size={15} /> Print Statement
