@@ -288,8 +288,9 @@ const RegisterInventoryInputPage = () => {
   const [recordType, setRecordType] = useState('In Use');
   const [retentionPeriod, setRetentionPeriod] = useState('');
 
-  // Saved Success Modal
+  // Saved Success Modal & Error Alert Modal
   const [savedModal, setSavedModal] = useState({ open: false, registerNo: '', refNo: '' });
+  const [errorModal, setErrorModal] = useState({ open: false, title: 'Unable to Save Record!', message: 'Please check the entered details and try again.' });
 
   // Search / View Tab State
   const [searchFilter, setSearchFilter] = useState(EMPTY_SEARCH);
@@ -301,9 +302,11 @@ const RegisterInventoryInputPage = () => {
   const backupTableScrollRef = useRef(null);
   const okBtnRef = useRef(null);
 
-  const showError = (msg) => {
-    setErrorMsg(msg);
-    setTimeout(() => setErrorMsg(''), 4000);
+  const showError = (msg, title = 'Unable to Save Record!') => {
+    const cleanMsg = (msg && !/SQL|PreparedStatement|jdbc|Exception/i.test(msg))
+      ? msg
+      : 'Please check the entered details and try again.';
+    setErrorModal({ open: true, title, message: cleanMsg });
   };
 
   const fetchRecords = async () => {
@@ -1102,23 +1105,85 @@ const RegisterInventoryInputPage = () => {
         </main>
       </div>
 
-      {/* SUCCESS ALERT BOX WITH AUTO-GENERATED REGISTER NUMBER */}
+      {/* SUCCESS ALERT DIALOG (Green Header Tab + Checkmark + Register Number + OK) */}
       {savedModal.open && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.58)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-          <div style={{ backgroundColor: '#f0fdf4', borderRadius: '16px', border: '3px solid #22c55e', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', maxWidth: '450px', width: '100%', padding: '2rem 1.75rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
-            <CheckCircle size={56} color="#15803d" />
-            <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#0f172a' }}>Record Saved Successfully.</div>
-            <div style={{ width: '100%', backgroundColor: '#fef9c3', border: '2px solid #eab308', borderRadius: '10px', padding: '0.65rem 1rem', fontSize: '1.05rem', fontWeight: 900, color: '#0f172a' }}>
-              Register Number : <span style={{ color: '#1d4ed8' }}>{savedModal.registerNo}</span>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '18px', border: '3px solid #16a34a', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', maxWidth: '420px', width: '100%', overflow: 'hidden', position: 'relative' }}>
+            {/* Top Green Curved Tab Header + Close X */}
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', position: 'relative', paddingTop: '0' }}>
+              <div style={{ background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)', color: '#ffffff', padding: '0.5rem 2.4rem', borderRadius: '0 0 24px 24px', fontWeight: 900, fontSize: '1.08rem', display: 'inline-flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 10px rgba(21,128,61,0.3)' }}>
+                <CheckCircle size={20} /> Success
+              </div>
+              <button
+                type="button"
+                onClick={handleSavedOk}
+                aria-label="Close"
+                style={{ position: 'absolute', top: '10px', right: '10px', width: '28px', height: '28px', borderRadius: '6px', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', fontWeight: 900, fontSize: '0.95rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+              >
+                ×
+              </button>
             </div>
-            <button
-              ref={okBtnRef}
-              type="button"
-              onClick={handleSavedOk}
-              style={{ marginTop: '0.25rem', backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '9px', padding: '0.65rem 2.8rem', fontWeight: 900, fontSize: '1rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 4px 12px rgba(37,99,235,0.35)' }}
-            >
-              <Check size={18} /> OK
-            </button>
+
+            <div style={{ padding: '1.35rem 1.5rem 1.6rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.85rem' }}>
+              <div style={{ width: '68px', height: '68px', borderRadius: '50%', background: 'linear-gradient(180deg, #4ade80 0%, #16a34a 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 16px rgba(22,163,74,0.35)' }}>
+                <Check size={40} color="#ffffff" strokeWidth={3.5} />
+              </div>
+              <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#14532d' }}>Record Saved Successfully!</div>
+              <div style={{ width: '100%', backgroundColor: '#dcfce7', borderRadius: '8px', padding: '0.5rem 0.9rem', fontSize: '0.92rem', fontWeight: 800, color: '#14532d' }}>
+                The Register details have been saved.
+              </div>
+              {savedModal.registerNo && (
+                <div style={{ width: '100%', backgroundColor: '#fef9c3', border: '1.5px solid #eab308', borderRadius: '8px', padding: '0.45rem 0.9rem', fontSize: '0.95rem', fontWeight: 900, color: '#0f172a' }}>
+                  Register Number : <span style={{ color: '#1d4ed8' }}>{savedModal.registerNo}</span>
+                </div>
+              )}
+              <button
+                ref={okBtnRef}
+                type="button"
+                onClick={handleSavedOk}
+                style={{ marginTop: '0.25rem', background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)', color: '#ffffff', border: 'none', borderRadius: '9px', padding: '0.62rem 2.8rem', fontWeight: 900, fontSize: '1rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 4px 12px rgba(21,128,61,0.35)' }}
+              >
+                <Check size={18} /> OK
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ERROR ALERT DIALOG (Red Header Tab + Warning Triangle + Friendly Message + OK) */}
+      {errorModal.open && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.58)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '18px', border: '3px solid #dc2626', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', maxWidth: '420px', width: '100%', overflow: 'hidden', position: 'relative' }}>
+            {/* Top Red Curved Tab Header + Close X */}
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', position: 'relative', paddingTop: '0' }}>
+              <div style={{ background: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 100%)', color: '#ffffff', padding: '0.5rem 2.4rem', borderRadius: '0 0 24px 24px', fontWeight: 900, fontSize: '1.08rem', display: 'inline-flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 10px rgba(185,28,28,0.3)' }}>
+                <AlertTriangle size={20} /> Error
+              </div>
+              <button
+                type="button"
+                onClick={() => setErrorModal((p) => ({ ...p, open: false }))}
+                aria-label="Close"
+                style={{ position: 'absolute', top: '10px', right: '10px', width: '28px', height: '28px', borderRadius: '6px', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', fontWeight: 900, fontSize: '0.95rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div style={{ padding: '1.35rem 1.5rem 1.6rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.85rem' }}>
+              <AlertTriangle size={64} color="#dc2626" fill="#fecaca" />
+              <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#991b1b' }}>{errorModal.title}</div>
+              <div style={{ width: '100%', backgroundColor: '#fee2e2', border: '1px solid #fca5a5', borderRadius: '8px', padding: '0.55rem 0.9rem', fontSize: '0.92rem', fontWeight: 800, color: '#7f1d1d' }}>
+                {errorModal.message}
+              </div>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setErrorModal((p) => ({ ...p, open: false }))}
+                style={{ marginTop: '0.25rem', background: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 100%)', color: '#ffffff', border: 'none', borderRadius: '9px', padding: '0.62rem 2.8rem', fontWeight: 900, fontSize: '1rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 4px 12px rgba(185,28,28,0.35)' }}
+              >
+                <Check size={18} /> OK
+              </button>
+            </div>
           </div>
         </div>
       )}

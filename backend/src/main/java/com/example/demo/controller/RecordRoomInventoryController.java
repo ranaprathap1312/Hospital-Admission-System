@@ -47,10 +47,36 @@ public class RecordRoomInventoryController {
                 + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
                 + ")"
             );
-            jdbcTemplate.execute("ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS maintained_allowed_date VARCHAR(40)");
-            jdbcTemplate.execute("ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS box_no VARCHAR(80)");
-            jdbcTemplate.execute("ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS rack_no VARCHAR(80)");
-            jdbcTemplate.execute("ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS shelf_no VARCHAR(80)");
+            String[] allColumnDefs = new String[] {
+                "ref_no VARCHAR(80)",
+                "auto_no VARCHAR(80)",
+                "record_type VARCHAR(60)",
+                "employee_name VARCHAR(255)",
+                "submitted_by VARCHAR(255)",
+                "designation VARCHAR(150)",
+                "department_or_ward VARCHAR(150)",
+                "register_name VARCHAR(255)",
+                "total_pages INTEGER DEFAULT 200",
+                "book_size VARCHAR(80) DEFAULT 'A4 Size Book'",
+                "lock_status VARCHAR(40) DEFAULT 'Unlocked'",
+                "period_from VARCHAR(40)",
+                "period_to VARCHAR(40)",
+                "maintained_allowed_date VARCHAR(40)",
+                "box_no VARCHAR(80)",
+                "rack_no VARCHAR(80)",
+                "shelf_no VARCHAR(80)",
+                "received_date VARCHAR(40)",
+                "retention_period VARCHAR(60) DEFAULT '5 Years'",
+                "source VARCHAR(80) DEFAULT 'REGISTER_INPUT_COMPUTER'",
+                "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
+            };
+            for (String colDef : allColumnDefs) {
+                try {
+                    jdbcTemplate.execute("ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS " + colDef);
+                } catch (Exception colEx) {
+                    System.err.println("Column alter warning (" + colDef + "): " + colEx.getMessage());
+                }
+            }
 
             // Seed the 10 Sample Testing Records once if the table is completely empty
             Integer count = jdbcTemplate.queryForObject(
