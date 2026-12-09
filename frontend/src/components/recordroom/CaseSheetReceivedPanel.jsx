@@ -420,20 +420,20 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
         <div style={{ background: 'linear-gradient(90deg, #0f3b7a 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.85rem 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '9px', fontSize: '1.05rem', fontWeight: 900 }}>
             <FileText size={20} />
-            <span>Patient Case Sheet Received — நோயாளியின் மருத்துவச் சீட்டு பெறுதல்</span>
+            <span>Patient Case Sheet Received</span>
           </div>
           <span style={{ backgroundColor: 'rgba(255,255,255,0.18)', padding: '3px 10px', borderRadius: '999px', fontSize: '0.76rem', fontWeight: 800 }}>
-            Total Received: {receivedList.length}
+            Total Records : {receivedList.length}
           </span>
         </div>
 
         <div style={{ padding: '1.1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {/* STEP 1 (TOP): Receiving Date + Search Register (Box No.) */}
+          {/* STEP 1 (TOP): Receiving Date + Search Register */}
           <div style={{ backgroundColor: '#fef9c3', border: '1.5px solid #fde047', borderRadius: '9px', padding: '0.7rem 1rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '14px' }}>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontWeight: 900, fontSize: '0.92rem', color: '#0f2d5c' }}>
                 <Calendar size={18} color="#1d4ed8" />
-                <span>Receiving Date / பெறுதல் தேதி <span style={{ color: '#dc2626' }}>*</span></span>
+                <span>Receiving Date <span style={{ color: '#dc2626' }}>*</span></span>
               </label>
               <input
                 type="date"
@@ -451,26 +451,23 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
               type="button"
               onClick={() => setSearchModalOpen(true)}
               style={{
-                backgroundColor: '#0f172a',
+                background: 'linear-gradient(90deg, #4f46e5 0%, #6d28d9 100%)',
                 color: '#ffffff',
-                border: '1.5px solid #334155',
+                border: '1.5px solid #4338ca',
                 borderRadius: '8px',
-                padding: '0.48rem 1rem',
+                padding: '0.52rem 1.15rem',
                 fontWeight: 800,
-                fontSize: '0.84rem',
+                fontSize: '0.88rem',
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '8px',
-                boxShadow: '0 2px 8px rgba(15, 23, 42, 0.25)'
+                boxShadow: '0 2px 8px rgba(79, 70, 229, 0.3)'
               }}
               title="Search saved Case Sheet entries by Box No. / Serial No. / IP No."
             >
               <Search size={16} />
-              <span style={{ textAlign: 'left', lineHeight: 1.15 }}>
-                Search Register
-                <span style={{ display: 'block', fontSize: '0.7rem', color: '#cbd5e1', fontWeight: 700 }}>(பதிவேடு தேடல் — Box No.)</span>
-              </span>
+              <span>Search Register</span>
             </button>
           </div>
 
@@ -487,160 +484,144 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
             </div>
           )}
 
-          {/* SECTION 1 (Step 2 in 2->3->4->2): Case Sheet Details */}
+          {/* SECTION 1: Case Sheet Details (Full Width — Note Box Removed) */}
           <div style={{ border: '1.5px solid #bfdbfe', borderRadius: '10px', overflow: 'hidden' }}>
-            <div style={{ backgroundColor: '#dbeafe', padding: '0.55rem 0.95rem', fontWeight: 900, fontSize: '0.92rem', color: '#0f3b7a', borderBottom: '1px solid #93c5fd' }}>
-              1. Case Sheet Details / மருத்துவச் சீட்டு விவரம்
+            <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #3b82f6 100%)', padding: '0.55rem 0.95rem', fontWeight: 900, fontSize: '0.94rem', color: '#ffffff', borderBottom: '1px solid #93c5fd' }}>
+              1. Case Sheet Details
             </div>
 
-            <div style={{ padding: '0.95rem', display: 'grid', gridTemplateColumns: 'minmax(360px, 1.45fr) minmax(240px, 0.75fr)', gap: '14px', alignItems: 'start' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '4px' }}>
-                    Discharge Type / வெளியேற்ற வகை <span style={{ color: '#dc2626' }}>*</span>
-                  </label>
-                  <select
-                    value={prefixCode}
-                    onChange={(e) => setPrefixCode(e.target.value)}
-                    style={{ width: '100%', padding: '0.58rem 0.8rem', borderRadius: '8px', border: '1.5px solid #93c5fd', fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', backgroundColor: '#ffffff' }}
-                  >
-                    {ANTIGRAVITY_DISCHARGE_TYPES.map((t) => (
-                      <option key={t.prefix} value={t.prefix}>{t.label}</option>
-                    ))}
-                  </select>
-                </div>
+            <div style={{ padding: '0.95rem 1.05rem', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '4px' }}>
+                  Discharge Type <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <select
+                  value={prefixCode}
+                  onChange={(e) => setPrefixCode(e.target.value)}
+                  style={{ width: '100%', padding: '0.58rem 0.8rem', borderRadius: '8px', border: '1.5px solid #93c5fd', fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', backgroundColor: '#ffffff' }}
+                >
+                  {ANTIGRAVITY_DISCHARGE_TYPES.map((t) => (
+                    <option key={t.prefix} value={t.prefix}>{t.label}</option>
+                  ))}
+                </select>
+              </div>
 
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '6px' }}>
-                    Case Sheet Serial No. / மருத்துவச் சீட்டு வரிசை எண் <span style={{ color: '#dc2626' }}>*</span>
-                  </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', gap: '10px', alignItems: 'center' }}>
-                    <div>
-                      <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#475569', marginBottom: '3px' }}>
-                        From / முதல் எண் <span style={{ color: '#dc2626' }}>*</span>
-                      </div>
-                      <div style={{ display: 'flex', border: '1.5px solid #94a3b8', borderRadius: '7px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
-                        <span style={{ padding: '0.55rem 0.65rem', backgroundColor: '#e0f2fe', color: '#0f2d5c', fontFamily: 'monospace', fontWeight: 900, fontSize: '0.92rem', borderRight: '1px solid #93c5fd', userSelect: 'none' }}>
-                          {prefixCode}
-                        </span>
-                        <input
-                          ref={serialFromInputRef}
-                          type="text"
-                          value={serialFrom}
-                          onChange={(e) => setSerialFrom(e.target.value.replace(/\D/g, ''))}
-                          onBlur={() => lookupSerial(prefixCode, serialFrom, 'FROM')}
-                          placeholder="e.g. 1"
-                          required
-                          style={{ flex: 1, minWidth: 0, padding: '0.55rem 0.7rem', border: 'none', outline: 'none', fontSize: '0.95rem', fontWeight: 800, boxSizing: 'border-box' }}
-                        />
-                      </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '6px' }}>
+                  Case Sheet Serial No. <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', gap: '10px', alignItems: 'center' }}>
+                  <div>
+                    <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#475569', marginBottom: '3px' }}>
+                      From <span style={{ color: '#dc2626' }}>*</span>
                     </div>
-                    <span style={{ fontWeight: 900, fontSize: '1.2rem', color: '#475569', marginTop: '18px' }}>—</span>
-                    <div>
-                      <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#475569', marginBottom: '3px' }}>
-                        To / வரை எண் <span style={{ color: '#dc2626' }}>*</span>
-                      </div>
-                      <div style={{ display: 'flex', border: '1.5px solid #94a3b8', borderRadius: '7px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
-                        <span style={{ padding: '0.55rem 0.65rem', backgroundColor: '#e0f2fe', color: '#0f2d5c', fontFamily: 'monospace', fontWeight: 900, fontSize: '0.92rem', borderRight: '1px solid #93c5fd', userSelect: 'none' }}>
-                          {prefixCode}
-                        </span>
-                        <input
-                          type="text"
-                          value={serialTo}
-                          onChange={(e) => setSerialTo(e.target.value.replace(/\D/g, ''))}
-                          onBlur={() => lookupSerial(prefixCode, serialTo, 'TO')}
-                          placeholder="e.g. 500"
-                          required
-                          style={{ flex: 1, minWidth: 0, padding: '0.55rem 0.7rem', border: 'none', outline: 'none', fontSize: '0.95rem', fontWeight: 800, boxSizing: 'border-box' }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Linked From & To IP Number & Patient Name Cards */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                  <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '9px', padding: '0.7rem', display: 'flex', flexDirection: 'column', gap: '7px' }}>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                        IP Number / ஐபி எண் (From)
-                      </label>
+                    <div style={{ display: 'flex', border: '1.5px solid #94a3b8', borderRadius: '7px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                      <span style={{ padding: '0.55rem 0.65rem', backgroundColor: '#e0f2fe', color: '#0f2d5c', fontFamily: 'monospace', fontWeight: 900, fontSize: '0.92rem', borderRight: '1px solid #93c5fd', userSelect: 'none' }}>
+                        {prefixCode}
+                      </span>
                       <input
+                        ref={serialFromInputRef}
                         type="text"
-                        value={ipFrom}
-                        onChange={(e) => setIpFrom(e.target.value)}
-                        placeholder="e.g. 2026-23318"
-                        style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #93c5fd', backgroundColor: '#eff6ff', fontFamily: 'monospace', fontWeight: 900, fontSize: '0.92rem', color: '#0f2d5c', boxSizing: 'border-box' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.74rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                        <User size={13} /> Patient Name / நோயாளர் பெயர் (From)
-                      </label>
-                      <input
-                        type="text"
-                        value={patientNameFrom}
-                        onChange={(e) => setPatientNameFrom(e.target.value)}
-                        placeholder="Patient Name (From)"
-                        style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, fontSize: '0.88rem', color: '#0f172a', boxSizing: 'border-box' }}
+                        value={serialFrom}
+                        onChange={(e) => setSerialFrom(e.target.value.replace(/\D/g, ''))}
+                        onBlur={() => lookupSerial(prefixCode, serialFrom, 'FROM')}
+                        placeholder="e.g. 1"
+                        required
+                        style={{ flex: 1, minWidth: 0, padding: '0.55rem 0.7rem', border: 'none', outline: 'none', fontSize: '0.95rem', fontWeight: 800, boxSizing: 'border-box' }}
                       />
                     </div>
                   </div>
-
-                  <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '9px', padding: '0.7rem', display: 'flex', flexDirection: 'column', gap: '7px' }}>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                        IP Number / ஐபி எண் (To)
-                      </label>
-                      <input
-                        type="text"
-                        value={ipTo}
-                        onChange={(e) => setIpTo(e.target.value)}
-                        placeholder="e.g. 2026-25600"
-                        style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #93c5fd', backgroundColor: '#eff6ff', fontFamily: 'monospace', fontWeight: 900, fontSize: '0.92rem', color: '#0f2d5c', boxSizing: 'border-box' }}
-                      />
+                  <span style={{ fontWeight: 900, fontSize: '1.2rem', color: '#475569', marginTop: '18px' }}>—</span>
+                  <div>
+                    <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#475569', marginBottom: '3px' }}>
+                      To <span style={{ color: '#dc2626' }}>*</span>
                     </div>
-                    <div>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.74rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
-                        <User size={13} /> Patient Name / நோயாளர் பெயர் (To)
-                      </label>
+                    <div style={{ display: 'flex', border: '1.5px solid #94a3b8', borderRadius: '7px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                      <span style={{ padding: '0.55rem 0.65rem', backgroundColor: '#e0f2fe', color: '#0f2d5c', fontFamily: 'monospace', fontWeight: 900, fontSize: '0.92rem', borderRight: '1px solid #93c5fd', userSelect: 'none' }}>
+                        {prefixCode}
+                      </span>
                       <input
                         type="text"
-                        value={patientNameTo}
-                        onChange={(e) => setPatientNameTo(e.target.value)}
-                        placeholder="Patient Name (To)"
-                        style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, fontSize: '0.88rem', color: '#0f172a', boxSizing: 'border-box' }}
+                        value={serialTo}
+                        onChange={(e) => setSerialTo(e.target.value.replace(/\D/g, ''))}
+                        onBlur={() => lookupSerial(prefixCode, serialTo, 'TO')}
+                        placeholder="e.g. 500"
+                        required
+                        style={{ flex: 1, minWidth: 0, padding: '0.55rem 0.7rem', border: 'none', outline: 'none', fontSize: '0.95rem', fontWeight: 800, boxSizing: 'border-box' }}
                       />
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Right Note Box */}
-              <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '10px', padding: '0.85rem 0.95rem', fontSize: '0.8rem', color: '#334155', lineHeight: 1.55 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 900, color: '#b45309', marginBottom: '6px' }}>
-                  <Info size={16} color="#d97706" />
-                  <span>குறிப்பு / Note :</span>
+              {/* Linked From & To IP Number & Patient Name Cards */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '9px', padding: '0.7rem', display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
+                      IP Number (From)
+                    </label>
+                    <input
+                      type="text"
+                      value={ipFrom}
+                      onChange={(e) => setIpFrom(e.target.value)}
+                      placeholder="e.g. 2026-23318"
+                      style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #93c5fd', backgroundColor: '#eff6ff', fontFamily: 'monospace', fontWeight: 900, fontSize: '0.92rem', color: '#0f2d5c', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.76rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
+                      <User size={13} /> Patient Name (From)
+                    </label>
+                    <input
+                      type="text"
+                      value={patientNameFrom}
+                      onChange={(e) => setPatientNameFrom(e.target.value)}
+                      placeholder="Patient Name (From)"
+                      style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, fontSize: '0.88rem', color: '#0f172a', boxSizing: 'border-box' }}
+                    />
+                  </div>
                 </div>
-                <p style={{ margin: '0 0 8px 0', fontWeight: 700, color: '#1e293b' }}>
-                  Antigravity (ஆண்டிகிராவிட்டி) சாப்ட்வேர்-இல் ஏற்கனவே பயன்படுத்தப்படும் Prefix / Code மட்டுமே பயன்படுத்த வேண்டும்.
-                </p>
-                <p style={{ margin: 0, fontWeight: 600, color: '#475569' }}>
-                  Use only the 5 existing Antigravity Prefixes (<strong>GEN-, MAT-, MLC-, INSU-, DEA-</strong>). Each prefix maintains its own independent serial sequence. Existing Discharge Records &amp; IP Numbers are never modified.
-                </p>
+
+                <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '9px', padding: '0.7rem', display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
+                      IP Number (To)
+                    </label>
+                    <input
+                      type="text"
+                      value={ipTo}
+                      onChange={(e) => setIpTo(e.target.value)}
+                      placeholder="e.g. 2026-25600"
+                      style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #93c5fd', backgroundColor: '#eff6ff', fontFamily: 'monospace', fontWeight: 900, fontSize: '0.92rem', color: '#0f2d5c', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.76rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>
+                      <User size={13} /> Patient Name (To)
+                    </label>
+                    <input
+                      type="text"
+                      value={patientNameTo}
+                      onChange={(e) => setPatientNameTo(e.target.value)}
+                      placeholder="Patient Name (To)"
+                      style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, fontSize: '0.88rem', color: '#0f172a', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* SECTION 2 (Step 3 in 2->3->4->2): Storage Location */}
+          {/* SECTION 2: Storage Location */}
           <div style={{ border: '1.5px solid #86efac', borderRadius: '10px', overflow: 'hidden' }}>
-            <div style={{ backgroundColor: '#dcfce7', padding: '0.55rem 0.95rem', fontWeight: 900, fontSize: '0.92rem', color: '#166534', borderBottom: '1px solid #86efac' }}>
-              2. Storage Location / சேமிப்பு இட விவரம்
+            <div style={{ background: 'linear-gradient(90deg, #16a34a 0%, #22c55e 100%)', padding: '0.55rem 0.95rem', fontWeight: 900, fontSize: '0.94rem', color: '#ffffff', borderBottom: '1px solid #86efac' }}>
+              2. Storage Location
             </div>
             <div style={{ padding: '0.9rem 1rem', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px', backgroundColor: '#f0fdf4' }}>
               <div>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '4px' }}>
-                  <Box size={15} color="#1d4ed8" /> Box No. / பெட்டி எண் <span style={{ color: '#dc2626' }}>*</span>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '4px' }}>
+                  <Box size={15} color="#1d4ed8" /> Box No. <span style={{ color: '#dc2626' }}>*</span>
                 </label>
                 <input
                   type="text"
@@ -658,8 +639,8 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
               </div>
 
               <div>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '4px' }}>
-                  <Archive size={15} color="#1d4ed8" /> Cupboard No. / அலமாரி எண் <span style={{ color: '#dc2626' }}>*</span>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '4px' }}>
+                  <Archive size={15} color="#1d4ed8" /> Cupboard No. <span style={{ color: '#dc2626' }}>*</span>
                 </label>
                 <input
                   type="text"
@@ -677,8 +658,8 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
               </div>
 
               <div>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '4px' }}>
-                  <Layers size={15} color="#1d4ed8" /> Layer No. / அடுக்கு எண் <span style={{ color: '#dc2626' }}>*</span>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '4px' }}>
+                  <Layers size={15} color="#1d4ed8" /> Layer No. <span style={{ color: '#dc2626' }}>*</span>
                 </label>
                 <input
                   type="text"
@@ -694,19 +675,6 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
                   {LAYER_OPTIONS.map((n) => <option key={n} value={n} />)}
                 </datalist>
               </div>
-            </div>
-          </div>
-
-          {/* Workflow Banner (2 -> 3 -> 4 -> 2) */}
-          <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.6rem 0.9rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px', justifyContent: 'space-between' }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontWeight: 900, fontSize: '0.86rem', color: '#0f2d5c' }}>
-              <span>⚙️ Workflow / செயற்கூறு :</span>
-              <span style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '3px 10px', borderRadius: '6px', fontFamily: 'monospace', fontSize: '0.9rem' }}>
-                2 → 3 → 4 → 2
-              </span>
-            </div>
-            <div style={{ fontSize: '0.76rem', fontWeight: 600, color: '#334155', lineHeight: 1.4 }}>
-              வரிசை: 2. மருத்துவச் சீட்டு வரம்பு (From - To) மற்றும் IP விவரம் → 3. சேமிப்பு இடம் → 4. சேமிக்கவும் → 2. அடுத்த பதிவிற்குத் தயாராகும்.
             </div>
           </div>
 
@@ -737,7 +705,7 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
               }}
             >
               <Save size={17} />
-              <span>{saving ? 'Saving...' : editingId !== null ? 'Update / புதுப்பி' : 'Save / பதிவு'}</span>
+              <span>{saving ? 'Saving...' : editingId !== null ? 'Update' : 'Save'}</span>
             </button>
 
             <button
@@ -745,8 +713,8 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
               onClick={handleClearCaseSheetOnly}
               style={{
                 backgroundColor: '#ffffff',
-                color: '#1e293b',
-                border: '1.5px solid #94a3b8',
+                color: '#1e40af',
+                border: '1.5px solid #93c5fd',
                 borderRadius: '8px',
                 padding: '0.68rem 1.6rem',
                 fontSize: '0.92rem',
@@ -758,7 +726,7 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
               }}
             >
               <RotateCcw size={16} />
-              <span>Clear / அழிக்க</span>
+              <span>Clear</span>
             </button>
 
             {onClose && (
@@ -766,9 +734,9 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
                 type="button"
                 onClick={onClose}
                 style={{
-                  backgroundColor: '#fef2f2',
-                  color: '#b91c1c',
-                  border: '1.5px solid #fca5a5',
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  border: 'none',
                   borderRadius: '8px',
                   padding: '0.68rem 1.6rem',
                   fontSize: '0.92rem',
@@ -776,11 +744,12 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
                   cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '7px'
+                  gap: '7px',
+                  boxShadow: '0 3px 10px rgba(220, 38, 38, 0.28)'
                 }}
               >
                 <X size={16} />
-                <span>Close / மூடு</span>
+                <span>Close</span>
               </button>
             )}
 
@@ -901,7 +870,7 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
             <div style={{ background: 'linear-gradient(90deg, #0f172a 0%, #1e3a8a 100%)', color: '#ffffff', padding: '0.8rem 1.1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 900, fontSize: '1rem' }}>
                 <Search size={18} />
-                <span>Search Register (பதிவேடு தேடல்) — Search by Box No. / Serial No. / IP No.</span>
+                <span>Search Register — Search by Box No. / Serial No. / IP No.</span>
               </div>
               <button
                 type="button"
@@ -915,7 +884,7 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
             <div style={{ padding: '0.85rem 1.1rem', backgroundColor: '#f8fafc', borderBottom: '1px solid #cbd5e1', display: 'grid', gridTemplateColumns: '220px 1fr auto', gap: '10px', alignItems: 'end' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#0f2d5c', marginBottom: '3px' }}>
-                  Box No. / பெட்டி எண்
+                  Box No.
                 </label>
                 <input
                   type="text"
