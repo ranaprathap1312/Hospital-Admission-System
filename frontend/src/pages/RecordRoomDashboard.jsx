@@ -1407,9 +1407,9 @@ const RecordRoomDashboard = () => {
                   )}
                 </div>
               )}
-              )}
 
-              {/* CARD 2: Registered Records – List (பதிவு செய்யப்பட்ட பட்டியல்) */}
+              {/* CARD 2: Registered Records – List (17-Column Table — Shown in Search Register tab only) */}
+              {activeTab === 'SEARCH' && (
               <section
                 style={{
                   backgroundColor: '#ffffff',
@@ -1704,6 +1704,7 @@ const RecordRoomDashboard = () => {
                   </div>
                 </div>
               </section>
+              )}
             </div>
           )}
 
