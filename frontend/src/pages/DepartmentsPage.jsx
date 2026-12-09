@@ -302,7 +302,7 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
           {/* Section 3: Billing & Accounts */}
           <div className="dept-section">
             <h2 className="dept-section-title">3. BILLING &amp; ACCOUNTS</h2>
-            <div className="dept-grid dept-grid-2">
+            <div className="dept-grid dept-grid-3">
               <div className="dept-item-card" onClick={() => navigate('/accounts-login')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#f1f5f9', color: '#475569' }}>
                   <Calculator size={22} />
@@ -310,6 +310,17 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
                 <div className="dept-item-info">
                   <h3 className="dept-item-title">Accounts</h3>
                   <p className="dept-item-subtitle">Accounts Section</p>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
+
+              <div className="dept-item-card" onClick={() => navigate('/cmchis-salary-login')}>
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef9c3', color: '#b45309' }}>
+                  <Receipt size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title">Salary-CMCHIS</h3>
+                  <p className="dept-item-subtitle">CMCHIS Staff Salary Management</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>

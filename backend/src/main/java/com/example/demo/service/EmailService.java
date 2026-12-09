@@ -208,4 +208,39 @@ public class EmailService {
         return true;
     }
 
+    public boolean sendCmchisSalaryOtpEmail(String toEmail, String otp) {
+        String subject = "GH Virudhachalam - CMCHIS Salary Portal Login OTP";
+        String text = "Government Hospital, Virudhachalam - Cuddalore District\n\n"
+                + "Your 6-Digit Login OTP for CMCHIS Staff Salary Management Portal is: " + otp + "\n\n"
+                + "This OTP is valid for 10 minutes. Do not share this OTP with anyone.\n\n"
+                + "Regards,\nCMCHIS Salary Management System";
+
+        try {
+            java.nio.file.Files.writeString(
+                java.nio.file.Paths.get("otp_log.txt"),
+                "CMCHIS SALARY OTP TO: " + toEmail + "\nOTP: " + otp + "\nTIME: " + java.time.LocalDateTime.now() + "\n\n",
+                java.nio.file.StandardOpenOption.CREATE,
+                java.nio.file.StandardOpenOption.APPEND
+            );
+        } catch (Exception ignored) {}
+
+        if (mailSender != null) {
+            try {
+                SimpleMailMessage message = new SimpleMailMessage();
+                message.setTo(toEmail);
+                message.setSubject(subject);
+                message.setText(text);
+                message.setFrom("rajaji.gh@gmail.com");
+                mailSender.send(message);
+                System.out.println("✅ CMCHIS Salary OTP sent via Gmail to " + toEmail);
+                return true;
+            } catch (Exception e) {
+                System.err.println("❌ FAILED TO SEND CMCHIS SALARY OTP EMAIL: " + e.getMessage());
+                return false;
+            }
+        }
+        System.out.println("SIMULATED CMCHIS SALARY OTP TO " + toEmail + ": " + otp);
+        return false;
+    }
+
 }

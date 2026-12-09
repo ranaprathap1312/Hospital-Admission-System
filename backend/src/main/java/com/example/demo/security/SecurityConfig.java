@@ -79,6 +79,8 @@ public class SecurityConfig {
                     "/api/record-room/**",
                     "/api/record-room-inventory",
                     "/api/record-room-inventory/**",
+                    "/api/cmchis-salary",
+                    "/api/cmchis-salary/**",
                     "/api/records/**",
                     "/api/stock-items/**",
                     "/api/stock-officer-access/**",

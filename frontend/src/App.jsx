@@ -53,6 +53,8 @@ import DietDashboard from './pages/DietDashboard';
 import DietItemsReceivedPage from './pages/DietItemsReceivedPage';
 import WardDietBookPage from './pages/WardDietBookPage';
 import OpRegistrationPage from './pages/OpRegistrationPage';
+import CmchisSalaryLoginPage from './pages/CmchisSalaryLoginPage';
+import CmchisSalaryDashboard from './pages/CmchisSalaryDashboard';
 import PatientSearchPage from './pages/PatientSearchPage';
 import DischargeSummaryEntryPage from './pages/DischargeSummaryEntryPage';
 import { useAutoLogout } from './hooks/useAutoLogout';
@@ -460,6 +462,9 @@ function AppLayout() {
           <Route path="/plan-map" element={<AccountsDashboard initialTab="Plan Map" />} />
 
           {/* Petty Cash Temporary Advance (Due Sheet Register) */}
+          <Route path="/cmchis-salary-login" element={<CmchisSalaryLoginPage />} />
+          <Route path="/cmchis-salary-dashboard" element={<CmchisSalaryDashboard />} />
+          <Route path="/cmchis-salary" element={<Navigate to="/cmchis-salary-login" replace />} />
           <Route path="/petty-cash-login" element={<PettyCashLoginPage />} />
           <Route path="/petty-cash-register" element={<PettyCashRegisterPage />} />
           <Route path="/petty-cash-reset-password" element={<PettyCashPasswordResetPage />} />
