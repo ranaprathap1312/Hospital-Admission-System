@@ -255,7 +255,10 @@ const RecordRoomDashboard = () => {
     localStorage.setItem(STORAGE_KEYS.ENTRIES, JSON.stringify(nextList));
   };
 
-  // B – Record Room Receive & Rack Entry (4-Panel Search, Results, Location Entry & Label Preview)
+  // B – Record Room Receive & Rack Entry (Strict 3-Screen Sequential Workflow: SEARCH -> RESULTS -> INPUT)
+  const [rrStep, setRrStep] = useState('SEARCH');
+  const [rrShowNoDataModal, setRrShowNoDataModal] = useState(false);
+  const [rrShowSuccessModal, setRrShowSuccessModal] = useState(false);
   const [fetchAutoNoQuery, setFetchAutoNoQuery] = useState('');
   const [fetchedRecord, setFetchedRecord] = useState(null);
   const [rackEntry, setRackEntry] = useState({ boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
@@ -311,6 +314,16 @@ const RecordRoomDashboard = () => {
     });
   }, [entries, rrFilter]);
 
+  const handleRrSearch = (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (rrSearchResults.length === 0) {
+      setRrShowNoDataModal(true);
+    } else {
+      setRrShowNoDataModal(false);
+      setRrStep('RESULTS');
+    }
+  };
+
   const handleSelectSearchRow = (row) => {
     setFetchedRecord(row);
     setFetchAutoNoQuery(row.refNo || row.autoNo || '');
@@ -320,6 +333,7 @@ const RecordRoomDashboard = () => {
       shelfNo: row.shelfNo || '',
       retentionPeriod: row.retentionPeriod || '5 Years'
     });
+    setRrStep('INPUT');
     setTimeout(() => {
       if (rrBoxInputRef.current) {
         rrBoxInputRef.current.focus();
@@ -411,6 +425,16 @@ const RecordRoomDashboard = () => {
     setFetchAutoNoQuery('');
     setFetchedRecord(null);
     setRackEntry({ boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
+    setRrStep('SEARCH');
+  };
+
+  const handleRrSuccessOk = () => {
+    setRrShowSuccessModal(false);
+    setFetchAutoNoQuery('');
+    setFetchedRecord(null);
+    setRackEntry({ boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
+    setRrFilter({ department: '', employeeName: '', designation: '', registerName: '', fromDate: '', toDate: '', totalPages: '', bookSize: '', registerNo: '' });
+    setRrStep('SEARCH');
   };
 
   const handleSaveRackEntry = async (e) => {
@@ -455,8 +479,7 @@ const RecordRoomDashboard = () => {
       );
       persistEntries(nextList);
       logAudit('RECEIVE_RACK', `${updatedFields.refNo || updatedFields.autoNo} — Box: ${updatedFields.boxNo}, Rack: ${updatedFields.rackNo}, Shelf: ${updatedFields.shelfNo}, Retention: ${updatedFields.retentionPeriod}`);
-      showToast('success', 'Record Successfully Saved.');
-      handleClearRackEntry();
+      setRrShowSuccessModal(true);
     } catch {
       showToast('error', 'Connection error. Please try again.');
     } finally {
@@ -1120,199 +1143,200 @@ const RecordRoomDashboard = () => {
           {/* B – RECORD ROOM DASHBOARD: RECEIVE & RACK ENTRY + REGISTERED RECORDS LIST */}
           {(activeTab === 'REGISTER_RECEIVING' || activeTab === 'SEARCH') && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
-              {/* CARD 1: 4-Panel Record Room – Register Inventory (1 Search -> 2 Search Results -> 3 Selected Details & Location Entry -> 4 Label Print Sample) */}
+              {/* CARD 1: Strict 3-Screen Sequential Record Room – Register Inventory Workflow */}
               {activeTab === 'REGISTER_RECEIVING' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-                  {/* TOP ROW: Panel 1 (Search) + Panel 2 (Search Results 9-Column Table) — Automatically HIDES once a register is selected! */}
-                  {!fetchedRecord && (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(380px, 0.95fr) minmax(460px, 1.35fr)', gap: '0.9rem', alignItems: 'stretch' }}>
-                    {/* PANEL 1: SEARCH */}
-                    <section style={{ backgroundColor: '#ffffff', borderRadius: '0.75rem', border: '2px solid #93c5fd', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 6px 18px rgba(0,0,0,0.14)' }}>
-                      <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.5rem 0.9rem', display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: 900, fontSize: '0.95rem' }}>
-                        <span style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#dc2626', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.82rem', fontWeight: 900 }}>1</span>
-                        <span>Search</span>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem', minHeight: '72vh' }}>
+                  {/* SCREEN 1: SEARCH SCREEN (Full Width — Shown ONLY when rrStep === 'SEARCH') */}
+                  {rrStep === 'SEARCH' && (
+                    <form onSubmit={handleRrSearch} style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #93c5fd', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 8px 22px rgba(0,0,0,0.16)', flex: 1 }}>
+                      <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.7rem 1.1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 900, fontSize: '1.02rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                          <span style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#be123c', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.88rem', fontWeight: 900 }}>1</span>
+                          <span>Search – Register Inventory</span>
+                        </div>
+                        <span style={{ fontSize: '0.8rem', fontWeight: 800, backgroundColor: 'rgba(255,255,255,0.18)', padding: '0.22rem 0.7rem', borderRadius: '999px' }}>
+                          Total Records: {entries.length}
+                        </span>
                       </div>
-                      <div style={{ padding: '0.75rem 0.9rem', display: 'flex', flexDirection: 'column', gap: '0.6rem', flex: 1 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 900, color: '#0f294a', backgroundColor: '#eff6ff', padding: '0.35rem 0.6rem', borderRadius: '6px' }}>
-                          <Search size={14} color="#1d4ed8" /> Search / Filter Options
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.5rem' }}>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>Department / Ward</label>
-                            <select value={rrFilter.department} onChange={(e) => setRrFilter((p) => ({ ...p, department: e.target.value }))} style={{ ...inputStyle, padding: '0.36rem 0.45rem', fontSize: '0.78rem' }}>
-                              <option value="">Select</option>
-                              {rrDistinctOptions.departments.map((d) => <option key={d} value={d}>{d}</option>)}
-                            </select>
+
+                      <div style={{ padding: '1.35rem 1.25rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '1.25rem', flex: 1 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.05rem' }}>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.85rem' }}>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', marginBottom: '5px' }}>Department / Ward</label>
+                              <select value={rrFilter.department} onChange={(e) => setRrFilter((p) => ({ ...p, department: e.target.value }))} style={{ ...inputStyle, padding: '0.52rem 0.6rem', fontSize: '0.88rem' }}>
+                                <option value="">Select</option>
+                                {rrDistinctOptions.departments.map((d) => <option key={d} value={d}>{d}</option>)}
+                              </select>
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', marginBottom: '5px' }}>Employee Name</label>
+                              <select value={rrFilter.employeeName} onChange={(e) => setRrFilter((p) => ({ ...p, employeeName: e.target.value }))} style={{ ...inputStyle, padding: '0.52rem 0.6rem', fontSize: '0.88rem' }}>
+                                <option value="">Select</option>
+                                {rrDistinctOptions.employees.map((n) => <option key={n} value={n}>{n}</option>)}
+                              </select>
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', marginBottom: '5px' }}>Designation</label>
+                              <select value={rrFilter.designation} onChange={(e) => setRrFilter((p) => ({ ...p, designation: e.target.value }))} style={{ ...inputStyle, padding: '0.52rem 0.6rem', fontSize: '0.88rem' }}>
+                                <option value="">Select</option>
+                                {rrDistinctOptions.designations.map((d) => <option key={d} value={d}>{d}</option>)}
+                              </select>
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', marginBottom: '5px' }}>Register Name</label>
+                              <select value={rrFilter.registerName} onChange={(e) => setRrFilter((p) => ({ ...p, registerName: e.target.value }))} style={{ ...inputStyle, padding: '0.52rem 0.6rem', fontSize: '0.88rem' }}>
+                                <option value="">Select</option>
+                                {rrDistinctOptions.registers.map((r) => <option key={r} value={r}>{r}</option>)}
+                              </select>
+                            </div>
                           </div>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>Employee Name</label>
-                            <select value={rrFilter.employeeName} onChange={(e) => setRrFilter((p) => ({ ...p, employeeName: e.target.value }))} style={{ ...inputStyle, padding: '0.36rem 0.45rem', fontSize: '0.78rem' }}>
-                              <option value="">Select</option>
-                              {rrDistinctOptions.employees.map((n) => <option key={n} value={n}>{n}</option>)}
-                            </select>
-                          </div>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>Designation</label>
-                            <select value={rrFilter.designation} onChange={(e) => setRrFilter((p) => ({ ...p, designation: e.target.value }))} style={{ ...inputStyle, padding: '0.36rem 0.45rem', fontSize: '0.78rem' }}>
-                              <option value="">Select</option>
-                              {rrDistinctOptions.designations.map((d) => <option key={d} value={d}>{d}</option>)}
-                            </select>
-                          </div>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>Register Name</label>
-                            <select value={rrFilter.registerName} onChange={(e) => setRrFilter((p) => ({ ...p, registerName: e.target.value }))} style={{ ...inputStyle, padding: '0.36rem 0.45rem', fontSize: '0.78rem' }}>
-                              <option value="">Select</option>
-                              {rrDistinctOptions.registers.map((r) => <option key={r} value={r}>{r}</option>)}
-                            </select>
+
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '0.85rem' }}>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', marginBottom: '5px' }}>From Date</label>
+                              <input type="date" value={rrFilter.fromDate} onChange={(e) => setRrFilter((p) => ({ ...p, fromDate: e.target.value }))} style={{ ...inputStyle, padding: '0.5rem 0.55rem', fontSize: '0.86rem' }} />
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', marginBottom: '5px' }}>To Date</label>
+                              <input type="date" value={rrFilter.toDate} onChange={(e) => setRrFilter((p) => ({ ...p, toDate: e.target.value }))} style={{ ...inputStyle, padding: '0.5rem 0.55rem', fontSize: '0.86rem' }} />
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', marginBottom: '5px' }}>Total Pages</label>
+                              <input type="text" value={rrFilter.totalPages} onChange={(e) => setRrFilter((p) => ({ ...p, totalPages: e.target.value.replace(/\D/g, '') }))} placeholder="Enter" style={{ ...inputStyle, padding: '0.52rem 0.6rem', fontSize: '0.88rem' }} />
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', marginBottom: '5px' }}>Size</label>
+                              <select value={rrFilter.bookSize} onChange={(e) => setRrFilter((p) => ({ ...p, bookSize: e.target.value }))} style={{ ...inputStyle, padding: '0.52rem 0.55rem', fontSize: '0.86rem' }}>
+                                <option value="">Select</option>
+                                {rrDistinctOptions.sizes.map((s) => <option key={s} value={s}>{s}</option>)}
+                              </select>
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', marginBottom: '5px' }}>Register Number</label>
+                              <input type="text" value={rrFilter.registerNo} onChange={(e) => setRrFilter((p) => ({ ...p, registerNo: e.target.value }))} placeholder="Enter" style={{ ...inputStyle, padding: '0.52rem 0.6rem', fontSize: '0.88rem' }} />
+                            </div>
                           </div>
                         </div>
 
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '0.5rem' }}>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>From Date</label>
-                            <input type="date" value={rrFilter.fromDate} onChange={(e) => setRrFilter((p) => ({ ...p, fromDate: e.target.value }))} style={{ ...inputStyle, padding: '0.34rem 0.4rem', fontSize: '0.76rem' }} />
-                          </div>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>To Date</label>
-                            <input type="date" value={rrFilter.toDate} onChange={(e) => setRrFilter((p) => ({ ...p, toDate: e.target.value }))} style={{ ...inputStyle, padding: '0.34rem 0.4rem', fontSize: '0.76rem' }} />
-                          </div>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>Total Pages</label>
-                            <input type="text" value={rrFilter.totalPages} onChange={(e) => setRrFilter((p) => ({ ...p, totalPages: e.target.value.replace(/\D/g, '') }))} placeholder="Enter" style={{ ...inputStyle, padding: '0.36rem 0.45rem', fontSize: '0.78rem' }} />
-                          </div>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>Size</label>
-                            <select value={rrFilter.bookSize} onChange={(e) => setRrFilter((p) => ({ ...p, bookSize: e.target.value }))} style={{ ...inputStyle, padding: '0.36rem 0.4rem', fontSize: '0.76rem' }}>
-                              <option value="">Select</option>
-                              {rrDistinctOptions.sizes.map((s) => <option key={s} value={s}>{s}</option>)}
-                            </select>
-                          </div>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>Register Number</label>
-                            <input type="text" value={rrFilter.registerNo} onChange={(e) => setRrFilter((p) => ({ ...p, registerNo: e.target.value }))} placeholder="Enter" style={{ ...inputStyle, padding: '0.36rem 0.45rem', fontSize: '0.78rem' }} />
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: 'auto', paddingTop: '0.2rem' }}>
-                          <button
-                            type="button"
-                            onClick={() => { if (rrSearchResults.length > 0) handleSelectSearchRow(rrSearchResults[0]); }}
-                            style={{ padding: '0.42rem 1rem', borderRadius: '6px', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
-                          >
-                            <Search size={14} /> Search
+                        <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', paddingTop: '1rem', borderTop: '1.5px solid #e2e8f0' }}>
+                          <button type="submit" style={{ padding: '0.68rem 2.4rem', borderRadius: '8px', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 900, fontSize: '0.96rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                            <Search size={17} /> Search
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setRrFilter({ department: '', employeeName: '', designation: '', registerName: '', fromDate: '', toDate: '', totalPages: '', bookSize: '', registerNo: '' })}
-                            style={{ padding: '0.42rem 0.9rem', borderRadius: '6px', border: '1.5px solid #2563eb', backgroundColor: '#ffffff', color: '#1d4ed8', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
-                          >
-                            <RotateCcw size={14} /> Clear
+                          <button type="button" onClick={() => setRrFilter({ department: '', employeeName: '', designation: '', registerName: '', fromDate: '', toDate: '', totalPages: '', bookSize: '', registerNo: '' })} style={{ padding: '0.66rem 2rem', borderRadius: '8px', border: '2px solid #93c5fd', backgroundColor: '#ffffff', color: '#1d4ed8', fontWeight: 900, fontSize: '0.96rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                            <RotateCcw size={16} /> Clear
                           </button>
                         </div>
                       </div>
-                    </section>
+                    </form>
+                  )}
 
-                    {/* PANEL 2: SEARCH RESULTS */}
-                    <section style={{ backgroundColor: '#ffffff', borderRadius: '0.75rem', border: '2px solid #93c5fd', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 6px 18px rgba(0,0,0,0.14)' }}>
-                      <div style={{ background: 'linear-gradient(90deg, #065f46 0%, #0d9488 100%)', color: '#ffffff', padding: '0.5rem 0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 900, fontSize: '0.95rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
-                          <span style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#dc2626', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.82rem', fontWeight: 900 }}>2</span>
-                          <span>Search Results ({rrSearchResults.length})</span>
+                  {/* SCREEN 2: SEARCH RESULTS TABLE (Full Width — Shown ONLY when rrStep === 'RESULTS') */}
+                  {rrStep === 'RESULTS' && (
+                    <section style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #93c5fd', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 8px 22px rgba(0,0,0,0.16)', flex: 1 }}>
+                      <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #1e40af 100%)', color: '#ffffff', padding: '0.7rem 1.1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', fontWeight: 900, fontSize: '1.02rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                          <span style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#be123c', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.88rem', fontWeight: 900 }}>2</span>
+                          <span>Search Results – Register List (Click Register Number to view / update)</span>
                         </div>
-                        <span style={{ fontSize: '0.74rem', opacity: 0.9 }}>Click any row to select</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                          <span style={{ fontSize: '0.8rem', fontWeight: 800, backgroundColor: 'rgba(255,255,255,0.18)', padding: '0.22rem 0.7rem', borderRadius: '999px' }}>
+                            {rrSearchResults.length} Records
+                          </span>
+                          <button type="button" onClick={() => setRrStep('SEARCH')} style={{ padding: '0.38rem 0.9rem', borderRadius: '6px', border: 'none', backgroundColor: '#ffffff', color: '#1e3a8a', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer' }}>
+                            Back to Search
+                          </button>
+                        </div>
                       </div>
-                      <div style={{ overflowX: 'auto', maxHeight: '220px', overflowY: 'auto', flex: 1 }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem' }}>
+                      <div style={{ overflowX: 'auto', flex: 1, overflowY: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem', minWidth: '1000px' }}>
                           <thead style={{ position: 'sticky', top: 0, zIndex: 5 }}>
-                            <tr style={{ backgroundColor: '#1d4ed8', color: '#ffffff' }}>
-                              <th style={{ padding: '0.42rem 0.45rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap' }}>Register Number</th>
-                              <th style={{ padding: '0.42rem 0.45rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Department / Ward</th>
-                              <th style={{ padding: '0.42rem 0.45rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Employee Name</th>
-                              <th style={{ padding: '0.42rem 0.45rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Designation</th>
-                              <th style={{ padding: '0.42rem 0.45rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Register Name</th>
-                              <th style={{ padding: '0.42rem 0.4rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap' }}>From Date</th>
-                              <th style={{ padding: '0.42rem 0.4rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap' }}>To Date</th>
-                              <th style={{ padding: '0.42rem 0.4rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap' }}>Pages</th>
-                              <th style={{ padding: '0.42rem 0.4rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap' }}>Size</th>
+                            <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff' }}>
+                              <th style={{ padding: '0.7rem 0.55rem', border: '1px solid #3b82f6', textAlign: 'center', width: '60px' }}>Sl. No.</th>
+                              <th style={{ padding: '0.7rem 0.65rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Register Number</th>
+                              <th style={{ padding: '0.7rem 0.65rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Department / Ward</th>
+                              <th style={{ padding: '0.7rem 0.65rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Employee Name</th>
+                              <th style={{ padding: '0.7rem 0.65rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Designation</th>
+                              <th style={{ padding: '0.7rem 0.65rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Register Name</th>
+                              <th style={{ padding: '0.7rem 0.55rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'center' }}>From Date</th>
+                              <th style={{ padding: '0.7rem 0.55rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'center' }}>To Date</th>
+                              <th style={{ padding: '0.7rem 0.55rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'center' }}>Total Pages</th>
+                              <th style={{ padding: '0.7rem 0.65rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Size</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {rrSearchResults.length === 0 ? (
-                              <tr><td colSpan={9} style={{ padding: '1.2rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>No matching registers found.</td></tr>
-                            ) : (
-                              rrSearchResults.map((row, idx) => {
-                                const isSel = fetchedRecord?.id === row.id;
-                                return (
-                                  <tr
-                                    key={row.id || idx}
-                                    onClick={() => handleSelectSearchRow(row)}
-                                    style={{
-                                      backgroundColor: isSel ? '#fef08a' : idx % 2 === 0 ? '#ffffff' : '#f8fafc',
-                                      cursor: 'pointer',
-                                      fontWeight: isSel ? 900 : 600
-                                    }}
-                                  >
-                                    <td style={{ padding: '0.38rem 0.45rem', border: '1px solid #e2e8f0', color: '#1d4ed8', fontWeight: 900, whiteSpace: 'nowrap', textAlign: 'center' }}>{row.refNo || row.autoNo || '—'}</td>
-                                    <td style={{ padding: '0.38rem 0.45rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.department || row.departmentOrWard || '—'}</td>
-                                    <td style={{ padding: '0.38rem 0.45rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.employeeName || row.submittedBy || '—'}</td>
-                                    <td style={{ padding: '0.38rem 0.45rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.designation || '—'}</td>
-                                    <td style={{ padding: '0.38rem 0.45rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.registerName || '—'}</td>
-                                    <td style={{ padding: '0.38rem 0.4rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.periodFrom)}</td>
-                                    <td style={{ padding: '0.38rem 0.4rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.periodTo)}</td>
-                                    <td style={{ padding: '0.38rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center' }}>{Number(row.totalPages) || 0}</td>
-                                    <td style={{ padding: '0.38rem 0.4rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{row.bookSize || 'A4 Size Book'}</td>
-                                  </tr>
-                                );
-                              })
-                            )}
+                            {rrSearchResults.map((row, idx) => (
+                              <tr
+                                key={row.id || idx}
+                                onClick={() => handleSelectSearchRow(row)}
+                                style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', cursor: 'pointer', borderBottom: '1px solid #cbd5e1' }}
+                                onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#fef9c3'; }}
+                                onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#f8fafc'; }}
+                              >
+                                <td style={{ padding: '0.62rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{idx + 1}</td>
+                                <td style={{ padding: '0.62rem 0.65rem', border: '1px solid #e2e8f0', color: '#1d4ed8', fontWeight: 900, textDecoration: 'underline', whiteSpace: 'nowrap' }}>{row.autoNo || row.refNo || '—'}</td>
+                                <td style={{ padding: '0.62rem 0.65rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.department || row.departmentOrWard || '—'}</td>
+                                <td style={{ padding: '0.62rem 0.65rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.employeeName || row.submittedBy || '—'}</td>
+                                <td style={{ padding: '0.62rem 0.65rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.designation || '—'}</td>
+                                <td style={{ padding: '0.62rem 0.65rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 800 }}>{row.registerName || '—'}</td>
+                                <td style={{ padding: '0.62rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.periodFrom)}</td>
+                                <td style={{ padding: '0.62rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.periodTo)}</td>
+                                <td style={{ padding: '0.62rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{Number(row.totalPages) || 0}</td>
+                                <td style={{ padding: '0.62rem 0.65rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.bookSize || 'A4 Size Book'}</td>
+                              </tr>
+                            ))}
                           </tbody>
                         </table>
                       </div>
                     </section>
-                  </div>
                   )}
 
-                  {/* BOTTOM ROW: Panel 3 (Selected Register Details & Input Entry) + Panel 4 (Label Print – Sample) — Shown ONLY when a register is selected! */}
-                  {fetchedRecord && (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(460px, 1.45fr) minmax(300px, 0.85fr)', gap: '0.9rem', alignItems: 'stretch' }}>
-                    {/* PANEL 3: SELECTED REGISTER DETAILS & INPUT ENTRY */}
-                    <section style={{ backgroundColor: '#ffffff', borderRadius: '0.75rem', border: '2px solid #93c5fd', overflow: 'hidden', boxShadow: '0 6px 18px rgba(0,0,0,0.14)' }}>
-                      <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.5rem 0.9rem', display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: 900, fontSize: '0.95rem' }}>
-                        <span style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#dc2626', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.82rem', fontWeight: 900 }}>3</span>
-                        <span>Selected Register Details &amp; Input Entry</span>
+                  {/* SCREEN 3: SELECTED REGISTER DETAILS & INPUT (Full Width — Shown ONLY when rrStep === 'INPUT') */}
+                  {rrStep === 'INPUT' && fetchedRecord && (
+                    <section style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #93c5fd', overflow: 'hidden', boxShadow: '0 8px 22px rgba(0,0,0,0.16)', flex: 1, display: 'flex', flexDirection: 'column' }}>
+                      <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.7rem 1.1rem', display: 'flex', alignItems: 'center', gap: '0.6rem', fontWeight: 900, fontSize: '1.02rem' }}>
+                        <span style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#be123c', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.88rem', fontWeight: 900 }}>3</span>
+                        <span>Register Details – Update Location &amp; Retention</span>
                       </div>
 
-                      <form onSubmit={handleSaveRackEntry} style={{ padding: '0.8rem 0.95rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                        <div>
-                          <div style={{ fontSize: '0.8rem', fontWeight: 900, color: '#0f294a', backgroundColor: '#eff6ff', padding: '0.32rem 0.6rem', borderRadius: '6px', marginBottom: '0.5rem' }}>
-                            Selected Register Details (View Only)
-                          </div>
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.5rem' }}>
+                      <form onSubmit={handleSaveRackEntry} style={{ padding: '1.35rem 1.25rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '1.25rem', flex: 1 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.85rem' }}>
                             {[
-                              ['Register Number', fetchedRecord ? (fetchedRecord.refNo || fetchedRecord.autoNo) : '—'],
-                              ['Department / Ward', fetchedRecord?.department || fetchedRecord?.departmentOrWard || '—'],
-                              ['Employee Name', fetchedRecord?.employeeName || fetchedRecord?.submittedBy || '—'],
-                              ['Designation', fetchedRecord?.designation || '—'],
-                              ['Register Name', fetchedRecord?.registerName || '—'],
-                              ['From Date', formatDateDMY(fetchedRecord?.periodFrom)],
-                              ['To Date', formatDateDMY(fetchedRecord?.periodTo)],
-                              ['Total Pages / Size', fetchedRecord ? `${Number(fetchedRecord.totalPages) || 0} • ${fetchedRecord.bookSize || 'A4 Size Book'}` : '—']
+                              ['Register Number', fetchedRecord.autoNo || fetchedRecord.refNo || '—'],
+                              ['Department / Ward', fetchedRecord.department || fetchedRecord.departmentOrWard || '—'],
+                              ['Employee Name', fetchedRecord.employeeName || fetchedRecord.submittedBy || '—'],
+                              ['Designation', fetchedRecord.designation || '—']
                             ].map(([lbl, val]) => (
                               <div key={lbl}>
-                                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#475569', marginBottom: '2px' }}>{lbl}</div>
-                                <div style={{ padding: '0.38rem 0.55rem', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#e2e8f0', color: '#0f172a', fontWeight: 800, fontSize: '0.8rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={val}>{val}</div>
+                                <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#334155', marginBottom: '4px' }}>{lbl}</div>
+                                <input disabled value={val} style={{ ...inputStyle, backgroundColor: '#e2e8f0', color: '#0f172a', fontWeight: 800, cursor: 'not-allowed', padding: '0.52rem 0.65rem' }} />
                               </div>
                             ))}
                           </div>
-                        </div>
 
-                        <div>
-                          <div style={{ fontSize: '0.8rem', fontWeight: 900, color: '#6b21a8', backgroundColor: '#f3e8ff', padding: '0.32rem 0.6rem', borderRadius: '6px', marginBottom: '0.5rem' }}>
-                            Update Location &amp; Retention (Only these fields can be entered / edited)
+                          <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr 1fr 0.8fr 1fr', gap: '0.85rem' }}>
+                            {[
+                              ['Register Name', fetchedRecord.registerName || '—'],
+                              ['From Date', formatDateDMY(fetchedRecord.periodFrom)],
+                              ['To Date', formatDateDMY(fetchedRecord.periodTo)],
+                              ['Total Pages', String(Number(fetchedRecord.totalPages) || 0)],
+                              ['Size', fetchedRecord.bookSize || 'A4 Size Book']
+                            ].map(([lbl, val]) => (
+                              <div key={lbl}>
+                                <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#334155', marginBottom: '4px' }}>{lbl}</div>
+                                <input disabled value={val} style={{ ...inputStyle, backgroundColor: '#e2e8f0', color: '#0f172a', fontWeight: 800, cursor: 'not-allowed', padding: '0.52rem 0.65rem' }} />
+                              </div>
+                            ))}
                           </div>
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.6rem' }}>
+
+                          <div style={{ fontSize: '0.9rem', fontWeight: 900, color: '#3730a3', backgroundColor: '#ede9fe', border: '1.5px solid #c4b5fd', padding: '0.5rem 0.85rem', borderRadius: '8px' }}>
+                            Update Location &amp; Retention (Editable Fields)
+                          </div>
+
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.9rem' }}>
                             <div>
-                              <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#0f294a', marginBottom: '2px' }}>Box Number <span style={{ color: '#dc2626' }}>*</span></label>
+                              <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 900, color: '#0f172a', marginBottom: '5px' }}>Box Number <span style={{ color: '#dc2626' }}>*</span></label>
                               <input
                                 ref={rrBoxInputRef}
                                 type="text"
@@ -1320,11 +1344,11 @@ const RecordRoomDashboard = () => {
                                 onChange={(e) => setRackEntry((p) => ({ ...p, boxNo: e.target.value }))}
                                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); rrRackInputRef.current?.focus(); } }}
                                 placeholder="e.g. BX-001"
-                                style={{ ...inputStyle, border: '1.5px solid #9333ea', fontWeight: 800 }}
+                                style={{ ...inputStyle, border: '2px solid #6366f1', fontWeight: 800, padding: '0.6rem 0.7rem', fontSize: '0.95rem' }}
                               />
                             </div>
                             <div>
-                              <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#0f294a', marginBottom: '2px' }}>Rack Number <span style={{ color: '#dc2626' }}>*</span></label>
+                              <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 900, color: '#0f172a', marginBottom: '5px' }}>Rack Number <span style={{ color: '#dc2626' }}>*</span></label>
                               <input
                                 ref={rrRackInputRef}
                                 type="text"
@@ -1332,11 +1356,11 @@ const RecordRoomDashboard = () => {
                                 onChange={(e) => setRackEntry((p) => ({ ...p, rackNo: e.target.value }))}
                                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); rrShelfInputRef.current?.focus(); } }}
                                 placeholder="e.g. RK-02"
-                                style={{ ...inputStyle, border: '1.5px solid #d97706', fontWeight: 800 }}
+                                style={{ ...inputStyle, border: '2px solid #d97706', fontWeight: 800, padding: '0.6rem 0.7rem', fontSize: '0.95rem' }}
                               />
                             </div>
                             <div>
-                              <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#0f294a', marginBottom: '2px' }}>Shelf Number <span style={{ color: '#dc2626' }}>*</span></label>
+                              <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 900, color: '#0f172a', marginBottom: '5px' }}>Shelf Number <span style={{ color: '#dc2626' }}>*</span></label>
                               <input
                                 ref={rrShelfInputRef}
                                 type="text"
@@ -1344,11 +1368,11 @@ const RecordRoomDashboard = () => {
                                 onChange={(e) => setRackEntry((p) => ({ ...p, shelfNo: e.target.value }))}
                                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); rrRetentionSelectRef.current?.focus(); } }}
                                 placeholder="e.g. SH-05"
-                                style={{ ...inputStyle, border: '1.5px solid #16a34a', fontWeight: 800 }}
+                                style={{ ...inputStyle, border: '2px solid #16a34a', fontWeight: 800, padding: '0.6rem 0.7rem', fontSize: '0.95rem' }}
                               />
                             </div>
                             <div>
-                              <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#0f294a', marginBottom: '2px' }}>Retention Period <span style={{ color: '#dc2626' }}>*</span></label>
+                              <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 900, color: '#0f172a', marginBottom: '5px' }}>Retention Period <span style={{ color: '#dc2626' }}>*</span></label>
                               <select
                                 ref={rrRetentionSelectRef}
                                 value={rackEntry.retentionPeriod}
@@ -1357,7 +1381,7 @@ const RecordRoomDashboard = () => {
                                   setTimeout(() => rrSaveBtnRef.current?.focus(), 20);
                                 }}
                                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); rrSaveBtnRef.current?.focus(); } }}
-                                style={{ ...inputStyle, border: '1.5px solid #2563eb', fontWeight: 800 }}
+                                style={{ ...inputStyle, border: '2px solid #7c3aed', fontWeight: 800, padding: '0.6rem 0.7rem', fontSize: '0.95rem' }}
                               >
                                 {RETENTION_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
                               </select>
@@ -1365,45 +1389,51 @@ const RecordRoomDashboard = () => {
                           </div>
                         </div>
 
-                        <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap', paddingTop: '0.2rem' }}>
-                          <button ref={rrSaveBtnRef} type="submit" disabled={savingRack} style={{ minWidth: '130px', padding: '0.52rem 1.3rem', borderRadius: '8px', border: 'none', backgroundColor: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.9rem', cursor: savingRack ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                            <Save size={16} /> {savingRack ? 'Saving...' : 'Save'}
+                        <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap', paddingTop: '1rem', borderTop: '1.5px solid #e2e8f0' }}>
+                          <button ref={rrSaveBtnRef} type="submit" disabled={savingRack} style={{ minWidth: '150px', padding: '0.68rem 2rem', borderRadius: '8px', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 900, fontSize: '0.96rem', cursor: savingRack ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '7px' }}>
+                            <Save size={17} /> {savingRack ? 'Saving...' : 'Save'}
                           </button>
-                          <button type="button" onClick={handlePrintRegisterStorageLabel} style={{ minWidth: '145px', padding: '0.52rem 1.3rem', borderRadius: '8px', border: '2px solid #dc2626', backgroundColor: '#facc15', color: '#0f172a', fontWeight: 900, fontSize: '0.9rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                            <Printer size={16} /> Label Print
+                          <button type="button" onClick={handlePrintRegisterStorageLabel} style={{ minWidth: '165px', padding: '0.65rem 1.8rem', borderRadius: '8px', border: '2px solid #eab308', backgroundColor: '#facc15', color: '#0f172a', fontWeight: 900, fontSize: '0.96rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '7px' }}>
+                            <Printer size={17} /> Label Print
                           </button>
-                          <button type="button" onClick={handleClearRackEntry} style={{ minWidth: '115px', padding: '0.52rem 1.1rem', borderRadius: '8px', border: '1.5px solid #ef4444', backgroundColor: '#ffffff', color: '#dc2626', fontWeight: 800, fontSize: '0.88rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                            <X size={16} /> Cancel
+                          <button type="button" onClick={handleClearRackEntry} style={{ minWidth: '140px', padding: '0.65rem 1.8rem', borderRadius: '8px', border: '2px solid #93c5fd', backgroundColor: '#ffffff', color: '#1e40af', fontWeight: 900, fontSize: '0.96rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '7px' }}>
+                            <RotateCcw size={16} /> Revert
                           </button>
                         </div>
                       </form>
                     </section>
+                  )}
 
-                    {/* PANEL 4: LABEL PRINT – SAMPLE (Live Preview) */}
-                    <section style={{ backgroundColor: '#ffffff', borderRadius: '0.75rem', border: '2px solid #93c5fd', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 6px 18px rgba(0,0,0,0.14)' }}>
-                      <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.5rem 0.9rem', display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: 900, fontSize: '0.95rem' }}>
-                        <span style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#dc2626', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.82rem', fontWeight: 900 }}>4</span>
-                        <span>Label Print – Sample</span>
+                  {/* NO DATA AVAILABLE MODAL */}
+                  {rrShowNoDataModal && (
+                    <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.58)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                      <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '2px solid #93c5fd', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', maxWidth: '420px', width: '100%', padding: '2rem 1.6rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.85rem' }}>
+                        <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#0f172a' }}>No Data Available</div>
+                        <div style={{ fontSize: '0.94rem', fontWeight: 600, color: '#475569' }}>No records found for the given search criteria.</div>
+                        <button type="button" onClick={() => { setRrShowNoDataModal(false); setRrStep('SEARCH'); }} style={{ marginTop: '0.4rem', backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.62rem 2.6rem', fontWeight: 900, fontSize: '0.96rem', cursor: 'pointer' }}>
+                          OK
+                        </button>
                       </div>
-                      <div style={{ padding: '0.8rem', flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <div style={{ width: '100%', border: '2.5px solid #0a2472', borderRadius: '12px', padding: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.6rem', backgroundColor: '#ffffff' }}>
-                          <div style={{ backgroundColor: '#062170', color: '#ffffff', textAlign: 'center', fontWeight: 900, fontSize: '0.88rem', padding: '0.5rem', borderRadius: '8px', letterSpacing: '0.4px' }}>
-                            PATIENT CASE SHEET – STORAGE LABEL
+                    </div>
+                  )}
+
+                  {/* SUCCESS CONFIRMATION MODAL */}
+                  {rrShowSuccessModal && (
+                    <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.58)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                      <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '2px solid #93c5fd', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', maxWidth: '440px', width: '100%', overflow: 'hidden' }}>
+                        <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.7rem 1.1rem', fontWeight: 900, fontSize: '1rem' }}>
+                          Confirmation Message
+                        </div>
+                        <div style={{ padding: '1.6rem 1.4rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.1rem' }}>
+                          <div style={{ width: '100%', backgroundColor: '#dcfce7', border: '2px solid #86efac', borderRadius: '12px', padding: '1.4rem 1rem', textAlign: 'center', fontSize: '1.22rem', fontWeight: 900, color: '#14532d' }}>
+                            Record Successfully Saved
                           </div>
-                          {[
-                            ['BOX NO.', rackEntry.boxNo || '—'],
-                            ['CUPBOARD NO.', rackEntry.rackNo || '—'],
-                            ['LAYER NO.', rackEntry.shelfNo || '—']
-                          ].map(([lbl, val]) => (
-                            <div key={lbl} style={{ border: '2px solid #0a2472', borderRadius: '10px', padding: '0.45rem 0.65rem', display: 'grid', gridTemplateColumns: '1fr 1fr', alignItems: 'center', gap: '0.6rem' }}>
-                              <div style={{ backgroundColor: '#e0f2fe', color: '#062170', fontWeight: 900, fontSize: '0.84rem', padding: '0.45rem 0.6rem', borderRadius: '6px' }}>{lbl}</div>
-                              <div style={{ border: '2px solid #0a2472', borderRadius: '8px', textAlign: 'center', fontWeight: 900, fontSize: '1.35rem', color: '#062170', padding: '0.2rem 0.4rem' }}>{val}</div>
-                            </div>
-                          ))}
+                          <button type="button" onClick={handleRrSuccessOk} style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.65rem 2.8rem', fontWeight: 900, fontSize: '0.98rem', cursor: 'pointer' }}>
+                            OK
+                          </button>
                         </div>
                       </div>
-                    </section>
-                  </div>
+                    </div>
                   )}
                 </div>
               )}
