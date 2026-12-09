@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams, useParams } from 'react-router-dom';
 import {
   FileEdit, BarChart3, Database, BookOpen, User, Briefcase,
@@ -305,12 +305,12 @@ const RegisterInventoryInputPage = () => {
     const t = String(row.toDate || '').trim();
     const dmyRegex = /^\d{2}-\d{2}-\d{4}$/;
     if (!dmyRegex.test(f)) {
-      showToast('error', `Row ${idx + 1}: From Date-ஐ DD-MM-YYYY வடிவில் உள்ளிடவும்.`);
+      showToast('error', `Row ${idx + 1}: Please enter From Date in DD-MM-YYYY format.`);
       rowFromRefs.current[row.id]?.focus();
       return;
     }
     if (!dmyRegex.test(t)) {
-      showToast('error', `Row ${idx + 1}: To Date-ஐ DD-MM-YYYY வடிவில் உள்ளிடவும்.`);
+      showToast('error', `Row ${idx + 1}: Please enter To Date in DD-MM-YYYY format.`);
       rowToRefs.current[row.id]?.focus();
       return;
     }
@@ -345,19 +345,19 @@ const RegisterInventoryInputPage = () => {
   const handleSave = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (!employeeName.trim()) {
-      showToast('error', 'பணியாளர் பெயர் (Employee Name) உள்ளிடவும்.');
+      showToast('error', 'Please enter Employee Name.');
       return;
     }
     if (!designation.trim()) {
-      showToast('error', 'பதவி (Designation) தேர்ந்தெடுக்கவும்.');
+      showToast('error', 'Please select Designation.');
       return;
     }
     if (!departmentOrWard.trim()) {
-      showToast('error', 'பிரிவு / வார்டு (Department / Ward) தேர்ந்தெடுக்கவும்.');
+      showToast('error', 'Please select Department / Ward.');
       return;
     }
     if (!registerName.trim()) {
-      showToast('error', 'பதிவேட்டின் பெயர் (Register Name) உள்ளிடவும்.');
+      showToast('error', 'Please enter Register Name.');
       return;
     }
 
@@ -369,22 +369,22 @@ const RegisterInventoryInputPage = () => {
         (r) => String(r.fromDate || '').trim() || String(r.toDate || '').trim()
       );
       if (validRows.length === 0) {
-        showToast('error', 'குறைந்தபட்சம் ஒரு From Date & To Date (DD-MM-YYYY) வரிசையாவது உள்ளிடவும்.');
+        showToast('error', 'Please enter at least one From Date & To Date (DD-MM-YYYY) row.');
         return;
       }
       for (let i = 0; i < validRows.length; i++) {
         const r = validRows[i];
         const tp = parseInt(String(r.totalPages || '').trim(), 10);
         if (!/^\d+$/.test(String(r.totalPages || '').trim()) || isNaN(tp) || tp < 1) {
-          showToast('error', `Row ${i + 1}: Total Pages குறைந்தபட்சம் 1 முழு எண்ணாக உள்ளிடவும்.`);
+          showToast('error', `Row ${i + 1}: Total Pages must be a whole number of at least 1.`);
           return;
         }
         if (String(r.fromDate || '').trim() && !dmyRegex.test(String(r.fromDate).trim())) {
-          showToast('error', `Row ${i + 1}: From Date DD-MM-YYYY வடிவில் இருக்க வேண்டும்.`);
+          showToast('error', `Row ${i + 1}: From Date must be in DD-MM-YYYY format.`);
           return;
         }
         if (String(r.toDate || '').trim() && !dmyRegex.test(String(r.toDate).trim())) {
-          showToast('error', `Row ${i + 1}: To Date DD-MM-YYYY வடிவில் இருக்க வேண்டும்.`);
+          showToast('error', `Row ${i + 1}: To Date must be in DD-MM-YYYY format.`);
           return;
         }
         entriesToSave.push({
@@ -397,7 +397,7 @@ const RegisterInventoryInputPage = () => {
     } else {
       const parsedPages = parseInt(String(totalPages || '').trim(), 10);
       if (!/^\d+$/.test(String(totalPages || '').trim()) || isNaN(parsedPages) || parsedPages < 1) {
-        showToast('error', 'பதிவேட்டின் மொத்த பக்கங்கள் (Total Pages) குறைந்தபட்சம் 1 முழு எண்ணாக உள்ளிடவும்.');
+        showToast('error', 'Total Pages must be a whole number of at least 1.');
         return;
       }
       entriesToSave.push({ fromDate: '', toDate: '', totalPages: parsedPages, bookSize: 'A4 Size Book' });
@@ -440,7 +440,7 @@ const RegisterInventoryInputPage = () => {
 
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
-          showToast('error', errData.error || 'Master Database-ல் சேமிப்பதில் பிழை ஏற்பட்டது. மீண்டும் முயற்சிக்கவும்.');
+          showToast('error', errData.error || 'Failed to save to Master Database. Please try again.');
           return;
         }
         const data = await res.json();
@@ -485,7 +485,7 @@ const RegisterInventoryInputPage = () => {
         handleClear();
       }
     } catch {
-      showToast('error', 'இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.');
+      showToast('error', 'Network error. Please check your connection and try again.');
     } finally {
       setSaving(false);
     }
@@ -544,7 +544,7 @@ const RegisterInventoryInputPage = () => {
   const handleDownloadExcel = (sourceList = null) => {
     const list = Array.isArray(sourceList) ? sourceList : filteredReports;
     if (list.length === 0) {
-      showToast('error', 'பதிவிறக்கம் செய்ய எந்தப் பதிவும் இல்லை.');
+      showToast('error', 'No records available to download.');
       return;
     }
     const rows = buildFull17ExportRows(list);
@@ -557,7 +557,7 @@ const RegisterInventoryInputPage = () => {
   const handleDownloadPDF = (sourceList = null) => {
     const list = Array.isArray(sourceList) ? sourceList : filteredReports;
     if (list.length === 0) {
-      showToast('error', 'பதிவிறக்கம் செய்ய எந்தப் பதிவும் இல்லை.');
+      showToast('error', 'No records available to download.');
       return;
     }
     const doc = new jsPDF('l', 'mm', 'a4');
@@ -643,7 +643,7 @@ const RegisterInventoryInputPage = () => {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: '#f1f5f9', fontFamily: "'Segoe UI', Roboto, Arial, sans-serif" }}>
+    <div style={{ width: '100%', minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: '#f1f5f9', fontFamily: "'Segoe UI', Roboto, Arial, sans-serif", overflowX: 'hidden' }}>
       {/* TOP HEADER BAR (Matches Screenshot) */}
       <header
         style={{
@@ -669,7 +669,7 @@ const RegisterInventoryInputPage = () => {
               Government Hospital, Virudhachalam
             </h1>
             <div style={{ fontSize: '0.98rem', fontWeight: 700, color: '#e2e8f0' }}>
-              அரசு மருத்துவமனை, விருத்தாசலம்
+              Cuddalore District — Register Entry Portal
             </div>
           </div>
         </div>
@@ -679,7 +679,7 @@ const RegisterInventoryInputPage = () => {
             Register Inventory – Input
           </div>
           <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#fef08a', marginTop: '0.2rem' }}>
-            பதிவேட்டு விவரப் பதிவு (உள்ளீடு)
+            New Register Entry (Direct Access)
           </div>
         </div>
       </header>
@@ -722,7 +722,7 @@ const RegisterInventoryInputPage = () => {
             <FileEdit size={22} style={{ minWidth: '22px' }} />
             <div>
               <div style={{ fontSize: '0.92rem', lineHeight: 1.2 }}>Register Inventory Input</div>
-              <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>பதிவேடு விவரப் பதிவு</div>
+              <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>New Register Entry</div>
             </div>
           </button>
 
@@ -747,7 +747,7 @@ const RegisterInventoryInputPage = () => {
             <BarChart3 size={22} style={{ minWidth: '22px' }} />
             <div>
               <div style={{ fontSize: '0.92rem', lineHeight: 1.2 }}>Reports</div>
-              <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>அறிக்கைகள் ({records.length})</div>
+              <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>Records ({records.length})</div>
             </div>
           </button>
 
@@ -772,7 +772,7 @@ const RegisterInventoryInputPage = () => {
             <Database size={22} style={{ minWidth: '22px' }} />
             <div>
               <div style={{ fontSize: '0.92rem', lineHeight: 1.2 }}>DB File (Backup)</div>
-              <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>தரவுத்தள கோப்பு</div>
+              <div style={{ fontSize: '0.75rem', opacity: 0.9 }}>Database Backup</div>
             </div>
           </button>
 
@@ -874,7 +874,7 @@ const RegisterInventoryInputPage = () => {
                           : 'Register Inventory – Input Form (Mobile Use)'}
                       </h2>
                       <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#1e3a8a' }}>
-                        பதிவேட்டு விவரப் பதிவு படிவம்
+                        New Register Entry Form
                       </div>
                     </div>
                   </div>
@@ -941,15 +941,15 @@ const RegisterInventoryInputPage = () => {
                     >
                       <div>
                         <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#071b44', marginBottom: '0.25rem' }}>
-                          Record Type / பதிவு வகை <span style={{ color: '#dc2626' }}>*</span>
+                          Record Type <span style={{ color: '#dc2626' }}>*</span>
                         </label>
                         <select
                           value={recordType}
                           onChange={(e) => { setRecordType(e.target.value); setDepartmentOrWard(''); }}
                           style={{ ...inputStyle, padding: '0.44rem 0.6rem', fontSize: '0.84rem' }}
                         >
-                          <option value="DEPARTMENT">Department-wise (பிரிவு வாரியாக)</option>
-                          <option value="WARD">Ward-wise (வார்டு வாரியாக)</option>
+                          <option value="DEPARTMENT">Department-wise</option>
+                          <option value="WARD">Ward-wise</option>
                         </select>
                       </div>
 
@@ -1006,7 +1006,7 @@ const RegisterInventoryInputPage = () => {
                     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 1.5fr) minmax(200px, 1fr)', gap: '0.75rem', alignItems: 'end' }}>
                       <div>
                         <label style={{ display: 'block', fontWeight: 800, fontSize: '0.82rem', color: '#071b44', marginBottom: '0.25rem' }}>
-                          Register Name / பதிவேட்டின் பெயர் <span style={{ color: '#dc2626' }}>*</span>
+                          Register Name <span style={{ color: '#dc2626' }}>*</span>
                         </label>
                         <input
                           type="text"
@@ -1019,7 +1019,7 @@ const RegisterInventoryInputPage = () => {
 
                       <div>
                         <label style={{ display: 'block', fontWeight: 800, fontSize: '0.82rem', color: '#071b44', marginBottom: '0.25rem' }}>
-                          Reference Number / குறிப்பு எண் (Auto — Display Only)
+                          Reference Number (Auto — Display Only)
                         </label>
                         <input
                           type="text"
@@ -1241,7 +1241,7 @@ const RegisterInventoryInputPage = () => {
                           boxShadow: '0 4px 14px rgba(21, 128, 61, 0.4)'
                         }}
                       >
-                        <Save size={21} /> {saving ? 'சேமிக்கிறது...' : 'Save / பதிவு செய்'}
+                        <Save size={21} /> {saving ? 'Saving...' : 'Save'}
                       </button>
                     </div>
                   </div>
@@ -1262,7 +1262,7 @@ const RegisterInventoryInputPage = () => {
                     }}
                   >
                     <div style={{ fontWeight: 900, color: '#071b44', fontSize: '0.95rem', minWidth: '130px' }}>
-                      Record Type /<br />பதிவு வகை <span style={{ color: '#dc2626' }}>*</span>
+                      Record Type <span style={{ color: '#dc2626' }}>*</span>
                     </div>
 
                     <button
@@ -1288,7 +1288,7 @@ const RegisterInventoryInputPage = () => {
                       <Building2 size={24} style={{ color: '#6d28d9' }} />
                       <div>
                         <div style={{ fontWeight: 900, fontSize: '0.96rem', color: '#0f172a' }}>Department-wise</div>
-                        <div style={{ fontWeight: 700, fontSize: '0.82rem', color: '#4c1d95' }}>பிரிவு வாரியாக</div>
+                        <div style={{ fontWeight: 700, fontSize: '0.82rem', color: '#4c1d95' }}>Department-wise</div>
                       </div>
                     </button>
 
@@ -1315,7 +1315,7 @@ const RegisterInventoryInputPage = () => {
                       <BedDouble size={24} style={{ color: '#15803d' }} />
                       <div>
                         <div style={{ fontWeight: 900, fontSize: '0.96rem', color: '#0f172a' }}>Ward-wise</div>
-                        <div style={{ fontWeight: 700, fontSize: '0.82rem', color: '#14532d' }}>வார்டு வாரியாக</div>
+                        <div style={{ fontWeight: 700, fontSize: '0.82rem', color: '#14532d' }}>Ward-wise</div>
                       </div>
                     </button>
                   </div>
@@ -1324,7 +1324,7 @@ const RegisterInventoryInputPage = () => {
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
                     <div>
                       <label style={{ display: 'block', fontWeight: 800, fontSize: '0.9rem', color: '#071b44', marginBottom: '0.35rem' }}>
-                        Employee Name / பணியாளர் பெயர் <span style={{ color: '#dc2626' }}>*</span>
+                        Employee Name <span style={{ color: '#dc2626' }}>*</span>
                       </label>
                       <div style={{ position: 'relative' }}>
                         <User size={18} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#1d4ed8' }} />
@@ -1341,7 +1341,7 @@ const RegisterInventoryInputPage = () => {
 
                     <div>
                       <label style={{ display: 'block', fontWeight: 800, fontSize: '0.9rem', color: '#071b44', marginBottom: '0.35rem' }}>
-                        Designation / பதவி <span style={{ color: '#dc2626' }}>*</span>
+                        Designation <span style={{ color: '#dc2626' }}>*</span>
                       </label>
                       <div style={{ position: 'relative' }}>
                         <Briefcase size={18} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#1d4ed8' }} />
@@ -1363,7 +1363,7 @@ const RegisterInventoryInputPage = () => {
                   {/* Row 2: Department / Ward */}
                   <div style={{ marginBottom: '1rem' }}>
                     <label style={{ display: 'block', fontWeight: 800, fontSize: '0.9rem', color: '#071b44', marginBottom: '0.35rem' }}>
-                      Department / Ward / பிரிவு / வார்டு <span style={{ color: '#dc2626' }}>*</span>
+                      Department / Ward <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <div style={{ position: 'relative' }}>
                       <Building2 size={18} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#1d4ed8' }} />
@@ -1388,7 +1388,7 @@ const RegisterInventoryInputPage = () => {
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem', marginBottom: '1.2rem', alignItems: 'start' }}>
                     <div>
                       <label style={{ display: 'block', fontWeight: 800, fontSize: '0.9rem', color: '#071b44', marginBottom: '0.35rem' }}>
-                        Register Name / பதிவேட்டின் பெயர் <span style={{ color: '#dc2626' }}>*</span>
+                        Register Name <span style={{ color: '#dc2626' }}>*</span>
                       </label>
                       <div style={{ position: 'relative' }}>
                         <BookOpen size={18} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#1d4ed8' }} />
@@ -1405,7 +1405,7 @@ const RegisterInventoryInputPage = () => {
 
                     <div>
                       <label style={{ display: 'block', fontWeight: 800, fontSize: '0.9rem', color: '#071b44', marginBottom: '0.35rem' }}>
-                        Total Pages / பதிவேட்டின் மொத்த பக்கங்கள் <span style={{ color: '#dc2626' }}>*</span>
+                        Total Pages <span style={{ color: '#dc2626' }}>*</span>
                       </label>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                         <div style={{ position: 'relative', flex: '1 1 140px' }}>
@@ -1429,8 +1429,8 @@ const RegisterInventoryInputPage = () => {
                           />
                         </div>
                         <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#1e3a8a', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.45rem', padding: '0.35rem 0.6rem', lineHeight: 1.35 }}>
-                          <div>• முழு எண் மட்டும் (Whole Number Only)</div>
-                          <div>• குறைந்தபட்சம் 1 பக்கம் (Minimum 1 Page)</div>
+                          <div>• Whole Number Only</div>
+                          <div>• Minimum 1 Page</div>
                         </div>
                       </div>
                     </div>
@@ -1458,7 +1458,7 @@ const RegisterInventoryInputPage = () => {
                         boxShadow: '0 4px 12px rgba(21, 128, 61, 0.35)'
                       }}
                     >
-                      <Save size={18} /> {saving ? 'சேமிக்கிறது...' : 'Save / சேமிக்க'}
+                      <Save size={18} /> {saving ? 'Saving...' : 'Save'}
                     </button>
 
                     <button
@@ -1480,7 +1480,7 @@ const RegisterInventoryInputPage = () => {
                         cursor: 'pointer'
                       }}
                     >
-                      <RotateCcw size={18} /> Clear / நீக்க
+                      <RotateCcw size={18} /> Clear
                     </button>
                   </div>
                 </form>
@@ -1503,7 +1503,7 @@ const RegisterInventoryInputPage = () => {
                       <BarChart3 size={18} />
                     </div>
                     <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900, color: '#071b44' }}>
-                      Register Inventory – List / Report / பதிவேடு பட்டியல் ({filteredInlineRecords.length})
+                      Register Inventory – List / Report ({filteredInlineRecords.length})
                     </h3>
                   </div>
 
@@ -1551,7 +1551,7 @@ const RegisterInventoryInputPage = () => {
                       {loading ? (
                         <tr><td colSpan={6} style={{ padding: '1.4rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>Loading Master Database...</td></tr>
                       ) : filteredInlineRecords.length === 0 ? (
-                        <tr><td colSpan={6} style={{ padding: '1.4rem', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>பதிவுகள் எதுவும் இல்லை.</td></tr>
+                        <tr><td colSpan={6} style={{ padding: '1.4rem', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>No records found.</td></tr>
                       ) : (
                         filteredInlineRecords.map((r, i) => (
                           <tr key={r.id || i} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
@@ -1573,7 +1573,7 @@ const RegisterInventoryInputPage = () => {
               <section style={{ backgroundColor: '#ffffff', borderRadius: '0.9rem', border: '1.5px solid #cbd5e1', padding: '1rem 1.25rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 900, color: '#071b44', fontSize: '0.96rem', marginBottom: '0.65rem' }}>
                   <QrCode size={18} style={{ color: '#1d4ed8' }} />
-                  <span>Department / Ward தனிப்பட்ட Link &amp; QR Code (ஒவ்வொரு பிரிவுக்கும் தனி Link)</span>
+                  <span>Department / Ward Direct Link &amp; QR Code</span>
                 </div>
                 <div style={{ display: 'flex', gap: '0.7rem', flexWrap: 'wrap', alignItems: 'center' }}>
                   <select
@@ -1614,16 +1614,16 @@ const RegisterInventoryInputPage = () => {
             </div>
           )}
 
-          {/* TAB 2: REPORTS (அறிக்கைகள்) */}
+          {/* TAB 2: REPORTS */}
           {activeTab === 'REPORTS' && (
             <section style={{ backgroundColor: '#ffffff', borderRadius: '0.95rem', border: '2px solid #93c5fd', padding: '1.2rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
                 <div>
                   <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 900, color: '#071b44' }}>
-                    Reports (அறிக்கைகள்) — Master Database ({filteredReports.length})
+                    Reports — Master Database ({filteredReports.length})
                   </h2>
                   <div style={{ fontSize: '0.84rem', color: '#475569', fontWeight: 600 }}>
-                    அனைத்து Department மற்றும் Ward பதிவேட்டு விவரங்கள்
+                    All Department and Ward Register Records
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
@@ -1680,7 +1680,7 @@ const RegisterInventoryInputPage = () => {
                     {loading ? (
                       <tr><td colSpan={8} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>Loading Master Database...</td></tr>
                     ) : filteredReports.length === 0 ? (
-                      <tr><td colSpan={8} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>பதிவுகள் எதுவும் இல்லை.</td></tr>
+                      <tr><td colSpan={8} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>No records found.</td></tr>
                     ) : (
                       filteredReports.map((r, i) => (
                         <tr key={r.id || i} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
@@ -1730,7 +1730,7 @@ const RegisterInventoryInputPage = () => {
                     DB File (Database Backup / Download) — {records.length} Records
                   </h2>
                   <p style={{ margin: 0, fontSize: '0.84rem', color: '#475569', fontWeight: 600 }}>
-                    Record Room Master Database-ல் உள்ள அனைத்து <strong>{records.length}</strong> பதிவேட்டு விவரங்களையும் 17-Column வரிசையில் SQL, JSON, Excel, PDF வடிவில் பதிவிறக்கம் செய்யவும்.
+                    Download all <strong>{records.length}</strong> Register Inventory records from the Master Database in 17-Column format (SQL, JSON, Excel, PDF).
                   </p>
                 </div>
                 <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
@@ -1794,7 +1794,7 @@ const RegisterInventoryInputPage = () => {
                     {loading ? (
                       <tr><td colSpan={18} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>Loading Master Database...</td></tr>
                     ) : records.length === 0 ? (
-                      <tr><td colSpan={18} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>பதிவுகள் எதுவும் இல்லை.</td></tr>
+                      <tr><td colSpan={18} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>No records found.</td></tr>
                     ) : (
                       records.map((r, i) => {
                         const autoNoDisplay = r.autoNo || `REG-${String(i + 1).padStart(6, '0')}`;
@@ -1946,7 +1946,7 @@ const RegisterInventoryInputPage = () => {
               Saved Successfully!
             </h3>
             <div style={{ fontSize: '0.94rem', fontWeight: 800, color: '#166534', marginBottom: '0.75rem' }}>
-              வெற்றிகரமாக Master Database-ல் சேமிக்கப்பட்டது!
+              Successfully saved to Master Database!
             </div>
             <div style={{ backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '0.55rem', padding: '0.7rem 0.9rem', marginBottom: '1.1rem', fontSize: '0.84rem', color: '#0f172a', textAlign: 'left', lineHeight: 1.55 }}>
               <div><strong>Saved Entries:</strong> {centerSuccessModal.count}</div>

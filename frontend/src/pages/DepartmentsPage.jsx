@@ -249,6 +249,17 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
             </div>
           </div>
 
+          {/* Sections 2-5 (Left) + Right-Side New Register & QR Code Panel (Opens /register-input directly in new tab, no password) */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 1fr) 235px',
+              gap: '1.1rem',
+              alignItems: 'start'
+            }}
+            className="dept-lower-with-qr"
+          >
+          <div>
           {/* Section 2: Administration */}
           <div className="dept-section">
             <h2 className="dept-section-title">2. ADMINISTRATION</h2>
@@ -487,6 +498,116 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
               </button>
             </div>
           </div>
+          </div>
+
+          {/* Right-Side New Register + QR Code Panel (Direct No-Password Access in Separate Browser Tab) */}
+          {(() => {
+            const registerUrl =
+              typeof window !== 'undefined' && window.location.origin.includes('ghvdm.org')
+                ? 'https://www.ghvdm.org/register-input'
+                : `${typeof window !== 'undefined' ? window.location.origin : 'https://www.ghvdm.org'}/register-input`;
+            const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=6&data=${encodeURIComponent(registerUrl)}`;
+            const openRegisterTab = () => window.open('/register-input', '_blank', 'noopener,noreferrer');
+            return (
+              <aside
+                onClick={openRegisterTab}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRegisterTab(); } }}
+                title="Click or scan QR Code to open New Register Entry Page in a new tab (No Password Required)"
+                style={{
+                  border: '2.5px solid #dc2626',
+                  borderRadius: '12px',
+                  backgroundColor: '#ffffff',
+                  padding: '0.6rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.55rem',
+                  cursor: 'pointer',
+                  boxShadow: '0 8px 22px rgba(15, 23, 42, 0.14)',
+                  userSelect: 'none'
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); openRegisterTab(); }}
+                  style={{
+                    width: '100%',
+                    backgroundColor: '#facc15',
+                    color: '#dc2626',
+                    border: '2px solid #dc2626',
+                    borderRadius: '8px',
+                    padding: '0.5rem 0.6rem',
+                    fontSize: '1.15rem',
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                    letterSpacing: '0.3px',
+                    textAlign: 'center'
+                  }}
+                >
+                  New Register
+                </button>
+
+                <div
+                  style={{
+                    backgroundColor: '#071b44',
+                    borderRadius: '10px',
+                    padding: '0.75rem 0.65rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '0.5rem'
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '100%',
+                      backgroundColor: '#ffffff',
+                      borderRadius: '8px',
+                      padding: '0.6rem 0.5rem',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: '0.45rem'
+                    }}
+                  >
+                    <div style={{ fontSize: '0.88rem', fontWeight: 900, color: '#dc2626' }}>Scan &amp; Open</div>
+                    <img
+                      src={qrSrc}
+                      alt="Scan QR to Open New Register"
+                      style={{ width: '150px', height: '150px', display: 'block', borderRadius: '4px' }}
+                    />
+                    <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#0f172a' }}>Or Open Link</div>
+                    <div
+                      style={{
+                        width: '100%',
+                        backgroundColor: '#eff6ff',
+                        border: '1px solid #93c5fd',
+                        borderRadius: '6px',
+                        padding: '0.3rem 0.4rem',
+                        fontSize: '0.72rem',
+                        fontWeight: 800,
+                        color: '#1d4ed8',
+                        textAlign: 'center',
+                        wordBreak: 'break-all',
+                        boxSizing: 'border-box'
+                      }}
+                    >
+                      ghvdm.org/register-input
+                    </div>
+                  </div>
+                </div>
+              </aside>
+            );
+          })()}
+          </div>
+          <style>{`
+            @media (max-width: 1024px) {
+              .dept-lower-with-qr {
+                grid-template-columns: 1fr !important;
+              }
+            }
+          `}</style>
         </div>
 
         {/* HOSPITAL DIET MODEL – MONTHLY DIET SHEET + SUPPLIER DELIVERY ENTRY (Q&A FORM) */}
