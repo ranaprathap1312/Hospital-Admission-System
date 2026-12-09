@@ -37,6 +37,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import AdmissionReport from '../components/reports/AdmissionReport';
 import DischargeReport from '../components/reports/DischargeReport';
+import DischargeListIpWiseReport from '../components/reports/DischargeListIpWiseReport';
 import HMISReport from '../components/reports/HMISReport';
 import AdmissionDbBackupView from '../components/admission/AdmissionDbBackupView';
 import DisCurrentView from '../components/discharge/DisCurrentView';
@@ -6096,6 +6097,14 @@ const isPatientActive = (p) => {
           </a>
           <a 
             href="#" 
+            className={`nav-item ${activeTab === 'DISCHARGE_IP_REPORT' ? 'active' : ''}`} 
+            onClick={(e) => { e.preventDefault(); setActiveTab('DISCHARGE_IP_REPORT'); setIsSidebarOpen(false); }}
+            style={{ color: '#dc2626', fontWeight: 700 }}
+          >
+            <FileText size={20} /> Discharge Report
+          </a>
+          <a 
+            href="#" 
             className={`nav-item ${activeTab === 'ADMISSION_DB_BACKUP' ? 'active' : ''}`} 
             onClick={(e) => { e.preventDefault(); setActiveTab('ADMISSION_DB_BACKUP'); setIsSidebarOpen(false); }}
             style={{ color: '#059669', fontWeight: 600 }}
@@ -6333,6 +6342,11 @@ const isPatientActive = (p) => {
             <div>
               <h1>Dis-Current</h1>
               <p className="subtitle">Daily Discharge Serial Register (Document Completed Date &amp; Time)</p>
+            </div>
+          ) : activeTab === 'DISCHARGE_IP_REPORT' ? (
+            <div>
+              <h1>Discharge Report</h1>
+              <p className="subtitle">Discharge List – IP No. Wise (Descending Order)</p>
             </div>
           ) : activeTab === 'RECORD_ISSUE_RECEIPT_REGISTER' ? (
             <div>
@@ -10865,6 +10879,12 @@ const isPatientActive = (p) => {
             <DisCurrentView 
               onOpenPatientDetails={openPatientFullDetailsModal} 
               onClose={() => setActiveTab('DISCHARGE_RECORDS')} 
+            />
+          )}
+
+          {activeTab === 'DISCHARGE_IP_REPORT' && (
+            <DischargeListIpWiseReport
+              onOpenPatientDetails={openPatientFullDetailsModal}
             />
           )}
 
