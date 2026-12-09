@@ -1,15 +1,41 @@
 ﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
-  Search, RotateCcw, Save, Printer, FolderOpen, User, Power,
-  CheckCircle, AlertTriangle, FileSearch, Check, Undo2, Edit3, ArrowLeft
+  FilePlus2, Search, BarChart3, Database, Save, RotateCcw, CheckCircle,
+  AlertTriangle, Check, ChevronDown, ChevronLeft, ChevronRight, Printer,
+  FileSpreadsheet, FileText, Download, ArrowLeft, Info
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import tnLogo from '../../asserts/tn_logo.jpg';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-const RETENTION_OPTIONS = ['1 Year', '2 Years', '3 Years', '5 Years', '10 Years', 'Permanent'];
+const DEFAULT_DEPARTMENTS = [
+  'Administration', 'Accounts', 'Stores', 'Pharmacy', 'Laboratory', 'Blood Bank',
+  'X-Ray / Radiology', 'ECG', 'Casualty / Emergency', 'OPD', 'Medical Records',
+  'M1 Ward', 'M2 Ward', 'F1 Ward', 'F2 Ward', 'Labour Ward', 'PS1 Ward', 'PS2 Ward',
+  'Children Ward', 'Eye Ward', 'HD Unit', 'Maternity Ward', 'Operation Theatre', 'Diet Section'
+];
+
+const DEFAULT_DESIGNATIONS = [
+  'Chief Civil Surgeon', 'Medical Officer', 'Office Superintendent', 'Nursing Superintendent',
+  'Staff Nurse', 'Nursing Officer', 'Junior Assistant', 'Senior Assistant', 'Account Assistant',
+  'Pharmacist', 'Lab Technician', 'Radiographer', 'Store Keeper', 'Record Clerk',
+  'Data Entry Operator', 'Dialysis Technician', 'Multi Purpose Worker', 'Ward Attender'
+];
+
+const DEFAULT_REGISTERS = [
+  'Attendance Register', 'Inward Register', 'Outward Register', 'Cash Book Register',
+  'Stock Register', 'Medicine Stock Register', 'Laboratory Register', 'Admission Register',
+  'Discharge Register', 'Ward Register', 'Treatment Register', 'Patient Care Register',
+  'Nursing Duty Register', 'Delivery Register', 'Labour Register', 'MLC Register',
+  'Death Register', 'Birth Register', 'Dialysis Register', 'Diet Register', 'Issue Register'
+];
+
 const SIZE_OPTIONS = ['A4 Size Book', 'A3 Size Book', 'Legal Size Book', 'Foolscap'];
+const RETENTION_OPTIONS = ['1 Year', '2 Years', '3 Years', '5 Years', '10 Years', 'Permanent'];
+const RECORD_TYPES = ['In Use', 'Completed', 'Closed'];
 
 const formatDateDMY = (val) => {
   if (!val) return '—';
@@ -22,57 +48,262 @@ const formatDateDMY = (val) => {
   return s;
 };
 
-const EMPTY_FILTER = {
+// Reusable Searchable Dropdown with mandatory "Other" option at bottom
+const SearchableSelectWithOther = ({
+  label,
+  required = true,
+  options,
+  value,
+  otherValue,
+  onSelectChange,
+  onOtherChange,
+  bgColor = '#ffffff',
+  borderColor = '#94a3b8',
+  placeholder = 'Select',
+  includeOther = true
+}) => {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const wrapRef = useRef(null);
+  const searchInputRef = useRef(null);
+
+  useEffect(() => {
+    const onDocClick = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      setTimeout(() => searchInputRef.current?.focus(), 30);
+    } else {
+      setQuery('');
+    }
+  }, [open]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter((opt) => opt.toLowerCase().includes(q));
+  }, [options, query]);
+
+  const displayLabel = value === '__OTHER__'
+    ? (otherValue ? `Other: ${otherValue}` : 'Other')
+    : (value || placeholder);
+
+  return (
+    <div ref={wrapRef} style={{ position: 'relative' }}>
+      <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>
+        {label} {required && <span style={{ color: '#dc2626' }}>*</span>}
+      </label>
+
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        style={{
+          width: '100%',
+          padding: '0.52rem 0.65rem',
+          borderRadius: '7px',
+          border: `1.5px solid ${borderColor}`,
+          backgroundColor: bgColor,
+          color: value ? '#0f172a' : '#334155',
+          fontSize: '0.88rem',
+          fontWeight: 800,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '6px',
+          cursor: 'pointer',
+          textAlign: 'left',
+          boxSizing: 'border-box'
+        }}
+      >
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayLabel}</span>
+        <ChevronDown size={16} style={{ flexShrink: 0, color: '#334155' }} />
+      </button>
+
+      {open && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 4px)',
+            left: 0,
+            right: 0,
+            zIndex: 500,
+            backgroundColor: '#ffffff',
+            border: '2px solid #2563eb',
+            borderRadius: '8px',
+            boxShadow: '0 12px 28px rgba(15,23,42,0.22)',
+            overflow: 'hidden'
+          }}
+        >
+          <div style={{ padding: '0.45rem', borderBottom: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
+            <input
+              ref={searchInputRef}
+              type="text"
+              placeholder={`Search ${label}...`}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '0.4rem 0.55rem',
+                borderRadius: '6px',
+                border: '1.5px solid #93c5fd',
+                fontSize: '0.82rem',
+                fontWeight: 700,
+                outline: 'none',
+                boxSizing: 'border-box'
+              }}
+            />
+          </div>
+
+          <div style={{ maxHeight: '210px', overflowY: 'auto' }}>
+            {!required && (
+              <div
+                onClick={() => { onSelectChange(''); setOpen(false); }}
+                style={{
+                  padding: '0.48rem 0.7rem',
+                  fontSize: '0.84rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  color: '#475569',
+                  borderBottom: '1px solid #f1f5f9'
+                }}
+              >
+                All / Select
+              </div>
+            )}
+            {filtered.length === 0 ? (
+              <div style={{ padding: '0.6rem 0.7rem', fontSize: '0.82rem', color: '#64748b', fontStyle: 'italic' }}>
+                No matches found{includeOther ? ' — select Other below' : ''}
+              </div>
+            ) : (
+              filtered.map((opt) => (
+                <div
+                  key={opt}
+                  onClick={() => {
+                    onSelectChange(opt);
+                    setOpen(false);
+                  }}
+                  style={{
+                    padding: '0.48rem 0.7rem',
+                    fontSize: '0.84rem',
+                    fontWeight: value === opt ? 900 : 700,
+                    backgroundColor: value === opt ? '#dbeafe' : '#ffffff',
+                    color: '#0f172a',
+                    cursor: 'pointer',
+                    borderBottom: '1px solid #f1f5f9'
+                  }}
+                  onMouseEnter={(e) => { if (value !== opt) e.currentTarget.style.backgroundColor = '#f1f5f9'; }}
+                  onMouseLeave={(e) => { if (value !== opt) e.currentTarget.style.backgroundColor = '#ffffff'; }}
+                >
+                  {opt}
+                </div>
+              ))
+            )}
+          </div>
+
+          {includeOther && (
+            <div
+              onClick={() => {
+                onSelectChange('__OTHER__');
+                setOpen(false);
+              }}
+              style={{
+                padding: '0.52rem 0.7rem',
+                fontSize: '0.86rem',
+                fontWeight: 900,
+                backgroundColor: value === '__OTHER__' ? '#1d4ed8' : '#eff6ff',
+                color: value === '__OTHER__' ? '#ffffff' : '#1d4ed8',
+                cursor: 'pointer',
+                borderTop: '1.5px solid #bfdbfe'
+              }}
+            >
+              + Other (Type New)
+            </div>
+          )}
+        </div>
+      )}
+
+      {includeOther && value === '__OTHER__' && (
+        <input
+          type="text"
+          autoFocus
+          placeholder={`Type new ${label}...`}
+          value={otherValue}
+          onChange={(e) => onOtherChange(e.target.value)}
+          style={{
+            marginTop: '6px',
+            width: '100%',
+            padding: '0.48rem 0.65rem',
+            borderRadius: '7px',
+            border: '2px solid #2563eb',
+            backgroundColor: '#ffffff',
+            fontSize: '0.86rem',
+            fontWeight: 800,
+            color: '#0f172a',
+            boxSizing: 'border-box',
+            outline: 'none'
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+const EMPTY_SEARCH = {
   department: '',
   employeeName: '',
   designation: '',
   registerName: '',
   fromDate: '',
   toDate: '',
-  totalPages: '',
-  bookSize: '',
   registerNo: ''
 };
 
 const RegisterInventoryInputPage = () => {
-  const navigate = useNavigate();
-
-  // Strict single-screen state machine: 'SEARCH' | 'RESULTS' | 'INPUT'
-  const [screen, setScreen] = useState('SEARCH');
-
+  const [activeTab, setActiveTab] = useState('INPUT'); // 'INPUT' | 'SEARCH' | 'REPORTS' | 'BACKUP'
   const [records, setRecords] = useState([]);
-  const [searchResults, setSearchResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Step 1: Search Filters
-  const [filter, setFilter] = useState(EMPTY_FILTER);
-  const [showNoDataModal, setShowNoDataModal] = useState(false);
+  // Form State (New Register Entry)
+  const [department, setDepartment] = useState('');
+  const [departmentOther, setDepartmentOther] = useState('');
+  const [employeeName, setEmployeeName] = useState('');
+  const [employeeOther, setEmployeeOther] = useState('');
+  const [designation, setDesignation] = useState('');
+  const [designationOther, setDesignationOther] = useState('');
+  const [registerName, setRegisterName] = useState('');
+  const [registerOther, setRegisterOther] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [totalPages, setTotalPages] = useState('');
+  const [bookSize, setBookSize] = useState('');
+  const [recordType, setRecordType] = useState('In Use');
+  const [retentionPeriod, setRetentionPeriod] = useState('');
 
-  // Step 3: Selected Record & Editable Fields
-  const [selectedRecord, setSelectedRecord] = useState(null);
-  const [locForm, setLocForm] = useState({
-    boxNo: '',
-    rackNo: '',
-    shelfNo: '',
-    retentionPeriod: '5 Years'
-  });
+  // Saved Success Modal
+  const [savedModal, setSavedModal] = useState({ open: false, registerNo: '', refNo: '' });
 
-  // Step 4/5: Success Message Modal
-  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  // Search / View Tab State
+  const [searchFilter, setSearchFilter] = useState(EMPTY_SEARCH);
+  const [appliedSearch, setAppliedSearch] = useState(EMPTY_SEARCH);
+  const [selectedViewRecord, setSelectedViewRecord] = useState(null);
 
-  const boxInputRef = useRef(null);
-  const rackInputRef = useRef(null);
-  const shelfInputRef = useRef(null);
-  const retentionSelectRef = useRef(null);
-  const saveBtnRef = useRef(null);
-  const noDataOkBtnRef = useRef(null);
-  const successOkBtnRef = useRef(null);
+  const searchTableScrollRef = useRef(null);
+  const reportTableScrollRef = useRef(null);
+  const backupTableScrollRef = useRef(null);
+  const okBtnRef = useRef(null);
 
-  const showError = (text) => {
-    setErrorMsg(text);
-    setTimeout(() => setErrorMsg(''), 3800);
+  const showError = (msg) => {
+    setErrorMsg(msg);
+    setTimeout(() => setErrorMsg(''), 4000);
   };
 
   const fetchRecords = async () => {
@@ -86,7 +317,7 @@ const RegisterInventoryInputPage = () => {
         }
       }
     } catch {
-      showError('Unable to load records from database.');
+      showError('Unable to connect to database.');
     } finally {
       setLoading(false);
     }
@@ -97,188 +328,257 @@ const RegisterInventoryInputPage = () => {
   }, []);
 
   useEffect(() => {
-    if (showNoDataModal) {
-      setTimeout(() => noDataOkBtnRef.current?.focus(), 60);
+    if (savedModal.open) {
+      setTimeout(() => okBtnRef.current?.focus(), 60);
     }
-  }, [showNoDataModal]);
+  }, [savedModal.open]);
 
-  useEffect(() => {
-    if (showSuccessModal) {
-      setTimeout(() => successOkBtnRef.current?.focus(), 60);
-    }
-  }, [showSuccessModal]);
-
-  const distinctOptions = useMemo(() => ({
-    departments: Array.from(new Set(records.map((r) => r.departmentOrWard || r.department).filter(Boolean))).sort(),
-    employees: Array.from(new Set(records.map((r) => r.employeeName || r.submittedBy).filter(Boolean))).sort(),
-    designations: Array.from(new Set(records.map((r) => r.designation).filter(Boolean))).sort(),
-    registers: Array.from(new Set(records.map((r) => r.registerName).filter(Boolean))).sort(),
-    sizes: Array.from(new Set([...SIZE_OPTIONS, ...records.map((r) => r.bookSize).filter(Boolean)]))
-  }), [records]);
-
-  const runFilter = (list, f) => {
-    return list.filter((r) => {
-      if (f.department && (r.departmentOrWard || r.department) !== f.department) return false;
-      if (f.employeeName && (r.employeeName || r.submittedBy) !== f.employeeName) return false;
-      if (f.designation && r.designation !== f.designation) return false;
-      if (f.registerName && r.registerName !== f.registerName) return false;
-      if (f.bookSize && (r.bookSize || 'A4 Size Book') !== f.bookSize) return false;
-      if (f.totalPages.trim() && String(r.totalPages || '') !== f.totalPages.trim()) return false;
-      if (f.registerNo.trim()) {
-        const q = f.registerNo.trim().toLowerCase();
-        const hay = `${r.refNo || ''} ${r.autoNo || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      if (f.fromDate) {
-        const fDmy = formatDateDMY(f.fromDate);
-        if (formatDateDMY(r.periodFrom) !== fDmy && r.periodFrom !== f.fromDate) return false;
-      }
-      if (f.toDate) {
-        const tDmy = formatDateDMY(f.toDate);
-        if (formatDateDMY(r.periodTo) !== tDmy && r.periodTo !== f.toDate) return false;
-      }
-      return true;
+  // Dynamic Searchable Dropdown Options (DB records + standard defaults)
+  const dropdownOptions = useMemo(() => {
+    const depts = new Set(DEFAULT_DEPARTMENTS);
+    const emps = new Set();
+    const desigs = new Set(DEFAULT_DESIGNATIONS);
+    const regs = new Set(DEFAULT_REGISTERS);
+    records.forEach((r) => {
+      if (r.departmentOrWard) depts.add(String(r.departmentOrWard).trim());
+      if (r.department) depts.add(String(r.department).trim());
+      if (r.employeeName) emps.add(String(r.employeeName).trim());
+      if (r.submittedBy) emps.add(String(r.submittedBy).trim());
+      if (r.designation) desigs.add(String(r.designation).trim());
+      if (r.registerName) regs.add(String(r.registerName).trim());
     });
+    return {
+      departments: Array.from(depts).filter(Boolean).sort(),
+      employees: Array.from(emps).filter(Boolean).sort(),
+      designations: Array.from(desigs).filter(Boolean).sort(),
+      registers: Array.from(regs).filter(Boolean).sort()
+    };
+  }, [records]);
+
+  // Next Preview Reference Number & Register Number
+  const nextNumbers = useMemo(() => {
+    const year = new Date().getFullYear();
+    const maxId = records.reduce((mx, r) => Math.max(mx, Number(r.id) || 0), 0);
+    const nextSeq = Math.max(maxId, records.length) + 1;
+    return {
+      refNo: `INV/${year}/${String(nextSeq).padStart(4, '0')}`,
+      registerNo: `REG-${String(nextSeq).padStart(6, '0')}`
+    };
+  }, [records]);
+
+  const handleRevertForm = () => {
+    setDepartment('');
+    setDepartmentOther('');
+    setEmployeeName('');
+    setEmployeeOther('');
+    setDesignation('');
+    setDesignationOther('');
+    setRegisterName('');
+    setRegisterOther('');
+    setFromDate('');
+    setToDate('');
+    setTotalPages('');
+    setBookSize('');
+    setRecordType('In Use');
+    setRetentionPeriod('');
   };
 
-  // STEP 1 -> STEP 2 (or No Data Alert)
-  const handleSearch = (e) => {
+  const handleSaveNewRegister = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
-    const matched = runFilter(records, filter);
-    if (matched.length === 0) {
-      setSearchResults([]);
-      setShowNoDataModal(true);
-    } else {
-      setShowNoDataModal(false);
-      setSearchResults(matched);
-      setScreen('RESULTS');
-    }
-  };
 
-  const handleClearFilters = () => {
-    setFilter(EMPTY_FILTER);
-    setShowNoDataModal(false);
-  };
+    const finalDept = department === '__OTHER__' ? departmentOther.trim() : department.trim();
+    const finalEmp = employeeName === '__OTHER__' ? employeeOther.trim() : employeeName.trim();
+    const finalDesig = designation === '__OTHER__' ? designationOther.trim() : designation.trim();
+    const finalReg = registerName === '__OTHER__' ? registerOther.trim() : registerName.trim();
 
-  // STEP 2 -> STEP 3
-  const handleSelectRow = (row) => {
-    setSelectedRecord(row);
-    setLocForm({
-      boxNo: row.boxNo || '',
-      rackNo: row.rackNo || '',
-      shelfNo: row.shelfNo || '',
-      retentionPeriod: row.retentionPeriod || '5 Years'
-    });
-    setScreen('INPUT');
-    setTimeout(() => {
-      if (boxInputRef.current) {
-        boxInputRef.current.focus();
-        boxInputRef.current.select();
-      }
-    }, 60);
-  };
+    if (!finalDept) { showError('Please select or enter Department / Ward.'); return; }
+    if (!finalEmp) { showError('Please select or enter Employee Name.'); return; }
+    if (!finalDesig) { showError('Please select or enter Designation.'); return; }
+    if (!finalReg) { showError('Please select or enter Register Name.'); return; }
+    if (!fromDate) { showError('Please select From Date.'); return; }
+    if (!toDate) { showError('Please select To Date.'); return; }
+    if (!totalPages || Number(totalPages) <= 0) { showError('Please enter Total Pages.'); return; }
+    if (!bookSize) { showError('Please select Size.'); return; }
+    if (!retentionPeriod) { showError('Please select Retention Period (Years).'); return; }
 
-  // STEP 3 Revert -> Discard unsaved edits & return to STEP 1 (Search Screen)
-  const handleRevert = () => {
-    setSelectedRecord(null);
-    setLocForm({ boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
-    setScreen('SEARCH');
-  };
-
-  // STEP 3 -> STEP 4 Save
-  const handleSave = async (e) => {
-    if (e && e.preventDefault) e.preventDefault();
-    if (!selectedRecord) {
-      showError('Please select a register record first.');
-      return;
-    }
-    if (!locForm.rackNo.trim()) {
-      showError('Please enter Rack Number.');
-      rackInputRef.current?.focus();
-      return;
-    }
-    if (!locForm.shelfNo.trim()) {
-      showError('Please enter Shelf Number.');
-      shelfInputRef.current?.focus();
-      return;
-    }
     setSaving(true);
     try {
-      const updatedPayload = {
-        ...selectedRecord,
-        boxNo: locForm.boxNo.trim(),
-        rackNo: locForm.rackNo.trim(),
-        shelfNo: locForm.shelfNo.trim(),
-        retentionPeriod: locForm.retentionPeriod.trim() || '5 Years'
+      const payload = {
+        refNo: nextNumbers.refNo,
+        autoNo: nextNumbers.registerNo,
+        recordType,
+        departmentOrWard: finalDept,
+        department: finalDept,
+        employeeName: finalEmp,
+        submittedBy: finalEmp,
+        designation: finalDesig,
+        registerName: finalReg,
+        periodFrom: fromDate,
+        periodTo: toDate,
+        totalPages: Number(totalPages),
+        bookSize,
+        retentionPeriod,
+        receivedDate: new Date().toISOString().split('T')[0],
+        maintainedAllowedDate: new Date().toISOString().split('T')[0],
+        source: 'REGISTER_INVENTORY_PORTAL'
       };
-      const res = await fetch(`${API_BASE_URL}/api/record-room-inventory/${selectedRecord.id}`, {
-        method: 'PUT',
+
+      const res = await fetch(`${API_BASE_URL}/api/record-room-inventory`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: selectedRecord.id,
-          boxNo: updatedPayload.boxNo,
-          rackNo: updatedPayload.rackNo,
-          shelfNo: updatedPayload.shelfNo,
-          retentionPeriod: updatedPayload.retentionPeriod
-        })
+        body: JSON.stringify(payload)
       });
+
       if (!res.ok) {
-        showError('Failed to save record to database.');
+        const errData = await res.json().catch(() => ({}));
+        showError(errData.error || 'Failed to save register record to database.');
         return;
       }
-      setRecords((prev) => prev.map((item) => (item.id === selectedRecord.id ? updatedPayload : item)));
-      setShowSuccessModal(true);
+
+      const data = await res.json();
+      const saved = data.record || payload;
+      setRecords((prev) => [...prev, saved]);
+      setSavedModal({
+        open: true,
+        registerNo: saved.autoNo || nextNumbers.registerNo,
+        refNo: saved.refNo || nextNumbers.refNo
+      });
     } catch {
-      showError('Connection error while saving.');
+      showError('Connection error while saving to database.');
     } finally {
       setSaving(false);
     }
   };
 
-  // STEP 5: Success OK -> Clear all fields & return to STEP 1 (Search Screen)
-  const handleSuccessOk = () => {
-    setShowSuccessModal(false);
-    setSelectedRecord(null);
-    setLocForm({ boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
-    setFilter(EMPTY_FILTER);
-    setSearchResults([]);
-    setScreen('SEARCH');
+  const handleSavedOk = () => {
+    setSavedModal({ open: false, registerNo: '', refNo: '' });
+    handleRevertForm();
   };
 
-  // Independent A4 Landscape Label Print
-  const handlePrintStorageLabel = () => {
-    const safeBox = String(locForm.boxNo || '1').replace(/[<>&"]/g, '');
-    const safeCup = String(locForm.rackNo || '1').replace(/[<>&"]/g, '');
-    const safeLay = String(locForm.shelfNo || '1').replace(/[<>&"]/g, '');
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8" /><title>PATIENT CASE SHEET - STORAGE LABEL</title>
+  // Filtered records for Search / View tab
+  const filteredSearchRecords = useMemo(() => {
+    return records.filter((r) => {
+      if (appliedSearch.department && (r.departmentOrWard || r.department) !== appliedSearch.department) return false;
+      if (appliedSearch.employeeName && (r.employeeName || r.submittedBy) !== appliedSearch.employeeName) return false;
+      if (appliedSearch.designation && r.designation !== appliedSearch.designation) return false;
+      if (appliedSearch.registerName && r.registerName !== appliedSearch.registerName) return false;
+      if (appliedSearch.registerNo.trim()) {
+        const q = appliedSearch.registerNo.trim().toLowerCase();
+        const hay = `${r.autoNo || ''} ${r.refNo || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (appliedSearch.fromDate) {
+        const fDmy = formatDateDMY(appliedSearch.fromDate);
+        if (formatDateDMY(r.periodFrom) !== fDmy && r.periodFrom !== appliedSearch.fromDate) return false;
+      }
+      if (appliedSearch.toDate) {
+        const tDmy = formatDateDMY(appliedSearch.toDate);
+        if (formatDateDMY(r.periodTo) !== tDmy && r.periodTo !== appliedSearch.toDate) return false;
+      }
+      return true;
+    });
+  }, [records, appliedSearch]);
+
+  const scrollTable = (ref, delta) => {
+    if (ref.current) {
+      ref.current.scrollBy({ left: delta, behavior: 'smooth' });
+    }
+  };
+
+  // Export Helpers (17 Columns)
+  const buildExportRows = (list) => list.map((r, i) => ({
+    'Sl. No.': i + 1,
+    'Ref. No.': r.refNo || '—',
+    'Register Number': r.autoNo || r.refNo || '—',
+    'Record Type': r.recordType || 'In Use',
+    'Department / Ward': r.departmentOrWard || r.department || '—',
+    'Employee Name': r.employeeName || r.submittedBy || '—',
+    'Designation': r.designation || '—',
+    'Register Name': r.registerName || '—',
+    'From Date': formatDateDMY(r.periodFrom),
+    'To Date': formatDateDMY(r.periodTo),
+    'Total Pages': Number(r.totalPages) || 0,
+    'Size': r.bookSize || 'A4 Size Book',
+    'Retention Period (Years)': r.retentionPeriod || '5 Years',
+    'Box No.': r.boxNo || '—',
+    'Rack No.': r.rackNo || '—',
+    'Shelf No.': r.shelfNo || '—',
+    'Entry / Received Date': formatDateDMY(r.receivedDate || r.createdAt)
+  }));
+
+  const handleExportExcel = (list) => {
+    if (!list.length) { showError('No records available to export.'); return; }
+    const ws = XLSX.utils.json_to_sheet(buildExportRows(list));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Register_Inventory');
+    XLSX.writeFile(wb, `GHVDM_Register_Inventory_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
+
+  const handleExportPDF = (list) => {
+    if (!list.length) { showError('No records available to export.'); return; }
+    const doc = new jsPDF('l', 'mm', 'a4');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 148.5, 12, { align: 'center' });
+    doc.setFontSize(10);
+    doc.text('Record Room - Register Inventory Report (17 Columns)', 148.5, 18, { align: 'center' });
+    const rows = buildExportRows(list);
+    const headers = Object.keys(rows[0]);
+    const body = rows.map((row) => headers.map((h) => String(row[h])));
+    autoTable(doc, {
+      startY: 22,
+      head: [headers],
+      body,
+      styles: { fontSize: 6.5, cellPadding: 1.5 },
+      headStyles: { fillColor: [30, 58, 138], textColor: 255, fontStyle: 'bold' }
+    });
+    doc.save(`GHVDM_Register_Inventory_${new Date().toISOString().slice(0, 10)}.pdf`);
+  };
+
+  const handlePrintTable = (list) => {
+    if (!list.length) { showError('No records available to print.'); return; }
+    const rows = buildExportRows(list);
+    const headers = Object.keys(rows[0]);
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8" /><title>Register Inventory Report</title>
       <style>
-        @page { size: A4 landscape; margin: 12mm; }
-        * { box-sizing: border-box; }
-        body { margin: 0; padding: 16px; font-family: 'Segoe UI', Arial, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
-        .card { width: 100%; max-width: 920px; border: 4px solid #0a2472; border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 18px; }
-        .hdr { background: #062170; color: #fff; text-align: center; font-size: 38px; font-weight: 900; padding: 16px; border-radius: 12px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        .row { border: 3px solid #0a2472; border-radius: 14px; padding: 16px 22px; display: grid; grid-template-columns: 1fr 1.1fr; align-items: center; gap: 20px; }
-        .lbl { background: #e0f2fe; padding: 14px 20px; border-radius: 10px; font-size: 34px; font-weight: 900; color: #062170; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        .val { border: 3px solid #0a2472; border-radius: 14px; padding: 12px 24px; text-align: center; font-size: 72px; font-weight: 900; color: #062170; }
+        @page { size: A4 landscape; margin: 10mm; }
+        body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; }
+        h2, h4 { text-align: center; margin: 2px 0; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 10px; }
+        th, td { border: 1px solid #334155; padding: 4px 5px; text-align: left; }
+        th { background: #1e3a8a; color: #ffffff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        thead { display: table-header-group; }
       </style></head><body>
-      <div class="card">
-        <div class="hdr">PATIENT CASE SHEET – STORAGE LABEL</div>
-        <div class="row"><div class="lbl">BOX NO.</div><div class="val">${safeBox}</div></div>
-        <div class="row"><div class="lbl">CUPBOARD NO.</div><div class="val">${safeCup}</div></div>
-        <div class="row"><div class="lbl">LAYER NO.</div><div class="val">${safeLay}</div></div>
-      </div>
-      <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 180); };</script>
+      <h2>GOVERNMENT HOSPITAL, VIRUDHACHALAM</h2>
+      <h4>Record Room – Register Inventory Report</h4>
+      <table><thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((r) => `<tr>${headers.map((h) => `<td>${r[h]}</td>`).join('')}</tr>`).join('')}</tbody></table>
+      <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 200); };</script>
       </body></html>`;
-    const win = window.open('', '_blank', 'width=1020,height=720');
+    const win = window.open('', '_blank', 'width=1100,height=750');
     if (win) { win.document.open(); win.document.write(html); win.document.close(); }
+  };
+
+  const handleDownloadJsonBackup = () => {
+    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), total: records.length, records }, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `GHVDM_Register_Inventory_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadSqlBackup = () => {
+    window.open(`${API_BASE_URL}/api/record-room-inventory?format=sql`, '_blank');
   };
 
   const fieldStyle = {
     width: '100%',
-    padding: '0.58rem 0.72rem',
-    borderRadius: '8px',
+    padding: '0.52rem 0.65rem',
+    borderRadius: '7px',
     border: '1.5px solid #94a3b8',
-    fontSize: '0.92rem',
+    fontSize: '0.88rem',
     fontWeight: 700,
     color: '#0f172a',
     backgroundColor: '#ffffff',
@@ -286,468 +586,539 @@ const RegisterInventoryInputPage = () => {
     outline: 'none'
   };
 
+  const render17ColTable = (list, scrollRef, clickable = false) => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+      {/* Horizontal Left / Right Navigation & Export Bar */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', backgroundColor: '#f1f5f9', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+          <button type="button" onClick={() => scrollTable(scrollRef, -340)} style={{ backgroundColor: '#ffffff', color: '#1e3a8a', border: '1.5px solid #93c5fd', borderRadius: '6px', padding: '0.35rem 0.7rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <ChevronLeft size={15} /> Scroll Left
+          </button>
+          <button type="button" onClick={() => scrollTable(scrollRef, 340)} style={{ backgroundColor: '#ffffff', color: '#1e3a8a', border: '1.5px solid #93c5fd', borderRadius: '6px', padding: '0.35rem 0.7rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            Scroll Right <ChevronRight size={15} />
+          </button>
+          <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#334155', marginLeft: '0.35rem' }}>
+            Showing {list.length} Records (17 Columns)
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+          <button type="button" onClick={() => handleExportExcel(list)} style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.38rem 0.85rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <FileSpreadsheet size={14} /> Excel Download
+          </button>
+          <button type="button" onClick={() => handleExportPDF(list)} style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.38rem 0.85rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <FileText size={14} /> PDF Download
+          </button>
+          <button type="button" onClick={() => handlePrintTable(list)} style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.38rem 0.85rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <Printer size={14} /> Print
+          </button>
+        </div>
+      </div>
+
+      <div ref={scrollRef} style={{ overflowX: 'auto', maxHeight: '520px', overflowY: 'auto', border: '1.5px solid #93c5fd', borderRadius: '8px' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', minWidth: '1750px' }}>
+          <thead style={{ position: 'sticky', top: 0, zIndex: 4 }}>
+            <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff' }}>
+              {[
+                'Sl. No.', 'Ref. No.', 'Register Number', 'Record Type', 'Department / Ward',
+                'Employee Name', 'Designation', 'Register Name', 'From Date', 'To Date',
+                'Total Pages', 'Size', 'Retention Period', 'Box No.', 'Rack No.', 'Shelf No.', 'Entry Date'
+              ].map((h) => (
+                <th key={h} style={{ padding: '0.62rem 0.55rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left', fontWeight: 800 }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {list.length === 0 ? (
+              <tr>
+                <td colSpan={17} style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                  No Data Available
+                </td>
+              </tr>
+            ) : (
+              list.map((row, idx) => (
+                <tr
+                  key={row.id || idx}
+                  style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', borderBottom: '1px solid #cbd5e1' }}
+                >
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{idx + 1}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.refNo || '—'}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>
+                    {clickable ? (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedViewRecord(row)}
+                        style={{ background: 'none', border: 'none', color: '#1d4ed8', fontWeight: 900, textDecoration: 'underline', cursor: 'pointer', padding: 0, fontSize: '0.84rem' }}
+                      >
+                        {row.autoNo || row.refNo || '—'}
+                      </button>
+                    ) : (
+                      <span style={{ color: '#1d4ed8', fontWeight: 900 }}>{row.autoNo || row.refNo || '—'}</span>
+                    )}
+                  </td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.recordType || 'In Use'}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.departmentOrWard || row.department || '—'}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.employeeName || row.submittedBy || '—'}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.designation || '—'}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 800 }}>{row.registerName || '—'}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.periodFrom)}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.periodTo)}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{Number(row.totalPages) || 0}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.bookSize || 'A4 Size Book'}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.retentionPeriod || '5 Years'}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 800 }}>{row.boxNo || '—'}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 800 }}>{row.rackNo || '—'}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 800 }}>{row.shelfNo || '—'}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.receivedDate || row.createdAt)}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+
   return (
-    <div style={{ width: '100%', minHeight: '100vh', backgroundColor: '#e2e8f0', display: 'flex', flexDirection: 'column', fontFamily: "'Segoe UI', Roboto, Arial, sans-serif", color: '#0f172a', overflowX: 'hidden' }}>
-      {/* Error Toast */}
+    <div style={{ width: '100%', minHeight: '100vh', backgroundColor: '#e2e8f0', display: 'flex', flexDirection: 'column', fontFamily: "'Segoe UI', Roboto, Arial, sans-serif", color: '#0f172a' }}>
+      {/* Error Banner */}
       {errorMsg && (
-        <div style={{ position: 'fixed', top: '16px', right: '20px', zIndex: 99999, backgroundColor: '#dc2626', color: '#ffffff', padding: '0.75rem 1.25rem', borderRadius: '8px', fontWeight: 800, fontSize: '0.92rem', boxShadow: '0 10px 25px rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ position: 'fixed', top: '16px', right: '20px', zIndex: 99999, backgroundColor: '#dc2626', color: '#ffffff', padding: '0.75rem 1.25rem', borderRadius: '8px', fontWeight: 800, fontSize: '0.9rem', boxShadow: '0 10px 25px rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', gap: '8px' }}>
           <AlertTriangle size={18} />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {/* TOP HEADER BAR */}
-      <header style={{ background: 'linear-gradient(90deg, #071b44 0%, #0f3b7a 60%, #1d4ed8 100%)', color: '#ffffff', padding: '0.6rem 1.4rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', boxShadow: '0 4px 12px rgba(0,0,0,0.22)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
+      <header style={{ background: 'linear-gradient(90deg, #071b44 0%, #0f3b7a 60%, #1d4ed8 100%)', color: '#ffffff', padding: '0.55rem 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', boxShadow: '0 4px 12px rgba(0,0,0,0.22)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <img src={tnLogo} alt="TN Emblem" style={{ width: '46px', height: '46px', borderRadius: '50%', border: '2px solid #facc15', backgroundColor: '#ffffff', padding: '2px' }} />
           <div>
-            <div style={{ fontWeight: 900, fontSize: '1.2rem', lineHeight: 1.15 }}>Government Hospital, Virudhachalam</div>
-            <div style={{ fontSize: '0.88rem', color: '#facc15', fontWeight: 800 }}>Record Room – Register Inventory</div>
+            <div style={{ fontWeight: 900, fontSize: '1.18rem', lineHeight: 1.15 }}>Government Hospital, Virudhachalam</div>
+            <div style={{ fontSize: '0.86rem', color: '#facc15', fontWeight: 800 }}>Record Room – Register Inventory</div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={() => navigate('/record-room-login')}
-            style={{ backgroundColor: '#facc15', color: '#071b44', border: '2px solid #eab308', borderRadius: '8px', padding: '0.45rem 1.05rem', fontWeight: 900, fontSize: '0.88rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-          >
-            <FolderOpen size={16} /> Record Room
-          </button>
-          <div style={{ backgroundColor: 'rgba(255,255,255,0.14)', border: '1px solid rgba(255,255,255,0.35)', borderRadius: '8px', padding: '0.45rem 0.95rem', fontWeight: 800, fontSize: '0.86rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <User size={15} /> Admin (HQ)
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            title="Exit to Home"
-            style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '8px', width: '38px', height: '38px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-          >
-            <Power size={18} />
-          </button>
+        <div style={{ backgroundColor: '#facc15', color: '#071b44', border: '2px solid #eab308', borderRadius: '10px', padding: '0.45rem 1.25rem', fontWeight: 900, fontSize: '0.95rem', boxShadow: '0 2px 8px rgba(0,0,0,0.2)' }}>
+          Register Inventory – Input Form (New Entry)
         </div>
       </header>
 
-      {/* MAIN FULL-MONITOR STAGE (ONLY ONE SCREEN AT A TIME) */}
-      <main style={{ flex: 1, padding: '1.25rem 1.5rem', width: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
+      {/* BODY: LEFT SIDEBAR + MAIN STAGE */}
+      <div style={{ flex: 1, display: 'flex', minHeight: 'calc(100vh - 66px)' }}>
+        {/* LEFT SIDEBAR */}
+        <aside style={{ width: '210px', flexShrink: 0, backgroundColor: '#061a44', color: '#ffffff', padding: '0.85rem 0.6rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+          {[
+            { id: 'INPUT', label: 'Register Inventory Input', icon: FilePlus2 },
+            { id: 'SEARCH', label: 'Register Inventory Search / View', icon: Search },
+            { id: 'REPORTS', label: 'Reports', icon: BarChart3 },
+            { id: 'BACKUP', label: 'DB File (Backup)', icon: Database }
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => { setActiveTab(item.id); setSelectedViewRecord(null); }}
+                style={{
+                  width: '100%',
+                  textAlign: 'left',
+                  padding: '0.7rem 0.75rem',
+                  borderRadius: '8px',
+                  border: active ? '1.5px solid #60a5fa' : '1px solid transparent',
+                  background: active ? 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)' : 'rgba(255,255,255,0.06)',
+                  color: '#ffffff',
+                  fontWeight: active ? 900 : 700,
+                  fontSize: '0.84rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.6rem',
+                  lineHeight: 1.25
+                }}
+              >
+                <Icon size={18} style={{ flexShrink: 0 }} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </aside>
 
-        {/* SCREEN 1: SEARCH SCREEN (Full Monitor) */}
-        {screen === 'SEARCH' && (
-          <form
-            onSubmit={handleSearch}
-            style={{
-              flex: 1,
-              backgroundColor: '#ffffff',
-              borderRadius: '14px',
-              border: '2px solid #93c5fd',
-              boxShadow: '0 8px 24px rgba(15,23,42,0.1)',
-              overflow: 'hidden',
-              display: 'flex',
-              flexDirection: 'column'
-            }}
-          >
-            <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.8rem 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem', fontWeight: 900, fontSize: '1.08rem' }}>
-                <span style={{ backgroundColor: '#be123c', color: '#ffffff', width: '30px', height: '30px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.92rem', fontWeight: 900 }}>1</span>
-                <span>Search – Register Inventory</span>
-              </div>
-              <span style={{ fontSize: '0.82rem', fontWeight: 800, backgroundColor: 'rgba(255,255,255,0.18)', padding: '0.25rem 0.75rem', borderRadius: '999px' }}>
-                {loading ? 'Loading Database...' : `Total Records: ${records.length}`}
-              </span>
-            </div>
+        {/* MAIN CONTENT AREA */}
+        <main style={{ flex: 1, padding: '1rem 1.2rem', overflowX: 'hidden', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
 
-            <div style={{ flex: 1, padding: '1.5rem 1.5rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '1.5rem' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                {/* Row 1: 4 Dropdowns */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '1rem' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.86rem', fontWeight: 800, color: '#1e293b', marginBottom: '6px' }}>Department / Ward</label>
-                    <select value={filter.department} onChange={(e) => setFilter((p) => ({ ...p, department: e.target.value }))} style={fieldStyle}>
-                      <option value="">Select</option>
-                      {distinctOptions.departments.map((d) => <option key={d} value={d}>{d}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.86rem', fontWeight: 800, color: '#1e293b', marginBottom: '6px' }}>Employee Name</label>
-                    <select value={filter.employeeName} onChange={(e) => setFilter((p) => ({ ...p, employeeName: e.target.value }))} style={fieldStyle}>
-                      <option value="">Select</option>
-                      {distinctOptions.employees.map((em) => <option key={em} value={em}>{em}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.86rem', fontWeight: 800, color: '#1e293b', marginBottom: '6px' }}>Designation</label>
-                    <select value={filter.designation} onChange={(e) => setFilter((p) => ({ ...p, designation: e.target.value }))} style={fieldStyle}>
-                      <option value="">Select</option>
-                      {distinctOptions.designations.map((ds) => <option key={ds} value={ds}>{ds}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.86rem', fontWeight: 800, color: '#1e293b', marginBottom: '6px' }}>Register Name</label>
-                    <select value={filter.registerName} onChange={(e) => setFilter((p) => ({ ...p, registerName: e.target.value }))} style={fieldStyle}>
-                      <option value="">Select</option>
-                      {distinctOptions.registers.map((rg) => <option key={rg} value={rg}>{rg}</option>)}
-                    </select>
-                  </div>
-                </div>
-
-                {/* Row 2: 5 Fields */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '1rem' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.86rem', fontWeight: 800, color: '#1e293b', marginBottom: '6px' }}>From Date</label>
-                    <input type="date" value={filter.fromDate} onChange={(e) => setFilter((p) => ({ ...p, fromDate: e.target.value }))} style={fieldStyle} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.86rem', fontWeight: 800, color: '#1e293b', marginBottom: '6px' }}>To Date</label>
-                    <input type="date" value={filter.toDate} onChange={(e) => setFilter((p) => ({ ...p, toDate: e.target.value }))} style={fieldStyle} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.86rem', fontWeight: 800, color: '#1e293b', marginBottom: '6px' }}>Total Pages</label>
-                    <input type="text" placeholder="Enter" value={filter.totalPages} onChange={(e) => setFilter((p) => ({ ...p, totalPages: e.target.value }))} style={fieldStyle} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.86rem', fontWeight: 800, color: '#1e293b', marginBottom: '6px' }}>Size</label>
-                    <select value={filter.bookSize} onChange={(e) => setFilter((p) => ({ ...p, bookSize: e.target.value }))} style={fieldStyle}>
-                      <option value="">Select</option>
-                      {distinctOptions.sizes.map((sz) => <option key={sz} value={sz}>{sz}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.86rem', fontWeight: 800, color: '#1e293b', marginBottom: '6px' }}>Register Number</label>
-                    <input type="text" placeholder="Enter" value={filter.registerNo} onChange={(e) => setFilter((p) => ({ ...p, registerNo: e.target.value }))} style={fieldStyle} />
-                  </div>
-                </div>
-              </div>
-
-              {/* Search & Clear Buttons */}
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', paddingTop: '1.25rem', borderTop: '1.5px solid #e2e8f0' }}>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '10px', padding: '0.75rem 2.6rem', fontWeight: 900, fontSize: '1rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 12px rgba(21,128,61,0.32)' }}
-                >
-                  <Search size={18} /> Search
-                </button>
-                <button
-                  type="button"
-                  onClick={handleClearFilters}
-                  style={{ backgroundColor: '#ffffff', color: '#1e40af', border: '2px solid #93c5fd', borderRadius: '10px', padding: '0.72rem 2.2rem', fontWeight: 900, fontSize: '1rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-                >
-                  <RotateCcw size={17} /> Clear
-                </button>
-              </div>
-            </div>
-          </form>
-        )}
-
-        {/* SCREEN 2: SEARCH RESULTS TABLE (Full Monitor — Screen 1 is Hidden) */}
-        {screen === 'RESULTS' && (
-          <div style={{ flex: 1, backgroundColor: '#ffffff', borderRadius: '14px', border: '2px solid #93c5fd', boxShadow: '0 8px 24px rgba(15,23,42,0.1)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #1e40af 100%)', color: '#ffffff', padding: '0.8rem 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem', fontWeight: 900, fontSize: '1.08rem' }}>
-                <span style={{ backgroundColor: '#be123c', color: '#ffffff', width: '30px', height: '30px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.92rem', fontWeight: 900 }}>2</span>
-                <span>Search Results – Register List (Click Register Number to view / update)</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <span style={{ fontSize: '0.84rem', fontWeight: 800, backgroundColor: 'rgba(255,255,255,0.18)', padding: '0.28rem 0.8rem', borderRadius: '999px' }}>
-                  {searchResults.length} Matching Records
+          {/* TAB 1: REGISTER INVENTORY – INPUT FORM (NEW ENTRY) */}
+          {activeTab === 'INPUT' && (
+            <form onSubmit={handleSaveNewRegister} style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '2px solid #93c5fd', boxShadow: '0 6px 20px rgba(15,23,42,0.1)', overflow: 'visible' }}>
+              {/* Title Strip */}
+              <div style={{ background: 'linear-gradient(90deg, #dbeafe 0%, #bfdbfe 100%)', borderBottom: '2px solid #93c5fd', padding: '0.65rem 1rem', borderRadius: '10px 10px 0 0', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <span style={{ backgroundColor: '#1e3a8a', color: '#ffffff', width: '30px', height: '30px', borderRadius: '7px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <FilePlus2 size={17} />
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setScreen('SEARCH')}
-                  style={{ backgroundColor: '#ffffff', color: '#1e3a8a', border: 'none', borderRadius: '8px', padding: '0.42rem 0.95rem', fontWeight: 900, fontSize: '0.84rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <ArrowLeft size={15} /> Back to Search
-                </button>
+                <span style={{ fontWeight: 900, fontSize: '1.05rem', color: '#0f172a' }}>
+                  Register Inventory – Input Form <span style={{ color: '#dc2626' }}>(New Entry)</span>
+                </span>
               </div>
-            </div>
 
-            <div style={{ flex: 1, overflowX: 'auto', overflowY: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem', minWidth: '1100px' }}>
-                <thead>
-                  <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff', position: 'sticky', top: 0, zIndex: 2 }}>
-                    <th style={{ padding: '0.8rem 0.65rem', textAlign: 'center', borderRight: '1px solid #3b82f6', width: '65px' }}>Sl. No.</th>
-                    <th style={{ padding: '0.8rem 0.75rem', textAlign: 'left', borderRight: '1px solid #3b82f6' }}>Register Number</th>
-                    <th style={{ padding: '0.8rem 0.75rem', textAlign: 'left', borderRight: '1px solid #3b82f6' }}>Department / Ward</th>
-                    <th style={{ padding: '0.8rem 0.75rem', textAlign: 'left', borderRight: '1px solid #3b82f6' }}>Employee Name</th>
-                    <th style={{ padding: '0.8rem 0.75rem', textAlign: 'left', borderRight: '1px solid #3b82f6' }}>Designation</th>
-                    <th style={{ padding: '0.8rem 0.75rem', textAlign: 'left', borderRight: '1px solid #3b82f6' }}>Register Name</th>
-                    <th style={{ padding: '0.8rem 0.75rem', textAlign: 'center', borderRight: '1px solid #3b82f6' }}>From Date</th>
-                    <th style={{ padding: '0.8rem 0.75rem', textAlign: 'center', borderRight: '1px solid #3b82f6' }}>To Date</th>
-                    <th style={{ padding: '0.8rem 0.75rem', textAlign: 'center', borderRight: '1px solid #3b82f6' }}>Total Pages</th>
-                    <th style={{ padding: '0.8rem 0.75rem', textAlign: 'left' }}>Size</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {searchResults.map((row, idx) => (
-                    <tr
-                      key={row.id || idx}
-                      onClick={() => handleSelectRow(row)}
-                      title="Click to open and update this register"
-                      style={{
-                        cursor: 'pointer',
-                        backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
-                        borderBottom: '1px solid #cbd5e1',
-                        transition: 'background-color 0.12s ease'
-                      }}
-                      onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#fef9c3'; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#f8fafc'; }}
-                    >
-                      <td style={{ padding: '0.72rem 0.65rem', textAlign: 'center', fontWeight: 800, color: '#334155', borderRight: '1px solid #e2e8f0' }}>{idx + 1}</td>
-                      <td style={{ padding: '0.72rem 0.75rem', fontWeight: 900, color: '#1d4ed8', textDecoration: 'underline', whiteSpace: 'nowrap', borderRight: '1px solid #e2e8f0' }}>{row.autoNo || row.refNo || '—'}</td>
-                      <td style={{ padding: '0.72rem 0.75rem', fontWeight: 700, borderRight: '1px solid #e2e8f0' }}>{row.departmentOrWard || row.department || '—'}</td>
-                      <td style={{ padding: '0.72rem 0.75rem', fontWeight: 700, borderRight: '1px solid #e2e8f0' }}>{row.employeeName || row.submittedBy || '—'}</td>
-                      <td style={{ padding: '0.72rem 0.75rem', borderRight: '1px solid #e2e8f0' }}>{row.designation || '—'}</td>
-                      <td style={{ padding: '0.72rem 0.75rem', fontWeight: 800, borderRight: '1px solid #e2e8f0' }}>{row.registerName || '—'}</td>
-                      <td style={{ padding: '0.72rem 0.75rem', textAlign: 'center', whiteSpace: 'nowrap', borderRight: '1px solid #e2e8f0' }}>{formatDateDMY(row.periodFrom)}</td>
-                      <td style={{ padding: '0.72rem 0.75rem', textAlign: 'center', whiteSpace: 'nowrap', borderRight: '1px solid #e2e8f0' }}>{formatDateDMY(row.periodTo)}</td>
-                      <td style={{ padding: '0.72rem 0.75rem', textAlign: 'center', fontWeight: 800, borderRight: '1px solid #e2e8f0' }}>{row.totalPages || 0}</td>
-                      <td style={{ padding: '0.72rem 0.75rem', whiteSpace: 'nowrap' }}>{row.bookSize || 'A4 Size Book'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* SCREEN 3: SELECTED REGISTER DETAILS & INPUT (Full Monitor — Screens 1 & 2 are Hidden) */}
-        {screen === 'INPUT' && selectedRecord && (
-          <form
-            onSubmit={handleSave}
-            style={{
-              flex: 1,
-              backgroundColor: '#ffffff',
-              borderRadius: '14px',
-              border: '2px solid #93c5fd',
-              boxShadow: '0 8px 24px rgba(15,23,42,0.1)',
-              overflow: 'hidden',
-              display: 'flex',
-              flexDirection: 'column'
-            }}
-          >
-            <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.8rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.7rem', fontWeight: 900, fontSize: '1.08rem' }}>
-              <span style={{ backgroundColor: '#be123c', color: '#ffffff', width: '30px', height: '30px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.92rem', fontWeight: 900 }}>3</span>
-              <span>Register Details – Update Location &amp; Retention</span>
-            </div>
-
-            <div style={{ flex: 1, padding: '1.5rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '1.5rem' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                {/* View-Only Disabled Details Row 1 */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '1rem' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: '#334155', marginBottom: '5px' }}>Register Number</label>
-                    <input disabled value={selectedRecord.autoNo || selectedRecord.refNo || '—'} style={{ ...fieldStyle, backgroundColor: '#e2e8f0', color: '#0f172a', cursor: 'not-allowed', fontWeight: 900 }} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: '#334155', marginBottom: '5px' }}>Department / Ward</label>
-                    <input disabled value={selectedRecord.departmentOrWard || selectedRecord.department || '—'} style={{ ...fieldStyle, backgroundColor: '#e2e8f0', color: '#0f172a', cursor: 'not-allowed' }} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: '#334155', marginBottom: '5px' }}>Employee Name</label>
-                    <input disabled value={selectedRecord.employeeName || selectedRecord.submittedBy || '—'} style={{ ...fieldStyle, backgroundColor: '#e2e8f0', color: '#0f172a', cursor: 'not-allowed' }} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: '#334155', marginBottom: '5px' }}>Designation</label>
-                    <input disabled value={selectedRecord.designation || '—'} style={{ ...fieldStyle, backgroundColor: '#e2e8f0', color: '#0f172a', cursor: 'not-allowed' }} />
-                  </div>
+              <div style={{ padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                {/* Purple Subheader */}
+                <div style={{ background: 'linear-gradient(90deg, #ede9fe 0%, #e0e7ff 100%)', border: '1.5px solid #c4b5fd', borderRadius: '8px', padding: '0.5rem 0.85rem', display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: 900, fontSize: '0.92rem', color: '#1e1b4b' }}>
+                  <Search size={16} color="#4338ca" />
+                  <span>Register Details – Enter Register Information</span>
                 </div>
 
-                {/* View-Only Disabled Details Row 2 */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr 1fr 0.8fr 1fr', gap: '1rem' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: '#334155', marginBottom: '5px' }}>Register Name</label>
-                    <input disabled value={selectedRecord.registerName || '—'} style={{ ...fieldStyle, backgroundColor: '#e2e8f0', color: '#0f172a', cursor: 'not-allowed' }} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: '#334155', marginBottom: '5px' }}>From Date</label>
-                    <input disabled value={formatDateDMY(selectedRecord.periodFrom)} style={{ ...fieldStyle, backgroundColor: '#e2e8f0', color: '#0f172a', cursor: 'not-allowed' }} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: '#334155', marginBottom: '5px' }}>To Date</label>
-                    <input disabled value={formatDateDMY(selectedRecord.periodTo)} style={{ ...fieldStyle, backgroundColor: '#e2e8f0', color: '#0f172a', cursor: 'not-allowed' }} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: '#334155', marginBottom: '5px' }}>Total Pages</label>
-                    <input disabled value={String(selectedRecord.totalPages || 0)} style={{ ...fieldStyle, backgroundColor: '#e2e8f0', color: '#0f172a', cursor: 'not-allowed' }} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: '#334155', marginBottom: '5px' }}>Size</label>
-                    <input disabled value={selectedRecord.bookSize || 'A4 Size Book'} style={{ ...fieldStyle, backgroundColor: '#e2e8f0', color: '#0f172a', cursor: 'not-allowed' }} />
-                  </div>
+                {/* ROW 1: 4 Color-Coded Searchable Dropdowns with Mandatory "Other" */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.85rem' }}>
+                  <SearchableSelectWithOther
+                    label="Department / Ward"
+                    options={dropdownOptions.departments}
+                    value={department}
+                    otherValue={departmentOther}
+                    onSelectChange={setDepartment}
+                    onOtherChange={setDepartmentOther}
+                    bgColor="#fef9c3"
+                    borderColor="#eab308"
+                  />
+                  <SearchableSelectWithOther
+                    label="Employee Name"
+                    options={dropdownOptions.employees}
+                    value={employeeName}
+                    otherValue={employeeOther}
+                    onSelectChange={setEmployeeName}
+                    onOtherChange={setEmployeeOther}
+                    bgColor="#dcfce7"
+                    borderColor="#22c55e"
+                  />
+                  <SearchableSelectWithOther
+                    label="Designation"
+                    options={dropdownOptions.designations}
+                    value={designation}
+                    otherValue={designationOther}
+                    onSelectChange={setDesignation}
+                    onOtherChange={setDesignationOther}
+                    bgColor="#dbeafe"
+                    borderColor="#3b82f6"
+                  />
+                  <SearchableSelectWithOther
+                    label="Register Name"
+                    options={dropdownOptions.registers}
+                    value={registerName}
+                    otherValue={registerOther}
+                    onSelectChange={setRegisterName}
+                    onOtherChange={setRegisterOther}
+                    bgColor="#fce7f3"
+                    borderColor="#ec4899"
+                  />
                 </div>
 
-                {/* Editable Section Header */}
-                <div style={{ background: 'linear-gradient(90deg, #ede9fe 0%, #e0e7ff 100%)', border: '1.5px solid #c4b5fd', borderRadius: '8px', padding: '0.6rem 1rem', display: 'flex', alignItems: 'center', gap: '8px', color: '#3730a3', fontWeight: 900, fontSize: '0.95rem' }}>
-                  <span style={{ backgroundColor: '#6d28d9', color: '#ffffff', width: '26px', height: '26px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Edit3 size={15} />
-                  </span>
-                  <span>Update Location &amp; Retention (Editable Fields)</span>
-                </div>
-
-                {/* Active Editable Fields with Automatic Enter Navigation */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '1.1rem' }}>
+                {/* ROW 2: Reference No, From Date, To Date, Total Pages, Size, Auto Register Number */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 1fr 1fr 0.85fr 1fr 1.1fr', gap: '0.8rem', alignItems: 'end' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 900, color: '#0f172a', marginBottom: '6px' }}>
-                      Box Number <span style={{ color: '#dc2626' }}>*</span>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>
+                      Reference Number <span style={{ fontWeight: 600, color: '#475569' }}>(Auto – Display Only)</span>
                     </label>
                     <input
-                      ref={boxInputRef}
-                      type="text"
-                      placeholder="e.g. BX-001"
-                      value={locForm.boxNo}
-                      onChange={(e) => setLocForm((p) => ({ ...p, boxNo: e.target.value }))}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          rackInputRef.current?.focus();
-                          rackInputRef.current?.select();
-                        }
-                      }}
-                      style={{ ...fieldStyle, border: '2px solid #6366f1', fontSize: '1rem', padding: '0.68rem 0.8rem' }}
+                      disabled
+                      value={nextNumbers.refNo}
+                      style={{ ...fieldStyle, backgroundColor: '#e2e8f0', color: '#0f172a', fontWeight: 900, cursor: 'not-allowed' }}
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 900, color: '#0f172a', marginBottom: '6px' }}>
-                      Rack Number <span style={{ color: '#dc2626' }}>*</span>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>
+                      From Date <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} style={fieldStyle} />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>
+                      To Date <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} style={fieldStyle} />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>
+                      Total Pages <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <input
-                      ref={rackInputRef}
                       type="text"
-                      placeholder="e.g. RK-02"
-                      value={locForm.rackNo}
-                      onChange={(e) => setLocForm((p) => ({ ...p, rackNo: e.target.value }))}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          shelfInputRef.current?.focus();
-                          shelfInputRef.current?.select();
-                        }
-                      }}
-                      style={{ ...fieldStyle, border: '2px solid #d97706', fontSize: '1rem', padding: '0.68rem 0.8rem' }}
+                      placeholder="Enter"
+                      value={totalPages}
+                      onChange={(e) => setTotalPages(e.target.value.replace(/\D/g, ''))}
+                      style={{ ...fieldStyle, backgroundColor: '#ecfeff', borderColor: '#06b6d4', textAlign: 'center', fontWeight: 900 }}
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 900, color: '#0f172a', marginBottom: '6px' }}>
-                      Shelf Number <span style={{ color: '#dc2626' }}>*</span>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>
+                      Size <span style={{ color: '#dc2626' }}>*</span>
                     </label>
-                    <input
-                      ref={shelfInputRef}
-                      type="text"
-                      placeholder="e.g. SH-05"
-                      value={locForm.shelfNo}
-                      onChange={(e) => setLocForm((p) => ({ ...p, shelfNo: e.target.value }))}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          retentionSelectRef.current?.focus();
-                        }
-                      }}
-                      style={{ ...fieldStyle, border: '2px solid #16a34a', fontSize: '1rem', padding: '0.68rem 0.8rem' }}
-                    />
+                    <select value={bookSize} onChange={(e) => setBookSize(e.target.value)} style={fieldStyle}>
+                      <option value="">Select</option>
+                      {SIZE_OPTIONS.map((sz) => <option key={sz} value={sz}>{sz}</option>)}
+                    </select>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 900, color: '#0f172a', marginBottom: '6px' }}>
-                      Retention Period <span style={{ color: '#dc2626' }}>*</span>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>
+                      Register Number <span style={{ fontWeight: 600, color: '#6d28d9' }}>(Auto – Generate)</span>
+                    </label>
+                    <input
+                      disabled
+                      value={nextNumbers.registerNo}
+                      style={{ ...fieldStyle, backgroundColor: '#f3e8ff', borderColor: '#a855f7', color: '#4c1d95', fontWeight: 900, textAlign: 'center', cursor: 'not-allowed' }}
+                    />
+                  </div>
+                </div>
+
+                {/* ROW 3: Record Type (Radio) + Retention Period (Years) */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.2rem', alignItems: 'center', border: '1.5px solid #cbd5e1', borderRadius: '10px', padding: '0.85rem 1rem', backgroundColor: '#f8fafc' }}>
+                  <div>
+                    <div style={{ fontSize: '0.84rem', fontWeight: 900, color: '#0f172a', marginBottom: '8px' }}>
+                      Record Type <span style={{ color: '#dc2626' }}>*</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', flexWrap: 'wrap' }}>
+                      {RECORD_TYPES.map((rt) => (
+                        <label key={rt} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontWeight: 800, fontSize: '0.9rem', color: '#0f172a' }}>
+                          <input
+                            type="radio"
+                            name="recordType"
+                            value={rt}
+                            checked={recordType === rt}
+                            onChange={() => setRecordType(rt)}
+                            style={{ width: '17px', height: '17px', accentColor: '#1d4ed8', cursor: 'pointer' }}
+                          />
+                          <span>{rt}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', borderLeft: '1.5px solid #cbd5e1', paddingLeft: '1rem' }}>
+                    <label style={{ fontSize: '0.86rem', fontWeight: 900, color: '#0f172a', whiteSpace: 'nowrap' }}>
+                      Retention Period (Years) <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <select
-                      ref={retentionSelectRef}
-                      value={locForm.retentionPeriod}
-                      onChange={(e) => {
-                        setLocForm((p) => ({ ...p, retentionPeriod: e.target.value }));
-                        setTimeout(() => saveBtnRef.current?.focus(), 40);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          saveBtnRef.current?.focus();
-                        }
-                      }}
-                      style={{ ...fieldStyle, border: '2px solid #7c3aed', fontSize: '1rem', padding: '0.68rem 0.8rem' }}
+                      value={retentionPeriod}
+                      onChange={(e) => setRetentionPeriod(e.target.value)}
+                      style={{ ...fieldStyle, flex: 1, borderColor: '#3b82f6' }}
                     >
+                      <option value="">Select</option>
                       {RETENTION_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
                     </select>
                   </div>
                 </div>
-              </div>
 
-              {/* Action Buttons: Save | Label Print | Revert (NO Cancel button) */}
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '1.2rem', flexWrap: 'wrap', paddingTop: '1.25rem', borderTop: '1.5px solid #e2e8f0' }}>
-                <button
-                  ref={saveBtnRef}
-                  type="submit"
-                  disabled={saving}
-                  style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '10px', padding: '0.78rem 2.6rem', fontWeight: 900, fontSize: '1rem', cursor: saving ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 12px rgba(21,128,61,0.32)' }}
-                >
-                  <Save size={18} /> {saving ? 'Saving...' : 'Save'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handlePrintStorageLabel}
-                  style={{ backgroundColor: '#facc15', color: '#0f172a', border: '2px solid #eab308', borderRadius: '10px', padding: '0.75rem 2.1rem', fontWeight: 900, fontSize: '1rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 12px rgba(234,179,8,0.28)' }}
-                >
-                  <Printer size={18} /> Label Print
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRevert}
-                  style={{ backgroundColor: '#ffffff', color: '#1e40af', border: '2px solid #93c5fd', borderRadius: '10px', padding: '0.75rem 2.1rem', fontWeight: 900, fontSize: '1rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-                >
-                  <Undo2 size={18} /> Revert
-                </button>
+                {/* Mandatory Notice */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <div style={{ backgroundColor: '#fef9c3', border: '1.5px solid #facc15', borderRadius: '8px', padding: '0.35rem 1.2rem', fontSize: '0.82rem', fontWeight: 800, color: '#854d0e', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <Info size={15} color="#2563eb" />
+                    <span>Fields marked with <strong style={{ color: '#dc2626' }}>*</strong> are mandatory.</span>
+                  </div>
+                </div>
+
+                {/* Action Buttons: Save | Revert */}
+                <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', paddingTop: '0.3rem' }}>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    style={{ minWidth: '175px', backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '9px', padding: '0.7rem 2rem', fontWeight: 900, fontSize: '0.98rem', cursor: saving ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', boxShadow: '0 4px 12px rgba(21,128,61,0.3)' }}
+                  >
+                    <Save size={18} /> {saving ? 'Saving...' : 'Save'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRevertForm}
+                    style={{ minWidth: '175px', backgroundColor: '#ffffff', color: '#1e40af', border: '2px solid #93c5fd', borderRadius: '9px', padding: '0.68rem 2rem', fontWeight: 900, fontSize: '0.98rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                  >
+                    <RotateCcw size={17} /> Revert
+                  </button>
+                </div>
               </div>
+            </form>
+          )}
+
+          {/* TAB 2: REGISTER INVENTORY SEARCH / VIEW */}
+          {activeTab === 'SEARCH' && (
+            selectedViewRecord ? (
+              /* VIEW-ONLY DETAIL SCREEN WHEN REGISTER NUMBER IS CLICKED */
+              <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '2px solid #93c5fd', boxShadow: '0 6px 20px rgba(15,23,42,0.1)', overflow: 'hidden' }}>
+                <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.75rem 1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontWeight: 900, fontSize: '1.02rem' }}>
+                    Register Details (View Only) — {selectedViewRecord.autoNo || selectedViewRecord.refNo}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedViewRecord(null)}
+                    style={{ backgroundColor: '#ffffff', color: '#1e3a8a', border: 'none', borderRadius: '7px', padding: '0.4rem 0.9rem', fontWeight: 900, fontSize: '0.84rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <ArrowLeft size={15} /> Back to Search Results
+                  </button>
+                </div>
+
+                <div style={{ padding: '1.25rem', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.9rem' }}>
+                  {[
+                    ['Register Number', selectedViewRecord.autoNo || selectedViewRecord.refNo || '—'],
+                    ['Reference Number', selectedViewRecord.refNo || '—'],
+                    ['Record Type', selectedViewRecord.recordType || 'In Use'],
+                    ['Department / Ward', selectedViewRecord.departmentOrWard || selectedViewRecord.department || '—'],
+                    ['Employee Name', selectedViewRecord.employeeName || selectedViewRecord.submittedBy || '—'],
+                    ['Designation', selectedViewRecord.designation || '—'],
+                    ['Register Name', selectedViewRecord.registerName || '—'],
+                    ['From Date', formatDateDMY(selectedViewRecord.periodFrom)],
+                    ['To Date', formatDateDMY(selectedViewRecord.periodTo)],
+                    ['Total Pages', String(Number(selectedViewRecord.totalPages) || 0)],
+                    ['Size', selectedViewRecord.bookSize || 'A4 Size Book'],
+                    ['Retention Period', selectedViewRecord.retentionPeriod || '5 Years'],
+                    ['Box Number', selectedViewRecord.boxNo || '—'],
+                    ['Rack Number', selectedViewRecord.rackNo || '—'],
+                    ['Shelf Number', selectedViewRecord.shelfNo || '—'],
+                    ['Entry / Received Date', formatDateDMY(selectedViewRecord.receivedDate || selectedViewRecord.createdAt)]
+                  ].map(([lbl, val]) => (
+                    <div key={lbl}>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>{lbl}</div>
+                      <input disabled value={val} style={{ ...fieldStyle, backgroundColor: '#e2e8f0', cursor: 'not-allowed' }} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                {/* Search Filter Card */}
+                <form
+                  onSubmit={(e) => { e.preventDefault(); setAppliedSearch({ ...searchFilter }); }}
+                  style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '2px solid #93c5fd', padding: '1rem 1.1rem', boxShadow: '0 4px 12px rgba(15,23,42,0.08)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}
+                >
+                  <div style={{ fontWeight: 900, fontSize: '1rem', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Search size={17} /> Register Inventory – Search / View
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.75rem' }}>
+                    <SearchableSelectWithOther
+                      label="Department / Ward"
+                      required={false}
+                      includeOther={false}
+                      options={dropdownOptions.departments}
+                      value={searchFilter.department}
+                      onSelectChange={(v) => setSearchFilter((p) => ({ ...p, department: v }))}
+                      bgColor="#fef9c3"
+                      borderColor="#eab308"
+                    />
+                    <SearchableSelectWithOther
+                      label="Employee Name"
+                      required={false}
+                      includeOther={false}
+                      options={dropdownOptions.employees}
+                      value={searchFilter.employeeName}
+                      onSelectChange={(v) => setSearchFilter((p) => ({ ...p, employeeName: v }))}
+                      bgColor="#dcfce7"
+                      borderColor="#22c55e"
+                    />
+                    <SearchableSelectWithOther
+                      label="Designation"
+                      required={false}
+                      includeOther={false}
+                      options={dropdownOptions.designations}
+                      value={searchFilter.designation}
+                      onSelectChange={(v) => setSearchFilter((p) => ({ ...p, designation: v }))}
+                      bgColor="#dbeafe"
+                      borderColor="#3b82f6"
+                    />
+                    <SearchableSelectWithOther
+                      label="Register Name"
+                      required={false}
+                      includeOther={false}
+                      options={dropdownOptions.registers}
+                      value={searchFilter.registerName}
+                      onSelectChange={(v) => setSearchFilter((p) => ({ ...p, registerName: v }))}
+                      bgColor="#fce7f3"
+                      borderColor="#ec4899"
+                    />
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.2fr auto', gap: '0.75rem', alignItems: 'end' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>From Date</label>
+                      <input type="date" value={searchFilter.fromDate} onChange={(e) => setSearchFilter((p) => ({ ...p, fromDate: e.target.value }))} style={fieldStyle} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>To Date</label>
+                      <input type="date" value={searchFilter.toDate} onChange={(e) => setSearchFilter((p) => ({ ...p, toDate: e.target.value }))} style={fieldStyle} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>Register Number</label>
+                      <input type="text" placeholder="Enter Register Number" value={searchFilter.registerNo} onChange={(e) => setSearchFilter((p) => ({ ...p, registerNo: e.target.value }))} style={fieldStyle} />
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                      <button type="submit" style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.35rem', fontWeight: 900, fontSize: '0.88rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <Search size={15} /> Search
+                      </button>
+                      <button type="button" onClick={() => { setSearchFilter(EMPTY_SEARCH); setAppliedSearch(EMPTY_SEARCH); }} style={{ backgroundColor: '#ffffff', color: '#1e40af', border: '2px solid #93c5fd', borderRadius: '8px', padding: '0.52rem 1.1rem', fontWeight: 900, fontSize: '0.88rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                        <RotateCcw size={15} /> Clear
+                      </button>
+                    </div>
+                  </div>
+                </form>
+
+                {/* Results Table (View Only + Click Register Number to View Full Details) */}
+                <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '2px solid #93c5fd', padding: '0.9rem', boxShadow: '0 4px 12px rgba(15,23,42,0.08)' }}>
+                  {render17ColTable(filteredSearchRecords, searchTableScrollRef, true)}
+                </div>
+              </div>
+            )
+          )}
+
+          {/* TAB 3: REPORTS */}
+          {activeTab === 'REPORTS' && (
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '2px solid #93c5fd', padding: '1rem', boxShadow: '0 4px 12px rgba(15,23,42,0.08)', display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
+              <div style={{ fontWeight: 900, fontSize: '1.05rem', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <BarChart3 size={18} /> Register Inventory – Complete Reports (17 Columns)
+              </div>
+              {render17ColTable(records, reportTableScrollRef, false)}
             </div>
-          </form>
-        )}
-      </main>
+          )}
 
-      {/* NO DATA AVAILABLE ALERT BOX */}
-      {showNoDataModal && (
+          {/* TAB 4: DB FILE (BACKUP) */}
+          {activeTab === 'BACKUP' && (
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '2px solid #93c5fd', padding: '1rem', boxShadow: '0 4px 12px rgba(15,23,42,0.08)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div style={{ fontWeight: 900, fontSize: '1.05rem', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                  <Database size={18} /> Database Records &amp; Backup (PostgreSQL — {records.length} Records)
+                </div>
+                <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+                  <button type="button" onClick={handleDownloadSqlBackup} style={{ backgroundColor: '#0f172a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.48rem 1rem', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <Download size={15} /> SQL Backup
+                  </button>
+                  <button type="button" onClick={handleDownloadJsonBackup} style={{ backgroundColor: '#4338ca', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.48rem 1rem', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <Download size={15} /> JSON Backup
+                  </button>
+                </div>
+              </div>
+              {loading ? (
+                <div style={{ padding: '2rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>Loading database records...</div>
+              ) : (
+                render17ColTable(records, backupTableScrollRef, false)
+              )}
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* SUCCESS ALERT BOX WITH AUTO-GENERATED REGISTER NUMBER */}
+      {savedModal.open && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.58)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', border: '2px solid #93c5fd', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', maxWidth: '440px', width: '100%', padding: '2.2rem 1.8rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.9rem' }}>
-            <div style={{ width: '68px', height: '68px', borderRadius: '18px', backgroundColor: '#ede9fe', color: '#4338ca', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <FileSearch size={38} />
-            </div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 900, color: '#0f172a' }}>No Data Available</div>
-            <div style={{ fontSize: '0.96rem', fontWeight: 600, color: '#475569' }}>
-              No records found for the given search criteria.
+          <div style={{ backgroundColor: '#f0fdf4', borderRadius: '16px', border: '3px solid #22c55e', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', maxWidth: '450px', width: '100%', padding: '2rem 1.75rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
+            <CheckCircle size={56} color="#15803d" />
+            <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#0f172a' }}>Record Saved Successfully.</div>
+            <div style={{ width: '100%', backgroundColor: '#fef9c3', border: '2px solid #eab308', borderRadius: '10px', padding: '0.65rem 1rem', fontSize: '1.05rem', fontWeight: 900, color: '#0f172a' }}>
+              Register Number : <span style={{ color: '#1d4ed8' }}>{savedModal.registerNo}</span>
             </div>
             <button
-              ref={noDataOkBtnRef}
+              ref={okBtnRef}
               type="button"
-              onClick={() => {
-                setShowNoDataModal(false);
-                setScreen('SEARCH');
-              }}
-              style={{ marginTop: '0.5rem', backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '10px', padding: '0.68rem 2.8rem', fontWeight: 900, fontSize: '1rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 4px 12px rgba(37,99,235,0.35)' }}
+              onClick={handleSavedOk}
+              style={{ marginTop: '0.25rem', backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '9px', padding: '0.65rem 2.8rem', fontWeight: 900, fontSize: '1rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 4px 12px rgba(37,99,235,0.35)' }}
             >
               <Check size={18} /> OK
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* SUCCESS ALERT BOX -> OK RETURNS TO SEARCH SCREEN */}
-      {showSuccessModal && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.58)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', border: '2px solid #93c5fd', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', maxWidth: '460px', width: '100%', overflow: 'hidden' }}>
-            <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.75rem 1.2rem', display: 'flex', alignItems: 'center', gap: '0.65rem', fontWeight: 900, fontSize: '1.05rem' }}>
-              <span style={{ backgroundColor: '#be123c', color: '#ffffff', width: '28px', height: '28px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.88rem', fontWeight: 900 }}>4</span>
-              <span>Confirmation Message</span>
-            </div>
-            <div style={{ padding: '1.8rem 1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.25rem' }}>
-              <div style={{ width: '100%', backgroundColor: '#dcfce7', border: '2px solid #86efac', borderRadius: '14px', padding: '1.6rem 1.2rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem', textAlign: 'center' }}>
-                <CheckCircle size={52} color="#15803d" />
-                <div style={{ fontSize: '1.3rem', fontWeight: 900, color: '#0f172a' }}>Record Successfully Saved</div>
-              </div>
-              <button
-                ref={successOkBtnRef}
-                type="button"
-                onClick={handleSuccessOk}
-                style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '10px', padding: '0.7rem 3rem', fontWeight: 900, fontSize: '1rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 4px 12px rgba(37,99,235,0.35)' }}
-              >
-                <Check size={18} /> OK
-              </button>
-            </div>
           </div>
         </div>
       )}
