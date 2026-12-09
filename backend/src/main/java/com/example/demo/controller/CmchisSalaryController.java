@@ -178,6 +178,32 @@ public class CmchisSalaryController {
                 + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
                 + ")"
             );
+
+            // Extended Employee Profile columns
+            jdbcTemplate.execute("ALTER TABLE cmchis_employee_master ADD COLUMN IF NOT EXISTS father_name VARCHAR(255)");
+            jdbcTemplate.execute("ALTER TABLE cmchis_employee_master ADD COLUMN IF NOT EXISTS mother_name VARCHAR(255)");
+            jdbcTemplate.execute("ALTER TABLE cmchis_employee_master ADD COLUMN IF NOT EXISTS address TEXT");
+            jdbcTemplate.execute("ALTER TABLE cmchis_employee_master ADD COLUMN IF NOT EXISTS blood_group VARCHAR(20)");
+            jdbcTemplate.execute("ALTER TABLE cmchis_employee_master ADD COLUMN IF NOT EXISTS dob VARCHAR(30)");
+            jdbcTemplate.execute("ALTER TABLE cmchis_employee_master ADD COLUMN IF NOT EXISTS date_of_joining VARCHAR(30)");
+            jdbcTemplate.execute("ALTER TABLE cmchis_employee_master ADD COLUMN IF NOT EXISTS marital_status VARCHAR(30)");
+            jdbcTemplate.execute("ALTER TABLE cmchis_employee_master ADD COLUMN IF NOT EXISTS mobile_number VARCHAR(30)");
+
+            // 9. cmchis_employee_leave
+            jdbcTemplate.execute(
+                "CREATE TABLE IF NOT EXISTS cmchis_employee_leave ("
+                + "id BIGSERIAL PRIMARY KEY, "
+                + "employee_code VARCHAR(50) NOT NULL, "
+                + "employee_name VARCHAR(255) NOT NULL, "
+                + "leave_type VARCHAR(100) NOT NULL, "
+                + "from_date VARCHAR(30) NOT NULL, "
+                + "to_date VARCHAR(30) NOT NULL, "
+                + "no_of_days INTEGER NOT NULL DEFAULT 1, "
+                + "status VARCHAR(30) NOT NULL DEFAULT 'Approved', "
+                + "remarks TEXT, "
+                + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
+                + ")"
+            );
         } catch (Exception e) {
             System.err.println("Error initializing CMCHIS Salary tables: " + e.getMessage());
         }
@@ -341,6 +367,14 @@ public class CmchisSalaryController {
         m.put("basicMonthlyRate", r.get("basic_monthly_rate"));
         m.put("salaryPercentage", r.get("salary_percentage"));
         m.put("status", r.get("status"));
+        m.put("fatherName", r.get("father_name") != null ? r.get("father_name") : "");
+        m.put("motherName", r.get("mother_name") != null ? r.get("mother_name") : "");
+        m.put("address", r.get("address") != null ? r.get("address") : "");
+        m.put("bloodGroup", r.get("blood_group") != null ? r.get("blood_group") : "");
+        m.put("dob", r.get("dob") != null ? r.get("dob") : "");
+        m.put("dateOfJoining", r.get("date_of_joining") != null ? r.get("date_of_joining") : "");
+        m.put("maritalStatus", r.get("marital_status") != null ? r.get("marital_status") : "");
+        m.put("mobileNumber", r.get("mobile_number") != null ? r.get("mobile_number") : "");
         return m;
     }
 
@@ -384,10 +418,19 @@ public class CmchisSalaryController {
             }
 
             Long newId = jdbcTemplate.queryForObject(
-                "INSERT INTO cmchis_employee_master (employee_code, employee_name, designation, aadhaar_last4, bank_account_no, ifsc_code, bank_name, basic_monthly_rate, salary_percentage, status) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                "INSERT INTO cmchis_employee_master (employee_code, employee_name, designation, aadhaar_last4, bank_account_no, ifsc_code, bank_name, basic_monthly_rate, salary_percentage, status, "
+                + "father_name, mother_name, address, blood_group, dob, date_of_joining, marital_status, mobile_number) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                 Long.class,
-                code, name, desig, aadhaarLast4, bankAc, ifsc, bankName, basic, pct, status
+                code, name, desig, aadhaarLast4, bankAc, ifsc, bankName, basic, pct, status,
+                String.valueOf(body.getOrDefault("fatherName", "")).trim(),
+                String.valueOf(body.getOrDefault("motherName", "")).trim(),
+                String.valueOf(body.getOrDefault("address", "")).trim(),
+                String.valueOf(body.getOrDefault("bloodGroup", "")).trim(),
+                String.valueOf(body.getOrDefault("dob", "")).trim(),
+                String.valueOf(body.getOrDefault("dateOfJoining", "")).trim(),
+                String.valueOf(body.getOrDefault("maritalStatus", "")).trim(),
+                String.valueOf(body.getOrDefault("mobileNumber", "")).trim()
             );
             Map<String, Object> saved = jdbcTemplate.queryForMap("SELECT * FROM cmchis_employee_master WHERE id = ?", newId);
             logAudit("EMPLOYEE_ADD", "-", code, "Added employee " + name + " (" + desig + ", Basic ₹" + basic + ")", AUTHORIZED_EMAIL);
@@ -426,9 +469,19 @@ public class CmchisSalaryController {
 
             jdbcTemplate.update(
                 "UPDATE cmchis_employee_master SET employee_code = ?, employee_name = ?, designation = ?, aadhaar_last4 = ?, "
-                + "bank_account_no = ?, ifsc_code = ?, bank_name = ?, basic_monthly_rate = ?, salary_percentage = ?, status = ?, updated_at = CURRENT_TIMESTAMP "
+                + "bank_account_no = ?, ifsc_code = ?, bank_name = ?, basic_monthly_rate = ?, salary_percentage = ?, status = ?, "
+                + "father_name = ?, mother_name = ?, address = ?, blood_group = ?, dob = ?, date_of_joining = ?, marital_status = ?, mobile_number = ?, updated_at = CURRENT_TIMESTAMP "
                 + "WHERE id = ?",
-                code, name, desig, aadhaarLast4, bankAc, ifsc, bankName, basic, pct, status, id
+                code, name, desig, aadhaarLast4, bankAc, ifsc, bankName, basic, pct, status,
+                String.valueOf(body.getOrDefault("fatherName", "")).trim(),
+                String.valueOf(body.getOrDefault("motherName", "")).trim(),
+                String.valueOf(body.getOrDefault("address", "")).trim(),
+                String.valueOf(body.getOrDefault("bloodGroup", "")).trim(),
+                String.valueOf(body.getOrDefault("dob", "")).trim(),
+                String.valueOf(body.getOrDefault("dateOfJoining", "")).trim(),
+                String.valueOf(body.getOrDefault("maritalStatus", "")).trim(),
+                String.valueOf(body.getOrDefault("mobileNumber", "")).trim(),
+                id
             );
             Map<String, Object> updated = jdbcTemplate.queryForMap("SELECT * FROM cmchis_employee_master WHERE id = ?", id);
             logAudit("EMPLOYEE_UPDATE", "-", code, "Updated employee " + name + " (Basic ₹" + basic + ", " + pct + "%, Status " + status + ")", AUTHORIZED_EMAIL);
@@ -854,5 +907,63 @@ public class CmchisSalaryController {
             out.add(m);
         }
         return ResponseEntity.ok(out);
+    }
+
+    // ==================== 7. LEAVE ENTRY & HISTORY ====================
+
+    @GetMapping("/leaves")
+    public ResponseEntity<List<Map<String, Object>>> listLeaves() {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+            "SELECT * FROM cmchis_employee_leave ORDER BY id DESC LIMIT 300"
+        );
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> r : rows) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", r.get("id"));
+            m.put("employeeCode", r.get("employee_code"));
+            m.put("employeeName", r.get("employee_name"));
+            m.put("leaveType", r.get("leave_type"));
+            m.put("fromDate", r.get("from_date"));
+            m.put("toDate", r.get("to_date"));
+            m.put("noOfDays", r.get("no_of_days"));
+            m.put("status", r.get("status"));
+            m.put("remarks", r.get("remarks") != null ? r.get("remarks") : "");
+            out.add(m);
+        }
+        return ResponseEntity.ok(out);
+    }
+
+    @PostMapping("/leaves")
+    public ResponseEntity<Map<String, Object>> saveLeave(@RequestBody Map<String, Object> body) {
+        try {
+            String code = String.valueOf(body.getOrDefault("employeeCode", "")).trim().toUpperCase();
+            String name = String.valueOf(body.getOrDefault("employeeName", "")).trim();
+            String type = String.valueOf(body.getOrDefault("leaveType", "Casual Leave (with Pay)")).trim();
+            String fromDate = String.valueOf(body.getOrDefault("fromDate", "")).trim();
+            String toDate = String.valueOf(body.getOrDefault("toDate", "")).trim();
+            int days = 1;
+            try { days = Integer.parseInt(String.valueOf(body.getOrDefault("noOfDays", 1)).trim()); } catch (Exception ignored) {}
+            String status = String.valueOf(body.getOrDefault("status", "Approved")).trim();
+            String remarks = String.valueOf(body.getOrDefault("remarks", "")).trim();
+            if (code.isEmpty() || name.isEmpty() || fromDate.isEmpty() || toDate.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Employee Code, Name, From Date and To Date are required."));
+            }
+            Long id = jdbcTemplate.queryForObject(
+                "INSERT INTO cmchis_employee_leave (employee_code, employee_name, leave_type, from_date, to_date, no_of_days, status, remarks) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                Long.class,
+                code, name, type, fromDate, toDate, days, status, remarks
+            );
+            logAudit("LEAVE_ENTRY", fromDate, code, name + " | " + type + " | " + days + " days (" + fromDate + " to " + toDate + ")", AUTHORIZED_EMAIL);
+            return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", id, "success", true));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("error", "Failed to save leave entry."));
+        }
+    }
+
+    @DeleteMapping("/leaves/{id}")
+    public ResponseEntity<Map<String, Object>> deleteLeave(@PathVariable Long id) {
+        jdbcTemplate.update("DELETE FROM cmchis_employee_leave WHERE id = ?", id);
+        return ResponseEntity.ok(Map.of("deleted", true));
     }
 }

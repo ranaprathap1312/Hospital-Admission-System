@@ -138,7 +138,7 @@ const CmchisSalaryLoginPage = () => {
                 style={{ width: '100%', padding: '0.75rem', borderRadius: '0.55rem', border: 'none', background: 'linear-gradient(90deg, #1d4ed8 0%, #0f3b7a 100%)', color: '#ffffff', fontWeight: 900, fontSize: '0.95rem', cursor: sending ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', boxShadow: '0 4px 12px rgba(29, 78, 216, 0.35)' }}
               >
                 <Mail size={18} />
-                <span>{sending ? 'Sending Gmail OTP...' : 'Send Gmail OTP / OTP அனுப்பு'}</span>
+                <span>{sending ? 'Sending Gmail OTP...' : 'Send Gmail OTP'}</span>
               </button>
             ) : (
               <>
@@ -165,7 +165,7 @@ const CmchisSalaryLoginPage = () => {
                   style={{ width: '100%', padding: '0.75rem', borderRadius: '0.55rem', border: 'none', background: 'linear-gradient(90deg, #16a34a 0%, #15803d 100%)', color: '#ffffff', fontWeight: 900, fontSize: '0.96rem', cursor: verifying ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', boxShadow: '0 4px 12px rgba(22, 163, 74, 0.35)' }}
                 >
                   <ShieldCheck size={19} />
-                  <span>{verifying ? 'Verifying OTP...' : 'Verify OTP & Login / உள்நுழைக'}</span>
+                  <span>{verifying ? 'Verifying OTP...' : 'Verify OTP & Login'}</span>
                 </button>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem' }}>
