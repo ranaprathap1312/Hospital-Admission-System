@@ -29,11 +29,14 @@ const MONTHS = [
 ];
 
 const DESIGNATIONS = [
+  'Manager',
+  'Account Assistant',
   'Staff Nurse',
+  'Dialysis Technician',
+  'Multi Purpose Worker',
+  'Data Entry Operator',
   'Lab Technician',
   'Pharmacist',
-  'Data Entry Operator',
-  'Dialysis Technician',
   'Radiographer',
   'OT Technician',
   'Hospital Worker',

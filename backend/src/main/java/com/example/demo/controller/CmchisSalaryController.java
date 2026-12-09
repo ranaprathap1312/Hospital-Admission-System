@@ -204,8 +204,43 @@ public class CmchisSalaryController {
                 + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
                 + ")"
             );
+
+            // Seed the 19 official CMCHIS Staff Employees (idempotent ON CONFLICT DO NOTHING — preserves any manual edits)
+            seedOfficialCmchisEmployees();
         } catch (Exception e) {
             System.err.println("Error initializing CMCHIS Salary tables: " + e.getMessage());
+        }
+    }
+
+    private void seedOfficialCmchisEmployees() {
+        Object[][] staff = new Object[][] {
+            { "CM01", "N. SIVASANKAR",   "Manager",              "108801000014736", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("20160") },
+            { "CM02", "G. MALA",         "Account Assistant",    "28101000017566",  "IOBA0000281", "Indian Overseas Bank", new BigDecimal("20832") },
+            { "CM03", "T. SANTHI",       "Staff Nurse",          "108801000026137", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("18900") },
+            { "CM04", "P. ABINAYA",      "Staff Nurse",          "108801000026127", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("18900") },
+            { "CM05", "K. VEERAMANI",    "Staff Nurse",          "273501000009068", "IOBA0002735", "Indian Overseas Bank", new BigDecimal("18900") },
+            { "CM06", "S. HELAN SELVI",  "Staff Nurse",          "108801000027860", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("18900") },
+            { "CM07", "S. UMADEVI",      "Staff Nurse",          "108801000027877", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("18900") },
+            { "CM08", "P. SAKTHIPRIYA",  "Staff Nurse",          "108801000027866", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("18000") },
+            { "CM09", "R. VENNILA",      "Multi Purpose Worker", "108801000027887", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("12000") },
+            { "CM10", "K. SATHIYA",      "Staff Nurse",          "108801000030894", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("18000") },
+            { "CM11", "R. RANJITHA",     "Staff Nurse",          "28101000038842",  "IOBA0000281", "Indian Overseas Bank", new BigDecimal("18000") },
+            { "CM12", "PAVITHRA",        "Staff Nurse",          "108801000030896", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("18000") },
+            { "CM13", "P. MEENATCHI",    "Dialysis Technician",  "108801000026152", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("18240") },
+            { "CM14", "B. NANDHINI",     "Dialysis Technician",  "108801000026151", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("18240") },
+            { "CM15", "M. SANDHIYA",     "Dialysis Technician",  "108801000026366", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("13200") },
+            { "CM16", "P. AJITH",        "Multi Purpose Worker", "108801000026112", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("12750") },
+            { "CM17", "E. AROCKIYAMARY", "Multi Purpose Worker", "108801000028052", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("8925")  },
+            { "CM18", "A. VETRIVEL",     "Multi Purpose Worker", "108801000027981", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("12600") },
+            { "CM19", "RAMYAKRISHNAN",   "Data Entry Operator",  "108801000032752", "IOBA0001088", "Indian Overseas Bank", new BigDecimal("12000") }
+        };
+        for (Object[] s : staff) {
+            jdbcTemplate.update(
+                "INSERT INTO cmchis_employee_master "
+                + "(employee_code, employee_name, designation, bank_account_no, ifsc_code, bank_name, basic_monthly_rate, salary_percentage, status) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, 100, 'ACTIVE') ON CONFLICT (employee_code) DO NOTHING",
+                s[0], s[1], s[2], s[3], s[4], s[5], s[6]
+            );
         }
     }
 
