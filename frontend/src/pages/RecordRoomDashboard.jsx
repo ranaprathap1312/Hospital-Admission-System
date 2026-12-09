@@ -255,12 +255,94 @@ const RecordRoomDashboard = () => {
     localStorage.setItem(STORAGE_KEYS.ENTRIES, JSON.stringify(nextList));
   };
 
-  // B – Record Room Receive & Rack Entry (Auto-Fetch from A + 3 Fields ONLY)
+  // B – Record Room Receive & Rack Entry (4-Panel Search, Results, Location Entry & Label Preview)
   const [fetchAutoNoQuery, setFetchAutoNoQuery] = useState('');
   const [fetchedRecord, setFetchedRecord] = useState(null);
-  const [rackEntry, setRackEntry] = useState({ rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
+  const [rackEntry, setRackEntry] = useState({ boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
   const [savingRack, setSavingRack] = useState(false);
   const [viewingRecord, setViewingRecord] = useState(null);
+  const [rrFilter, setRrFilter] = useState({
+    department: '',
+    employeeName: '',
+    designation: '',
+    registerName: '',
+    fromDate: '',
+    toDate: '',
+    totalPages: '',
+    bookSize: '',
+    registerNo: ''
+  });
+
+  const rrDistinctOptions = useMemo(() => ({
+    departments: Array.from(new Set(entries.map((e) => e.department || e.departmentOrWard).filter(Boolean))).sort(),
+    employees: Array.from(new Set(entries.map((e) => e.employeeName || e.submittedBy).filter(Boolean))).sort(),
+    designations: Array.from(new Set(entries.map((e) => e.designation).filter(Boolean))).sort(),
+    registers: Array.from(new Set(entries.map((e) => e.registerName).filter(Boolean))).sort(),
+    sizes: Array.from(new Set(['A4 Size Book', 'A3 Size Book', 'Legal Size Book', 'Foolscap', ...entries.map((e) => e.bookSize).filter(Boolean)]))
+  }), [entries]);
+
+  const rrSearchResults = useMemo(() => {
+    return entries.filter((r) => {
+      if (rrFilter.department && (r.department || r.departmentOrWard) !== rrFilter.department) return false;
+      if (rrFilter.employeeName && (r.employeeName || r.submittedBy) !== rrFilter.employeeName) return false;
+      if (rrFilter.designation && r.designation !== rrFilter.designation) return false;
+      if (rrFilter.registerName && r.registerName !== rrFilter.registerName) return false;
+      if (rrFilter.bookSize && (r.bookSize || 'A4 Size Book') !== rrFilter.bookSize) return false;
+      if (rrFilter.totalPages.trim() && String(r.totalPages || '') !== rrFilter.totalPages.trim()) return false;
+      if (rrFilter.registerNo.trim()) {
+        const q = rrFilter.registerNo.trim().toLowerCase();
+        const hay = `${r.refNo || ''} ${r.autoNo || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (rrFilter.fromDate) {
+        const fDmy = formatDateDMY(rrFilter.fromDate);
+        if (formatDateDMY(r.periodFrom) !== fDmy && r.periodFrom !== rrFilter.fromDate) return false;
+      }
+      if (rrFilter.toDate) {
+        const tDmy = formatDateDMY(rrFilter.toDate);
+        if (formatDateDMY(r.periodTo) !== tDmy && r.periodTo !== rrFilter.toDate) return false;
+      }
+      return true;
+    });
+  }, [entries, rrFilter]);
+
+  const handleSelectSearchRow = (row) => {
+    setFetchedRecord(row);
+    setFetchAutoNoQuery(row.refNo || row.autoNo || '');
+    setRackEntry({
+      boxNo: row.boxNo || '',
+      rackNo: row.rackNo || '',
+      shelfNo: row.shelfNo || '',
+      retentionPeriod: row.retentionPeriod || '5 Years'
+    });
+  };
+
+  const handlePrintRegisterStorageLabel = () => {
+    const safeBox = String(rackEntry.boxNo || '1').replace(/[<>&"]/g, '');
+    const safeCup = String(rackEntry.rackNo || '1').replace(/[<>&"]/g, '');
+    const safeLay = String(rackEntry.shelfNo || '1').replace(/[<>&"]/g, '');
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8" /><title>STORAGE LABEL</title>
+      <style>
+        @page { size: A4 landscape; margin: 12mm; }
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 16px; font-family: 'Segoe UI', Arial, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        .card { width: 100%; max-width: 920px; border: 4px solid #0a2472; border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 18px; }
+        .hdr { background: #062170; color: #fff; text-align: center; font-size: 38px; font-weight: 900; padding: 16px; border-radius: 12px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .row { border: 3px solid #0a2472; border-radius: 14px; padding: 16px 22px; display: grid; grid-template-columns: 1fr 1.1fr; align-items: center; gap: 20px; }
+        .lbl { background: #e0f2fe; padding: 14px 20px; border-radius: 10px; font-size: 34px; font-weight: 900; color: #062170; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .val { border: 3px solid #0a2472; border-radius: 14px; padding: 12px 24px; text-align: center; font-size: 72px; font-weight: 900; color: #062170; }
+      </style></head><body>
+      <div class="card">
+        <div class="hdr">PATIENT CASE SHEET – STORAGE LABEL</div>
+        <div class="row"><div class="lbl">BOX NO.</div><div class="val">${safeBox}</div></div>
+        <div class="row"><div class="lbl">CUPBOARD NO.</div><div class="val">${safeCup}</div></div>
+        <div class="row"><div class="lbl">LAYER NO.</div><div class="val">${safeLay}</div></div>
+      </div>
+      <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 180); };</script>
+      </body></html>`;
+    const win = window.open('', '_blank', 'width=1020,height=720');
+    if (win) { win.document.open(); win.document.write(html); win.document.close(); }
+  };
 
   const handleFetchByAutoNo = async () => {
     const q = String(fetchAutoNoQuery || '').trim().toUpperCase();
@@ -317,25 +399,25 @@ const RecordRoomDashboard = () => {
   const handleClearRackEntry = () => {
     setFetchAutoNoQuery('');
     setFetchedRecord(null);
-    setRackEntry({ rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
+    setRackEntry({ boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
   };
 
   const handleSaveRackEntry = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (!fetchedRecord) {
-      showToast('error', 'முதலில் Auto Number உள்ளிட்டு "பெறு / Fetch" மூலம் பதிவேட்டு விவரத்தைப் பெறவும்.');
+      showToast('error', 'Please select a Register from Search Results first.');
       return;
     }
     if (!String(rackEntry.rackNo || '').trim()) {
-      showToast('error', 'Rack No. (ரேக் நம்பர்) உள்ளிடவும்.');
+      showToast('error', 'Please enter Rack Number.');
       return;
     }
     if (!String(rackEntry.shelfNo || '').trim()) {
-      showToast('error', 'Shelf No. (அடுக்கு நம்பர்) உள்ளிடவும்.');
+      showToast('error', 'Please enter Shelf Number.');
       return;
     }
     if (!String(rackEntry.retentionPeriod || '').trim()) {
-      showToast('error', 'Retention Period (பாதுகாப்பு காலம்) தேர்ந்தெடுக்கவும்.');
+      showToast('error', 'Please select Retention Period.');
       return;
     }
 
@@ -343,6 +425,7 @@ const RecordRoomDashboard = () => {
     try {
       const updatedFields = {
         ...fetchedRecord,
+        boxNo: String(rackEntry.boxNo || '').trim(),
         rackNo: String(rackEntry.rackNo).trim(),
         shelfNo: String(rackEntry.shelfNo).trim(),
         retentionPeriod: String(rackEntry.retentionPeriod).trim()
@@ -353,18 +436,18 @@ const RecordRoomDashboard = () => {
         body: JSON.stringify(updatedFields)
       });
       if (!res.ok) {
-        showToast('error', 'Database-ல் சேமிப்பதில் பிழை ஏற்பட்டது. மீண்டும் முயற்சிக்கவும்.');
+        showToast('error', 'Failed to save to Database. Please try again.');
         return;
       }
       const nextList = entries.map((item) =>
         item.id === fetchedRecord.id ? updatedFields : item
       );
       persistEntries(nextList);
-      appendAudit('RECEIVE_RACK', updatedFields.autoNo || updatedFields.refNo, `Rack: ${updatedFields.rackNo}, Shelf: ${updatedFields.shelfNo}, Retention: ${updatedFields.retentionPeriod}`);
-      showToast('success', `✅ ${updatedFields.autoNo || updatedFields.refNo} — Rack (${updatedFields.rackNo}), Shelf (${updatedFields.shelfNo}) வெற்றிகரமாக சேமிக்கப்பட்டது!`);
-      handleClearRackEntry();
+      setFetchedRecord(updatedFields);
+      logAudit('RECEIVE_RACK', `${updatedFields.refNo || updatedFields.autoNo} — Box: ${updatedFields.boxNo}, Rack: ${updatedFields.rackNo}, Shelf: ${updatedFields.shelfNo}, Retention: ${updatedFields.retentionPeriod}`);
+      showToast('success', `Saved ${updatedFields.refNo || updatedFields.autoNo} — Box (${updatedFields.boxNo || '—'}), Rack (${updatedFields.rackNo}), Shelf (${updatedFields.shelfNo})`);
     } catch {
-      showToast('error', 'இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.');
+      showToast('error', 'Connection error. Please try again.');
     } finally {
       setSavingRack(false);
     }
@@ -1026,233 +1109,256 @@ const RecordRoomDashboard = () => {
           {/* B – RECORD ROOM DASHBOARD: RECEIVE & RACK ENTRY + REGISTERED RECORDS LIST */}
           {(activeTab === 'REGISTER_RECEIVING' || activeTab === 'SEARCH') && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
-              {/* CARD 1: Record Room – Receive & Rack Entry (Auto-Fetch from A + ONLY 3 Fields) */}
+              {/* CARD 1: 4-Panel Record Room – Register Inventory (1 Search -> 2 Search Results -> 3 Selected Details & Location Entry -> 4 Label Print Sample) */}
               {activeTab === 'REGISTER_RECEIVING' && (
-                <section
-                  style={{
-                    backgroundColor: '#ffffff',
-                    borderRadius: '0.85rem',
-                    border: '2px solid #60a5fa',
-                    overflow: 'hidden',
-                    boxShadow: '0 10px 25px rgba(0, 0, 0, 0.28)'
-                  }}
-                >
-                  {/* Top Blue-White Gradient Header */}
-                  <div
-                    style={{
-                      background: 'linear-gradient(90deg, #eff6ff 0%, #dbeafe 100%)',
-                      borderBottom: '1.5px solid #bfdbfe',
-                      padding: '0.7rem 1.1rem',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: '0.75rem'
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
-                      <div style={{ width: '40px', height: '40px', borderRadius: '0.6rem', backgroundColor: '#1d4ed8', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 3px 8px rgba(29, 78, 216, 0.3)' }}>
-                        <BookOpen size={21} />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                  {/* TOP ROW: Panel 1 (Search) + Panel 2 (Search Results) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(380px, 0.95fr) minmax(460px, 1.35fr)', gap: '0.9rem', alignItems: 'stretch' }}>
+                    {/* PANEL 1: SEARCH */}
+                    <section style={{ backgroundColor: '#ffffff', borderRadius: '0.75rem', border: '2px solid #93c5fd', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 6px 18px rgba(0,0,0,0.14)' }}>
+                      <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.5rem 0.9rem', display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: 900, fontSize: '0.95rem' }}>
+                        <span style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#dc2626', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.82rem', fontWeight: 900 }}>1</span>
+                        <span>Search</span>
                       </div>
-                      <div>
-                        <h2 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 900, color: '#0f294a' }}>
-                          Record Room – Receive &amp; Rack Entry
-                        </h2>
-                        <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#1e3a8a' }}>
-                          பதிவேடு பெறுதல் – ரேக் / ஷெல்ப் டேஷ்போர்ட்
+                      <div style={{ padding: '0.75rem 0.9rem', display: 'flex', flexDirection: 'column', gap: '0.6rem', flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 900, color: '#0f294a', backgroundColor: '#eff6ff', padding: '0.35rem 0.6rem', borderRadius: '6px' }}>
+                          <Search size={14} color="#1d4ed8" /> Search / Filter Options
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.5rem' }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>Department / Ward</label>
+                            <select value={rrFilter.department} onChange={(e) => setRrFilter((p) => ({ ...p, department: e.target.value }))} style={{ ...inputStyle, padding: '0.36rem 0.45rem', fontSize: '0.78rem' }}>
+                              <option value="">Select</option>
+                              {rrDistinctOptions.departments.map((d) => <option key={d} value={d}>{d}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>Employee Name</label>
+                            <select value={rrFilter.employeeName} onChange={(e) => setRrFilter((p) => ({ ...p, employeeName: e.target.value }))} style={{ ...inputStyle, padding: '0.36rem 0.45rem', fontSize: '0.78rem' }}>
+                              <option value="">Select</option>
+                              {rrDistinctOptions.employees.map((n) => <option key={n} value={n}>{n}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>Designation</label>
+                            <select value={rrFilter.designation} onChange={(e) => setRrFilter((p) => ({ ...p, designation: e.target.value }))} style={{ ...inputStyle, padding: '0.36rem 0.45rem', fontSize: '0.78rem' }}>
+                              <option value="">Select</option>
+                              {rrDistinctOptions.designations.map((d) => <option key={d} value={d}>{d}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>Register Name</label>
+                            <select value={rrFilter.registerName} onChange={(e) => setRrFilter((p) => ({ ...p, registerName: e.target.value }))} style={{ ...inputStyle, padding: '0.36rem 0.45rem', fontSize: '0.78rem' }}>
+                              <option value="">Select</option>
+                              {rrDistinctOptions.registers.map((r) => <option key={r} value={r}>{r}</option>)}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '0.5rem' }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>From Date</label>
+                            <input type="date" value={rrFilter.fromDate} onChange={(e) => setRrFilter((p) => ({ ...p, fromDate: e.target.value }))} style={{ ...inputStyle, padding: '0.34rem 0.4rem', fontSize: '0.76rem' }} />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>To Date</label>
+                            <input type="date" value={rrFilter.toDate} onChange={(e) => setRrFilter((p) => ({ ...p, toDate: e.target.value }))} style={{ ...inputStyle, padding: '0.34rem 0.4rem', fontSize: '0.76rem' }} />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>Total Pages</label>
+                            <input type="text" value={rrFilter.totalPages} onChange={(e) => setRrFilter((p) => ({ ...p, totalPages: e.target.value.replace(/\D/g, '') }))} placeholder="Enter" style={{ ...inputStyle, padding: '0.36rem 0.45rem', fontSize: '0.78rem' }} />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>Size</label>
+                            <select value={rrFilter.bookSize} onChange={(e) => setRrFilter((p) => ({ ...p, bookSize: e.target.value }))} style={{ ...inputStyle, padding: '0.36rem 0.4rem', fontSize: '0.76rem' }}>
+                              <option value="">Select</option>
+                              {rrDistinctOptions.sizes.map((s) => <option key={s} value={s}>{s}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#334155', marginBottom: '2px' }}>Register Number</label>
+                            <input type="text" value={rrFilter.registerNo} onChange={(e) => setRrFilter((p) => ({ ...p, registerNo: e.target.value }))} placeholder="Enter" style={{ ...inputStyle, padding: '0.36rem 0.45rem', fontSize: '0.78rem' }} />
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: 'auto', paddingTop: '0.2rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => { if (rrSearchResults.length > 0) handleSelectSearchRow(rrSearchResults[0]); }}
+                            style={{ padding: '0.42rem 1rem', borderRadius: '6px', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                          >
+                            <Search size={14} /> Search
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRrFilter({ department: '', employeeName: '', designation: '', registerName: '', fromDate: '', toDate: '', totalPages: '', bookSize: '', registerNo: '' })}
+                            style={{ padding: '0.42rem 0.9rem', borderRadius: '6px', border: '1.5px solid #2563eb', backgroundColor: '#ffffff', color: '#1d4ed8', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                          >
+                            <RotateCcw size={14} /> Clear
+                          </button>
                         </div>
                       </div>
-                    </div>
+                    </section>
+
+                    {/* PANEL 2: SEARCH RESULTS */}
+                    <section style={{ backgroundColor: '#ffffff', borderRadius: '0.75rem', border: '2px solid #93c5fd', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 6px 18px rgba(0,0,0,0.14)' }}>
+                      <div style={{ background: 'linear-gradient(90deg, #065f46 0%, #0d9488 100%)', color: '#ffffff', padding: '0.5rem 0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 900, fontSize: '0.95rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                          <span style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#dc2626', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.82rem', fontWeight: 900 }}>2</span>
+                          <span>Search Results ({rrSearchResults.length})</span>
+                        </div>
+                        <span style={{ fontSize: '0.74rem', opacity: 0.9 }}>Click any row to select</span>
+                      </div>
+                      <div style={{ overflowX: 'auto', maxHeight: '220px', overflowY: 'auto', flex: 1 }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem' }}>
+                          <thead style={{ position: 'sticky', top: 0, zIndex: 5 }}>
+                            <tr style={{ backgroundColor: '#1d4ed8', color: '#ffffff' }}>
+                              <th style={{ padding: '0.42rem 0.45rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap' }}>Register Number</th>
+                              <th style={{ padding: '0.42rem 0.45rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Department / Ward</th>
+                              <th style={{ padding: '0.42rem 0.45rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Employee Name</th>
+                              <th style={{ padding: '0.42rem 0.45rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Designation</th>
+                              <th style={{ padding: '0.42rem 0.45rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Register Name</th>
+                              <th style={{ padding: '0.42rem 0.4rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap' }}>From Date</th>
+                              <th style={{ padding: '0.42rem 0.4rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap' }}>To Date</th>
+                              <th style={{ padding: '0.42rem 0.4rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap' }}>Pages</th>
+                              <th style={{ padding: '0.42rem 0.4rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap' }}>Size</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rrSearchResults.length === 0 ? (
+                              <tr><td colSpan={9} style={{ padding: '1.2rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>No matching registers found.</td></tr>
+                            ) : (
+                              rrSearchResults.map((row, idx) => {
+                                const isSel = fetchedRecord?.id === row.id;
+                                return (
+                                  <tr
+                                    key={row.id || idx}
+                                    onClick={() => handleSelectSearchRow(row)}
+                                    style={{
+                                      backgroundColor: isSel ? '#fef08a' : idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                                      cursor: 'pointer',
+                                      fontWeight: isSel ? 900 : 600
+                                    }}
+                                  >
+                                    <td style={{ padding: '0.38rem 0.45rem', border: '1px solid #e2e8f0', color: '#1d4ed8', fontWeight: 900, whiteSpace: 'nowrap', textAlign: 'center' }}>{row.refNo || row.autoNo || '—'}</td>
+                                    <td style={{ padding: '0.38rem 0.45rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.department || row.departmentOrWard || '—'}</td>
+                                    <td style={{ padding: '0.38rem 0.45rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.employeeName || row.submittedBy || '—'}</td>
+                                    <td style={{ padding: '0.38rem 0.45rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.designation || '—'}</td>
+                                    <td style={{ padding: '0.38rem 0.45rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.registerName || '—'}</td>
+                                    <td style={{ padding: '0.38rem 0.4rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.periodFrom)}</td>
+                                    <td style={{ padding: '0.38rem 0.4rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.periodTo)}</td>
+                                    <td style={{ padding: '0.38rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center' }}>{Number(row.totalPages) || 0}</td>
+                                    <td style={{ padding: '0.38rem 0.4rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{row.bookSize || 'A4 Size Book'}</td>
+                                  </tr>
+                                );
+                              })
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
                   </div>
 
-                  {/* Form Body */}
-                  <form onSubmit={handleSaveRackEntry} style={{ padding: '0.95rem 1.15rem 1.1rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-                    {/* Step 1: Auto Number Fetch Row */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 1.1fr) auto minmax(260px, 1.3fr)', gap: '0.75rem', alignItems: 'center' }}>
-                      <div>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 800, fontSize: '0.84rem', color: '#0f294a', marginBottom: '0.3rem' }}>
-                          <span style={{ width: '22px', height: '22px', borderRadius: '50%', backgroundColor: '#dc2626', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.76rem', fontWeight: 900 }}>1</span>
-                          Auto Number (A-ல் உருவான எண்) <span style={{ color: '#dc2626' }}>*</span>
-                        </label>
-                        <input
-                          type="text"
-                          list="rr-auto-no-list"
-                          value={fetchAutoNoQuery}
-                          onChange={(e) => setFetchAutoNoQuery(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleFetchByAutoNo();
-                            }
-                          }}
-                          placeholder="Enter Auto No. / Ref No. (e.g. RR/2026/0007 or REG-000007)"
-                          style={{ ...inputStyle, fontWeight: 800, fontSize: '0.92rem', border: '1.5px solid #2563eb' }}
-                        />
-                        <datalist id="rr-auto-no-list">
-                          {entries.map((item, idx) => (
-                            <option key={item.id || idx} value={item.refNo || item.autoNo}>
-                              {(item.autoNo || `REG-${String(idx + 1).padStart(6, '0')}`)} — {item.department} — {item.registerName}
-                            </option>
-                          ))}
-                        </datalist>
+                  {/* BOTTOM ROW: Panel 3 (Selected Register Details & Input Entry) + Panel 4 (Label Print – Sample) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(460px, 1.45fr) minmax(300px, 0.85fr)', gap: '0.9rem', alignItems: 'stretch' }}>
+                    {/* PANEL 3: SELECTED REGISTER DETAILS & INPUT ENTRY */}
+                    <section style={{ backgroundColor: '#ffffff', borderRadius: '0.75rem', border: '2px solid #93c5fd', overflow: 'hidden', boxShadow: '0 6px 18px rgba(0,0,0,0.14)' }}>
+                      <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.5rem 0.9rem', display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: 900, fontSize: '0.95rem' }}>
+                        <span style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#dc2626', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.82rem', fontWeight: 900 }}>3</span>
+                        <span>Selected Register Details &amp; Input Entry</span>
                       </div>
 
-                      <div style={{ paddingTop: '1.35rem' }}>
-                        <button
-                          type="button"
-                          onClick={handleFetchByAutoNo}
-                          style={{
-                            padding: '0.52rem 1.2rem',
-                            borderRadius: '0.48rem',
-                            border: 'none',
-                            background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)',
-                            color: '#ffffff',
-                            fontWeight: 900,
-                            fontSize: '0.88rem',
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.4rem',
-                            whiteSpace: 'nowrap',
-                            boxShadow: '0 3px 8px rgba(29, 78, 216, 0.3)'
-                          }}
-                        >
-                          <Search size={16} /> பெறு / Fetch
-                        </button>
-                      </div>
-
-                      <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '0.55rem', padding: '0.55rem 0.8rem', display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.8rem', fontWeight: 800, color: '#0f294a', lineHeight: 1.4 }}>
-                        <CheckCircle size={20} color="#16a34a" style={{ flexShrink: 0 }} />
-                        <span>Auto Number Enter செய்யும் போது, A-இல் பதிவான அனைத்து விவரங்களும் தானாகவே கீழே காண்பிக்கப்படும். (View Only – Edit இல்லை)</span>
-                      </div>
-                    </div>
-
-                    {/* Auto-Fetched Read-Only Details Panel (View Only) */}
-                    <div
-                      style={{
-                        backgroundColor: fetchedRecord ? '#f8fafc' : '#f1f5f9',
-                        border: fetchedRecord ? '1.5px solid #93c5fd' : '1.5px dashed #cbd5e1',
-                        borderRadius: '0.6rem',
-                        padding: '0.7rem 0.9rem',
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
-                        gap: '0.65rem'
-                      }}
-                    >
-                      {[
-                        ['Department', fetchedRecord?.department || fetchedRecord?.departmentOrWard || '—'],
-                        ['Register Name', fetchedRecord?.registerName || '—'],
-                        ['Submitted By', fetchedRecord?.submittedBy || fetchedRecord?.employeeName || '—'],
-                        ['Designation', fetchedRecord?.designation || '—'],
-                        ['From Date', formatDateDMY(fetchedRecord?.periodFrom)],
-                        ['To Date', formatDateDMY(fetchedRecord?.periodTo)],
-                        ['Total Pages', fetchedRecord ? String(Number(fetchedRecord.totalPages) || 0) : '—'],
-                        ['Size', fetchedRecord?.bookSize || '—']
-                      ].map(([lbl, val]) => (
-                        <div key={lbl}>
-                          <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#64748b' }}>{lbl}</div>
-                          <div style={{ fontSize: '0.86rem', fontWeight: 800, color: fetchedRecord ? '#0f172a' : '#94a3b8', marginTop: '0.12rem' }}>{val}</div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Step 2: ONLY 3 Editable Fields (Rack No., Shelf No., Retention Period) + Save / Clear */}
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 900, fontSize: '0.84rem', color: '#b91c1c', marginBottom: '0.45rem' }}>
-                        <span style={{ width: '22px', height: '22px', borderRadius: '50%', backgroundColor: '#dc2626', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.76rem', fontWeight: 900 }}>2</span>
-                        புதிய உள்ளீடு செய்ய வேண்டிய 3 புலங்கள் மட்டும் (Rack No., Shelf No., Retention Period)
-                      </div>
-
-                      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, 0.9fr) minmax(140px, 0.9fr) minmax(175px, 1.1fr) auto auto', gap: '0.75rem', alignItems: 'end', backgroundColor: '#fff1f2', border: '1.5px solid #fda4af', borderRadius: '0.6rem', padding: '0.7rem 0.9rem' }}>
+                      <form onSubmit={handleSaveRackEntry} style={{ padding: '0.8rem 0.95rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                         <div>
-                          <label style={{ display: 'block', fontWeight: 800, fontSize: '0.8rem', color: '#881337', marginBottom: '0.25rem' }}>
-                            Rack No. <span style={{ color: '#dc2626' }}>*</span>
-                          </label>
-                          <input
-                            type="text"
-                            value={rackEntry.rackNo}
-                            onChange={(e) => setRackEntry((p) => ({ ...p, rackNo: e.target.value }))}
-                            placeholder="e.g. R-02"
-                            style={{ ...inputStyle, fontWeight: 800, textAlign: 'center', borderColor: '#f43f5e' }}
-                          />
-                        </div>
-
-                        <div>
-                          <label style={{ display: 'block', fontWeight: 800, fontSize: '0.8rem', color: '#881337', marginBottom: '0.25rem' }}>
-                            Shelf No. <span style={{ color: '#dc2626' }}>*</span>
-                          </label>
-                          <input
-                            type="text"
-                            value={rackEntry.shelfNo}
-                            onChange={(e) => setRackEntry((p) => ({ ...p, shelfNo: e.target.value }))}
-                            placeholder="e.g. S-05"
-                            style={{ ...inputStyle, fontWeight: 800, textAlign: 'center', borderColor: '#f43f5e' }}
-                          />
-                        </div>
-
-                        <div>
-                          <label style={{ display: 'block', fontWeight: 800, fontSize: '0.8rem', color: '#881337', marginBottom: '0.25rem' }}>
-                            Retention Period (Years) <span style={{ color: '#dc2626' }}>*</span>
-                          </label>
-                          <select
-                            value={rackEntry.retentionPeriod}
-                            onChange={(e) => setRackEntry((p) => ({ ...p, retentionPeriod: e.target.value }))}
-                            style={{ ...inputStyle, fontWeight: 800, borderColor: '#f43f5e' }}
-                          >
-                            {RETENTION_OPTIONS.map((opt) => (
-                              <option key={opt} value={opt}>{opt}</option>
+                          <div style={{ fontSize: '0.8rem', fontWeight: 900, color: '#0f294a', backgroundColor: '#eff6ff', padding: '0.32rem 0.6rem', borderRadius: '6px', marginBottom: '0.5rem' }}>
+                            Selected Register Details (View Only)
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.5rem' }}>
+                            {[
+                              ['Register Number', fetchedRecord ? (fetchedRecord.refNo || fetchedRecord.autoNo) : '—'],
+                              ['Department / Ward', fetchedRecord?.department || fetchedRecord?.departmentOrWard || '—'],
+                              ['Employee Name', fetchedRecord?.employeeName || fetchedRecord?.submittedBy || '—'],
+                              ['Designation', fetchedRecord?.designation || '—'],
+                              ['Register Name', fetchedRecord?.registerName || '—'],
+                              ['From Date', formatDateDMY(fetchedRecord?.periodFrom)],
+                              ['To Date', formatDateDMY(fetchedRecord?.periodTo)],
+                              ['Total Pages / Size', fetchedRecord ? `${Number(fetchedRecord.totalPages) || 0} • ${fetchedRecord.bookSize || 'A4 Size Book'}` : '—']
+                            ].map(([lbl, val]) => (
+                              <div key={lbl}>
+                                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#475569', marginBottom: '2px' }}>{lbl}</div>
+                                <div style={{ padding: '0.38rem 0.55rem', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#e2e8f0', color: '#0f172a', fontWeight: 800, fontSize: '0.8rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={val}>{val}</div>
+                              </div>
                             ))}
-                          </select>
+                          </div>
                         </div>
 
-                        <button
-                          type="submit"
-                          disabled={savingRack}
-                          style={{
-                            minWidth: '150px',
-                            padding: '0.56rem 1.35rem',
-                            borderRadius: '0.5rem',
-                            border: 'none',
-                            background: 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
-                            color: '#ffffff',
-                            fontWeight: 900,
-                            fontSize: '0.92rem',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '0.45rem',
-                            cursor: savingRack ? 'not-allowed' : 'pointer',
-                            boxShadow: '0 4px 10px rgba(21, 128, 61, 0.3)'
-                          }}
-                        >
-                          <Save size={16} /> {savingRack ? 'சேமிக்கிறது...' : 'Save / சேமி'}
-                        </button>
+                        <div>
+                          <div style={{ fontSize: '0.8rem', fontWeight: 900, color: '#6b21a8', backgroundColor: '#f3e8ff', padding: '0.32rem 0.6rem', borderRadius: '6px', marginBottom: '0.5rem' }}>
+                            Update Location &amp; Retention (Only these fields can be entered / edited)
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.6rem' }}>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#0f294a', marginBottom: '2px' }}>Box Number <span style={{ color: '#dc2626' }}>*</span></label>
+                              <input type="text" value={rackEntry.boxNo} onChange={(e) => setRackEntry((p) => ({ ...p, boxNo: e.target.value }))} placeholder="e.g. BX-001" style={{ ...inputStyle, border: '1.5px solid #9333ea', fontWeight: 800 }} />
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#0f294a', marginBottom: '2px' }}>Rack Number <span style={{ color: '#dc2626' }}>*</span></label>
+                              <input type="text" value={rackEntry.rackNo} onChange={(e) => setRackEntry((p) => ({ ...p, rackNo: e.target.value }))} placeholder="e.g. RK-02" style={{ ...inputStyle, border: '1.5px solid #d97706', fontWeight: 800 }} />
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#0f294a', marginBottom: '2px' }}>Shelf Number <span style={{ color: '#dc2626' }}>*</span></label>
+                              <input type="text" value={rackEntry.shelfNo} onChange={(e) => setRackEntry((p) => ({ ...p, shelfNo: e.target.value }))} placeholder="e.g. SH-05" style={{ ...inputStyle, border: '1.5px solid #16a34a', fontWeight: 800 }} />
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#0f294a', marginBottom: '2px' }}>Retention Period <span style={{ color: '#dc2626' }}>*</span></label>
+                              <select value={rackEntry.retentionPeriod} onChange={(e) => setRackEntry((p) => ({ ...p, retentionPeriod: e.target.value }))} style={{ ...inputStyle, border: '1.5px solid #2563eb', fontWeight: 800 }}>
+                                {RETENTION_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                              </select>
+                            </div>
+                          </div>
+                        </div>
 
-                        <button
-                          type="button"
-                          onClick={handleClearRackEntry}
-                          style={{
-                            minWidth: '130px',
-                            padding: '0.56rem 1.1rem',
-                            borderRadius: '0.5rem',
-                            border: '1.5px solid #ef4444',
-                            backgroundColor: '#ffffff',
-                            color: '#dc2626',
-                            fontWeight: 800,
-                            fontSize: '0.9rem',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '0.4rem',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          <RotateCcw size={15} /> Clear / நீக்க
-                        </button>
+                        <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap', paddingTop: '0.2rem' }}>
+                          <button type="submit" disabled={savingRack} style={{ minWidth: '130px', padding: '0.52rem 1.3rem', borderRadius: '8px', border: 'none', backgroundColor: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.9rem', cursor: savingRack ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                            <Save size={16} /> {savingRack ? 'Saving...' : 'Save'}
+                          </button>
+                          <button type="button" onClick={handlePrintRegisterStorageLabel} style={{ minWidth: '145px', padding: '0.52rem 1.3rem', borderRadius: '8px', border: '2px solid #dc2626', backgroundColor: '#facc15', color: '#0f172a', fontWeight: 900, fontSize: '0.9rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                            <Printer size={16} /> Label Print
+                          </button>
+                          <button type="button" onClick={handleClearRackEntry} style={{ minWidth: '115px', padding: '0.52rem 1.1rem', borderRadius: '8px', border: '1.5px solid #ef4444', backgroundColor: '#ffffff', color: '#dc2626', fontWeight: 800, fontSize: '0.88rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                            <X size={16} /> Cancel
+                          </button>
+                        </div>
+                      </form>
+                    </section>
+
+                    {/* PANEL 4: LABEL PRINT – SAMPLE (Live Preview) */}
+                    <section style={{ backgroundColor: '#ffffff', borderRadius: '0.75rem', border: '2px solid #93c5fd', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 6px 18px rgba(0,0,0,0.14)' }}>
+                      <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.5rem 0.9rem', display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: 900, fontSize: '0.95rem' }}>
+                        <span style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#dc2626', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.82rem', fontWeight: 900 }}>4</span>
+                        <span>Label Print – Sample</span>
                       </div>
-                    </div>
-                  </form>
-                </section>
+                      <div style={{ padding: '0.8rem', flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <div style={{ width: '100%', border: '2.5px solid #0a2472', borderRadius: '12px', padding: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.6rem', backgroundColor: '#ffffff' }}>
+                          <div style={{ backgroundColor: '#062170', color: '#ffffff', textAlign: 'center', fontWeight: 900, fontSize: '0.88rem', padding: '0.5rem', borderRadius: '8px', letterSpacing: '0.4px' }}>
+                            PATIENT CASE SHEET – STORAGE LABEL
+                          </div>
+                          {[
+                            ['BOX NO.', rackEntry.boxNo || '—'],
+                            ['CUPBOARD NO.', rackEntry.rackNo || '—'],
+                            ['LAYER NO.', rackEntry.shelfNo || '—']
+                          ].map(([lbl, val]) => (
+                            <div key={lbl} style={{ border: '2px solid #0a2472', borderRadius: '10px', padding: '0.45rem 0.65rem', display: 'grid', gridTemplateColumns: '1fr 1fr', alignItems: 'center', gap: '0.6rem' }}>
+                              <div style={{ backgroundColor: '#e0f2fe', color: '#062170', fontWeight: 900, fontSize: '0.84rem', padding: '0.45rem 0.6rem', borderRadius: '6px' }}>{lbl}</div>
+                              <div style={{ border: '2px solid #0a2472', borderRadius: '8px', textAlign: 'center', fontWeight: 900, fontSize: '1.35rem', color: '#062170', padding: '0.2rem 0.4rem' }}>{val}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              )}
               )}
 
               {/* CARD 2: Registered Records – List (பதிவு செய்யப்பட்ட பட்டியல்) */}

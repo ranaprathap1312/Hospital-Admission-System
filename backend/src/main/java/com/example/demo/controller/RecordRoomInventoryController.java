@@ -48,6 +48,7 @@ public class RecordRoomInventoryController {
                 + ")"
             );
             jdbcTemplate.execute("ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS maintained_allowed_date VARCHAR(40)");
+            jdbcTemplate.execute("ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS box_no VARCHAR(80)");
             jdbcTemplate.execute("ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS rack_no VARCHAR(80)");
             jdbcTemplate.execute("ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS shelf_no VARCHAR(80)");
 
@@ -124,6 +125,7 @@ public class RecordRoomInventoryController {
         m.put("periodFrom", r.get("period_from"));
         m.put("periodTo", r.get("period_to"));
         m.put("maintainedAllowedDate", maintainedDate);
+        m.put("boxNo", r.get("box_no") != null ? String.valueOf(r.get("box_no")) : "");
         m.put("rackNo", r.get("rack_no") != null ? String.valueOf(r.get("rack_no")) : "");
         m.put("shelfNo", r.get("shelf_no") != null ? String.valueOf(r.get("shelf_no")) : "");
         m.put("retentionPeriod", r.get("retention_period") != null ? String.valueOf(r.get("retention_period")) : "5 Years");
@@ -292,6 +294,7 @@ public class RecordRoomInventoryController {
                     + "period_from = COALESCE(?, period_from), "
                     + "period_to = COALESCE(?, period_to), "
                     + "maintained_allowed_date = COALESCE(?, maintained_allowed_date), "
+                    + "box_no = COALESCE(?, box_no), "
                     + "rack_no = COALESCE(?, rack_no), "
                     + "shelf_no = COALESCE(?, shelf_no), "
                     + "retention_period = COALESCE(?, retention_period), "
@@ -301,7 +304,7 @@ public class RecordRoomInventoryController {
                     body.get("recordType"), emp, emp, body.get("designation"),
                     dept, body.get("registerName"), totalPages,
                     body.get("bookSize"), body.get("periodFrom"), body.get("periodTo"),
-                    body.get("maintainedAllowedDate"), body.get("rackNo"), body.get("shelfNo"),
+                    body.get("maintainedAllowedDate"), body.get("boxNo"), body.get("rackNo"), body.get("shelfNo"),
                     body.get("retentionPeriod"), body.get("receivedDate"), lockStatus, id
                 );
             }
