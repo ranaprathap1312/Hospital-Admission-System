@@ -1715,18 +1715,8 @@ export default function DischargeStandalonePage() {
       return;
     }
 
-    // Strict Discharge Date Security Validation (No Future Dates; Previous Dates require active 3-Hour OTP Session)
-    if (isFutureDischargeDate(dischargeDate)) {
-      alert('❌ எதிர்கால தேதியில் (Future Date) Discharge Entry செய்ய எந்த நிலையிலும் அனுமதி கிடையாது! இன்றைய தேதி மட்டுமே பயன்படுத்தப்படும்.');
-      setDischargeDate(formatIsoToDmyDash(getTodayIsoDate()));
-      return;
-    }
-
-    const activeOtpSess = getActiveDischargeDateOtpSession();
-    const safeDischargeDateDmy =
-      isNotTodayDischargeDate(dischargeDate) && !activeOtpSess
-        ? formatIsoToDmyDash(getTodayIsoDate())
-        : formatIsoToDmyDash(dischargeDate);
+    // Always-unlocked Discharge Date (Directly use the user-selected Discharge Date)
+    const safeDischargeDateDmy = formatIsoToDmyDash(dischargeDate || getTodayIsoDate());
     const safeDischargeDateIso = formatDmyToIso(safeDischargeDateDmy);
 
     setIsSubmitting(true);
@@ -4206,24 +4196,83 @@ export default function DischargeStandalonePage() {
               }}
             >
               {/* Blue Section Header */}
-              <div
-                style={{
-                  background: 'linear-gradient(90deg, #dbeafe 0%, #eff6ff 100%)',
-                  border: '1px solid #93c5fd',
-                  borderRadius: '10px',
-                  padding: '0.6rem 1rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.6rem',
-                  fontSize: '1.02rem',
-                  fontWeight: 900,
-                  color: '#0f2d5c'
-                }}
-              >
-                <span style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: '#1d4ed8', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.95rem' }}>
-                  📋
-                </span>
-                <span>Discharge Details</span>
+              {/* Top Header Row: Discharge Details Pill + Always-Unlocked Discharge Date & Time (Single Instance Only) */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.85rem' }}>
+                <div
+                  style={{
+                    flex: '1 1 260px',
+                    background: 'linear-gradient(90deg, #dbeafe 0%, #eff6ff 100%)',
+                    border: '1px solid #93c5fd',
+                    borderRadius: '10px',
+                    padding: '0.55rem 1rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.6rem',
+                    fontSize: '1.02rem',
+                    fontWeight: 900,
+                    color: '#0f2d5c'
+                  }}
+                >
+                  <span style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: '#1d4ed8', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.95rem' }}>
+                    📋
+                  </span>
+                  <span>Discharge Details</span>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                  <label style={{ fontSize: '0.92rem', fontWeight: 900, color: '#0f172a', whiteSpace: 'nowrap' }}>
+                    Discharge Date <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', border: '1.5px solid #93c5fd', borderRadius: '10px', backgroundColor: '#ffffff', overflow: 'hidden' }}>
+                    <span style={{ padding: '0 0.65rem', color: '#1d4ed8', display: 'flex', alignItems: 'center', borderRight: '1px solid #e2e8f0', height: '42px', backgroundColor: '#eff6ff' }}>
+                      <Calendar size={18} />
+                    </span>
+                    <input
+                      type="date"
+                      value={formatDmyToIso(dischargeDate) || getTodayIsoDate()}
+                      onChange={(e) => {
+                        if (e.target.value) setDischargeDate(formatIsoToDmyDash(e.target.value));
+                      }}
+                      style={{
+                        padding: '0.52rem 0.75rem',
+                        border: 'none',
+                        outline: 'none',
+                        backgroundColor: '#ffffff',
+                        color: '#0f172a',
+                        fontSize: '1rem',
+                        fontWeight: 900,
+                        cursor: 'pointer'
+                      }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', border: '1.5px solid #cbd5e1', borderRadius: '10px', backgroundColor: '#ffffff', overflow: 'hidden' }}>
+                    <span style={{ padding: '0 0.65rem', color: '#1d4ed8', display: 'flex', alignItems: 'center', borderRight: '1px solid #e2e8f0', height: '42px', backgroundColor: '#f8fafc' }}>
+                      <Clock size={18} />
+                    </span>
+                    <select
+                      value={dischargeTime || '12:30 PM'}
+                      onChange={(e) => setDischargeTime(e.target.value)}
+                      style={{
+                        padding: '0.52rem 0.75rem',
+                        border: 'none',
+                        outline: 'none',
+                        backgroundColor: '#ffffff',
+                        color: '#0f172a',
+                        fontSize: '0.98rem',
+                        fontWeight: 900,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {!DISCHARGE_TIME_OPTIONS.includes(dischargeTime) && dischargeTime && (
+                        <option value={dischargeTime}>{dischargeTime}</option>
+                      )}
+                      {DISCHARGE_TIME_OPTIONS.map((t) => (
+                        <option key={t} value={t}>{t}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
               </div>
 
               {/* Row 1: Ward *  +  Temp.Act.Patient */}
@@ -4482,62 +4531,6 @@ export default function DischargeStandalonePage() {
                   <span>{searchError}</span>
                 </div>
               )}
-
-              {/* Row 3: Discharge Date / டிஸ்சார்ஜ் தேதி *  +  Time (12:30 PM default, editable) */}
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.85rem' }}>
-                <div style={{ width: '46px', height: '46px', borderRadius: '10px', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: '1.45rem', flexShrink: 0 }}>
-                  <Calendar size={22} />
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <label style={{ display: 'block', fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.35rem' }}>
-                    Discharge Date <span style={{ color: '#dc2626' }}>*</span>
-                  </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', alignItems: 'center' }}>
-                    <div
-                      style={{
-                        backgroundColor: '#dbeafe',
-                        color: '#0f172a',
-                        border: '1.5px solid #93c5fd',
-                        borderRadius: '10px',
-                        padding: '0.72rem 1.1rem',
-                        fontSize: '1.12rem',
-                        fontWeight: 900,
-                        letterSpacing: '0.5px'
-                      }}
-                    >
-                      {dischargeDate || formatIsoToDmyDash(getTodayIsoDate())}
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', border: '1.5px solid #cbd5e1', borderRadius: '10px', backgroundColor: '#ffffff', overflow: 'hidden' }}>
-                      <span style={{ padding: '0 0.85rem', color: '#1d4ed8', display: 'flex', alignItems: 'center', borderRight: '1px solid #e2e8f0', height: '46px', backgroundColor: '#f8fafc' }}>
-                        <Clock size={20} />
-                      </span>
-                      <select
-                        value={dischargeTime || '12:30 PM'}
-                        onChange={(e) => setDischargeTime(e.target.value)}
-                        style={{
-                          flex: 1,
-                          padding: '0.72rem 0.9rem',
-                          border: 'none',
-                          outline: 'none',
-                          backgroundColor: '#ffffff',
-                          color: '#0f172a',
-                          fontSize: '1.05rem',
-                          fontWeight: 900,
-                          cursor: 'pointer'
-                        }}
-                      >
-                        {!DISCHARGE_TIME_OPTIONS.includes(dischargeTime) && dischargeTime && (
-                          <option value={dischargeTime}>{dischargeTime}</option>
-                        )}
-                        {DISCHARGE_TIME_OPTIONS.map((t) => (
-                          <option key={t} value={t}>{t}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              </div>
 
               {/* Row 4: Discharge Type * (Full-Width Dropdown — English Only) */}
               <div>

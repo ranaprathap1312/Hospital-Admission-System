@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, FileText, Archive, ClipboardList, Database,
@@ -261,6 +261,11 @@ const RecordRoomDashboard = () => {
   const [rackEntry, setRackEntry] = useState({ boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
   const [savingRack, setSavingRack] = useState(false);
   const [viewingRecord, setViewingRecord] = useState(null);
+  const rrBoxInputRef = useRef(null);
+  const rrRackInputRef = useRef(null);
+  const rrShelfInputRef = useRef(null);
+  const rrRetentionSelectRef = useRef(null);
+  const rrSaveBtnRef = useRef(null);
   const [rrFilter, setRrFilter] = useState({
     department: '',
     employeeName: '',
@@ -315,6 +320,12 @@ const RecordRoomDashboard = () => {
       shelfNo: row.shelfNo || '',
       retentionPeriod: row.retentionPeriod || '5 Years'
     });
+    setTimeout(() => {
+      if (rrBoxInputRef.current) {
+        rrBoxInputRef.current.focus();
+        rrBoxInputRef.current.select();
+      }
+    }, 60);
   };
 
   const handlePrintRegisterStorageLabel = () => {
@@ -443,9 +454,9 @@ const RecordRoomDashboard = () => {
         item.id === fetchedRecord.id ? updatedFields : item
       );
       persistEntries(nextList);
-      setFetchedRecord(updatedFields);
       logAudit('RECEIVE_RACK', `${updatedFields.refNo || updatedFields.autoNo} — Box: ${updatedFields.boxNo}, Rack: ${updatedFields.rackNo}, Shelf: ${updatedFields.shelfNo}, Retention: ${updatedFields.retentionPeriod}`);
-      showToast('success', `Saved ${updatedFields.refNo || updatedFields.autoNo} — Box (${updatedFields.boxNo || '—'}), Rack (${updatedFields.rackNo}), Shelf (${updatedFields.shelfNo})`);
+      showToast('success', 'Record Successfully Saved.');
+      handleClearRackEntry();
     } catch {
       showToast('error', 'Connection error. Please try again.');
     } finally {
@@ -1112,7 +1123,8 @@ const RecordRoomDashboard = () => {
               {/* CARD 1: 4-Panel Record Room – Register Inventory (1 Search -> 2 Search Results -> 3 Selected Details & Location Entry -> 4 Label Print Sample) */}
               {activeTab === 'REGISTER_RECEIVING' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-                  {/* TOP ROW: Panel 1 (Search) + Panel 2 (Search Results) */}
+                  {/* TOP ROW: Panel 1 (Search) + Panel 2 (Search Results 9-Column Table) — Automatically HIDES once a register is selected! */}
+                  {!fetchedRecord && (
                   <div style={{ display: 'grid', gridTemplateColumns: 'minmax(380px, 0.95fr) minmax(460px, 1.35fr)', gap: '0.9rem', alignItems: 'stretch' }}>
                     {/* PANEL 1: SEARCH */}
                     <section style={{ backgroundColor: '#ffffff', borderRadius: '0.75rem', border: '2px solid #93c5fd', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 6px 18px rgba(0,0,0,0.14)' }}>
@@ -1258,8 +1270,10 @@ const RecordRoomDashboard = () => {
                       </div>
                     </section>
                   </div>
+                  )}
 
-                  {/* BOTTOM ROW: Panel 3 (Selected Register Details & Input Entry) + Panel 4 (Label Print – Sample) */}
+                  {/* BOTTOM ROW: Panel 3 (Selected Register Details & Input Entry) + Panel 4 (Label Print – Sample) — Shown ONLY when a register is selected! */}
+                  {fetchedRecord && (
                   <div style={{ display: 'grid', gridTemplateColumns: 'minmax(460px, 1.45fr) minmax(300px, 0.85fr)', gap: '0.9rem', alignItems: 'stretch' }}>
                     {/* PANEL 3: SELECTED REGISTER DETAILS & INPUT ENTRY */}
                     <section style={{ backgroundColor: '#ffffff', borderRadius: '0.75rem', border: '2px solid #93c5fd', overflow: 'hidden', boxShadow: '0 6px 18px rgba(0,0,0,0.14)' }}>
@@ -1299,19 +1313,52 @@ const RecordRoomDashboard = () => {
                           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.6rem' }}>
                             <div>
                               <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#0f294a', marginBottom: '2px' }}>Box Number <span style={{ color: '#dc2626' }}>*</span></label>
-                              <input type="text" value={rackEntry.boxNo} onChange={(e) => setRackEntry((p) => ({ ...p, boxNo: e.target.value }))} placeholder="e.g. BX-001" style={{ ...inputStyle, border: '1.5px solid #9333ea', fontWeight: 800 }} />
+                              <input
+                                ref={rrBoxInputRef}
+                                type="text"
+                                value={rackEntry.boxNo}
+                                onChange={(e) => setRackEntry((p) => ({ ...p, boxNo: e.target.value }))}
+                                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); rrRackInputRef.current?.focus(); } }}
+                                placeholder="e.g. BX-001"
+                                style={{ ...inputStyle, border: '1.5px solid #9333ea', fontWeight: 800 }}
+                              />
                             </div>
                             <div>
                               <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#0f294a', marginBottom: '2px' }}>Rack Number <span style={{ color: '#dc2626' }}>*</span></label>
-                              <input type="text" value={rackEntry.rackNo} onChange={(e) => setRackEntry((p) => ({ ...p, rackNo: e.target.value }))} placeholder="e.g. RK-02" style={{ ...inputStyle, border: '1.5px solid #d97706', fontWeight: 800 }} />
+                              <input
+                                ref={rrRackInputRef}
+                                type="text"
+                                value={rackEntry.rackNo}
+                                onChange={(e) => setRackEntry((p) => ({ ...p, rackNo: e.target.value }))}
+                                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); rrShelfInputRef.current?.focus(); } }}
+                                placeholder="e.g. RK-02"
+                                style={{ ...inputStyle, border: '1.5px solid #d97706', fontWeight: 800 }}
+                              />
                             </div>
                             <div>
                               <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#0f294a', marginBottom: '2px' }}>Shelf Number <span style={{ color: '#dc2626' }}>*</span></label>
-                              <input type="text" value={rackEntry.shelfNo} onChange={(e) => setRackEntry((p) => ({ ...p, shelfNo: e.target.value }))} placeholder="e.g. SH-05" style={{ ...inputStyle, border: '1.5px solid #16a34a', fontWeight: 800 }} />
+                              <input
+                                ref={rrShelfInputRef}
+                                type="text"
+                                value={rackEntry.shelfNo}
+                                onChange={(e) => setRackEntry((p) => ({ ...p, shelfNo: e.target.value }))}
+                                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); rrRetentionSelectRef.current?.focus(); } }}
+                                placeholder="e.g. SH-05"
+                                style={{ ...inputStyle, border: '1.5px solid #16a34a', fontWeight: 800 }}
+                              />
                             </div>
                             <div>
                               <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#0f294a', marginBottom: '2px' }}>Retention Period <span style={{ color: '#dc2626' }}>*</span></label>
-                              <select value={rackEntry.retentionPeriod} onChange={(e) => setRackEntry((p) => ({ ...p, retentionPeriod: e.target.value }))} style={{ ...inputStyle, border: '1.5px solid #2563eb', fontWeight: 800 }}>
+                              <select
+                                ref={rrRetentionSelectRef}
+                                value={rackEntry.retentionPeriod}
+                                onChange={(e) => {
+                                  setRackEntry((p) => ({ ...p, retentionPeriod: e.target.value }));
+                                  setTimeout(() => rrSaveBtnRef.current?.focus(), 20);
+                                }}
+                                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); rrSaveBtnRef.current?.focus(); } }}
+                                style={{ ...inputStyle, border: '1.5px solid #2563eb', fontWeight: 800 }}
+                              >
                                 {RETENTION_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
                               </select>
                             </div>
@@ -1319,7 +1366,7 @@ const RecordRoomDashboard = () => {
                         </div>
 
                         <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap', paddingTop: '0.2rem' }}>
-                          <button type="submit" disabled={savingRack} style={{ minWidth: '130px', padding: '0.52rem 1.3rem', borderRadius: '8px', border: 'none', backgroundColor: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.9rem', cursor: savingRack ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                          <button ref={rrSaveBtnRef} type="submit" disabled={savingRack} style={{ minWidth: '130px', padding: '0.52rem 1.3rem', borderRadius: '8px', border: 'none', backgroundColor: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.9rem', cursor: savingRack ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                             <Save size={16} /> {savingRack ? 'Saving...' : 'Save'}
                           </button>
                           <button type="button" onClick={handlePrintRegisterStorageLabel} style={{ minWidth: '145px', padding: '0.52rem 1.3rem', borderRadius: '8px', border: '2px solid #dc2626', backgroundColor: '#facc15', color: '#0f172a', fontWeight: 900, fontSize: '0.9rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
@@ -1357,6 +1404,7 @@ const RecordRoomDashboard = () => {
                       </div>
                     </section>
                   </div>
+                  )}
                 </div>
               )}
               )}
