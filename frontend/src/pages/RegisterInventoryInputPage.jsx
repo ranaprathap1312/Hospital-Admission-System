@@ -211,10 +211,16 @@ const RegisterInventoryInputPage = () => {
         shelfNo: locForm.shelfNo.trim(),
         retentionPeriod: locForm.retentionPeriod.trim() || '5 Years'
       };
-      const res = await fetch(`${API_BASE_URL}/api/record-room-inventory`, {
+      const res = await fetch(`${API_BASE_URL}/api/record-room-inventory/${selectedRecord.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updatedPayload)
+        body: JSON.stringify({
+          id: selectedRecord.id,
+          boxNo: updatedPayload.boxNo,
+          rackNo: updatedPayload.rackNo,
+          shelfNo: updatedPayload.shelfNo,
+          retentionPeriod: updatedPayload.retentionPeriod
+        })
       });
       if (!res.ok) {
         showError('Failed to save record to database.');

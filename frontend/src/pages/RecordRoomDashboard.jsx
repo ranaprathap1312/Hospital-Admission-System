@@ -465,10 +465,16 @@ const RecordRoomDashboard = () => {
         shelfNo: String(rackEntry.shelfNo).trim(),
         retentionPeriod: String(rackEntry.retentionPeriod).trim()
       };
-      const res = await fetch(`${API_BASE_URL}/api/record-room-inventory`, {
+      const res = await fetch(`${API_BASE_URL}/api/record-room-inventory/${fetchedRecord.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updatedFields)
+        body: JSON.stringify({
+          id: fetchedRecord.id,
+          boxNo: updatedFields.boxNo,
+          rackNo: updatedFields.rackNo,
+          shelfNo: updatedFields.shelfNo,
+          retentionPeriod: updatedFields.retentionPeriod
+        })
       });
       if (!res.ok) {
         showToast('error', 'Failed to save to Database. Please try again.');

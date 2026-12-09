@@ -269,45 +269,92 @@ public class RecordRoomInventoryController {
 
     private ResponseEntity<Map<String, Object>> performUpdate(Long id, Map<String, Object> body) {
         try {
-            String lockStatus = body.get("lockStatus") != null ? String.valueOf(body.get("lockStatus")).trim() : null;
-            if (lockStatus != null && body.size() == 1) {
-                jdbcTemplate.update("UPDATE record_room_register_inventory SET lock_status = ? WHERE id = ?", lockStatus, id);
-            } else {
-                Integer totalPages = null;
-                if (body.get("totalPages") != null) {
-                    try {
-                        totalPages = Integer.parseInt(String.valueOf(body.get("totalPages")).trim());
-                    } catch (Exception ignored) {}
-                }
-                Object emp = body.containsKey("employeeName") ? body.get("employeeName") : body.get("submittedBy");
-                Object dept = body.containsKey("departmentOrWard") ? body.get("departmentOrWard") : body.get("department");
-                jdbcTemplate.update(
-                    "UPDATE record_room_register_inventory SET "
-                    + "record_type = COALESCE(?, record_type), "
-                    + "employee_name = COALESCE(?, employee_name), "
-                    + "submitted_by = COALESCE(?, submitted_by), "
-                    + "designation = COALESCE(?, designation), "
-                    + "department_or_ward = COALESCE(?, department_or_ward), "
-                    + "register_name = COALESCE(?, register_name), "
-                    + "total_pages = COALESCE(?, total_pages), "
-                    + "book_size = COALESCE(?, book_size), "
-                    + "period_from = COALESCE(?, period_from), "
-                    + "period_to = COALESCE(?, period_to), "
-                    + "maintained_allowed_date = COALESCE(?, maintained_allowed_date), "
-                    + "box_no = COALESCE(?, box_no), "
-                    + "rack_no = COALESCE(?, rack_no), "
-                    + "shelf_no = COALESCE(?, shelf_no), "
-                    + "retention_period = COALESCE(?, retention_period), "
-                    + "received_date = COALESCE(?, received_date), "
-                    + "lock_status = COALESCE(?, lock_status) "
-                    + "WHERE id = ?",
-                    body.get("recordType"), emp, emp, body.get("designation"),
-                    dept, body.get("registerName"), totalPages,
-                    body.get("bookSize"), body.get("periodFrom"), body.get("periodTo"),
-                    body.get("maintainedAllowedDate"), body.get("boxNo"), body.get("rackNo"), body.get("shelfNo"),
-                    body.get("retentionPeriod"), body.get("receivedDate"), lockStatus, id
-                );
+            List<String> setClauses = new ArrayList<>();
+            List<Object> params = new ArrayList<>();
+
+            if (body.get("recordType") != null) {
+                setClauses.add("record_type = ?");
+                params.add(String.valueOf(body.get("recordType")).trim());
             }
+            Object emp = body.containsKey("employeeName") ? body.get("employeeName") : body.get("submittedBy");
+            if (emp != null) {
+                String empStr = String.valueOf(emp).trim();
+                setClauses.add("employee_name = ?");
+                params.add(empStr);
+                setClauses.add("submitted_by = ?");
+                params.add(empStr);
+            }
+            if (body.get("designation") != null) {
+                setClauses.add("designation = ?");
+                params.add(String.valueOf(body.get("designation")).trim());
+            }
+            Object dept = body.containsKey("departmentOrWard") ? body.get("departmentOrWard") : body.get("department");
+            if (dept != null) {
+                setClauses.add("department_or_ward = ?");
+                params.add(String.valueOf(dept).trim());
+            }
+            if (body.get("registerName") != null) {
+                setClauses.add("register_name = ?");
+                params.add(String.valueOf(body.get("registerName")).trim());
+            }
+            if (body.get("totalPages") != null) {
+                try {
+                    int tp = Integer.parseInt(String.valueOf(body.get("totalPages")).trim());
+                    setClauses.add("total_pages = ?");
+                    params.add(tp);
+                } catch (Exception ignored) {}
+            }
+            if (body.get("bookSize") != null) {
+                setClauses.add("book_size = ?");
+                params.add(String.valueOf(body.get("bookSize")).trim());
+            }
+            if (body.get("periodFrom") != null) {
+                setClauses.add("period_from = ?");
+                params.add(String.valueOf(body.get("periodFrom")).trim());
+            }
+            if (body.get("periodTo") != null) {
+                setClauses.add("period_to = ?");
+                params.add(String.valueOf(body.get("periodTo")).trim());
+            }
+            if (body.get("maintainedAllowedDate") != null) {
+                setClauses.add("maintained_allowed_date = ?");
+                params.add(String.valueOf(body.get("maintainedAllowedDate")).trim());
+            }
+            if (body.get("boxNo") != null) {
+                setClauses.add("box_no = ?");
+                params.add(String.valueOf(body.get("boxNo")).trim());
+            }
+            if (body.get("rackNo") != null) {
+                setClauses.add("rack_no = ?");
+                params.add(String.valueOf(body.get("rackNo")).trim());
+            }
+            if (body.get("shelfNo") != null) {
+                setClauses.add("shelf_no = ?");
+                params.add(String.valueOf(body.get("shelfNo")).trim());
+            }
+            if (body.get("retentionPeriod") != null) {
+                setClauses.add("retention_period = ?");
+                params.add(String.valueOf(body.get("retentionPeriod")).trim());
+            }
+            if (body.get("receivedDate") != null) {
+                setClauses.add("received_date = ?");
+                params.add(String.valueOf(body.get("receivedDate")).trim());
+            }
+            if (body.get("lockStatus") != null) {
+                setClauses.add("lock_status = ?");
+                params.add(String.valueOf(body.get("lockStatus")).trim());
+            }
+
+            if (!setClauses.isEmpty()) {
+                params.add(id);
+                String sql = "UPDATE record_room_register_inventory SET " + String.join(", ", setClauses) + " WHERE id = ?";
+                int updatedRows = jdbcTemplate.update(sql, params.toArray());
+                if (updatedRows == 0) {
+                    return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(Map.of("error", "Record not found for id: " + id));
+                }
+            }
+
             Map<String, Object> updated = jdbcTemplate.queryForMap(
                 "SELECT * FROM record_room_register_inventory WHERE id = ?",
                 id
