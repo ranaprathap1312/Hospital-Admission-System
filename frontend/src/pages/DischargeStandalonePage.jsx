@@ -55,50 +55,250 @@ const DISCHARGE_TYPES = [
   'Refer Higher Institution'
 ];
 
-// Smart 12-Hour Discharge Time Formatter:
-// Examples: "12 30 P" -> "12:30 PM", "12 03 A" -> "12:03 AM", "09 15 A" -> "09:15 AM", "10 45 P" -> "10:45 PM"
-function formatSmart12HourTime(raw, fallbackAmPm = 'PM', forceFinalize = false) {
-  const cleaned = String(raw || '').replace(/[^0-9aApPmM:\s]/g, '');
-  const apMatch = cleaned.match(/[aApP]/);
-  if (!apMatch && !forceFinalize) {
-    return { formatted: cleaned, finalized: false };
+// Strict Enter-Key 12-Hour Discharge Time Parser & Validator:
+// Does NOT reformat while typing; called ONLY on ENTER key (or Save).
+// Valid examples: "1230P" -> "12:30 PM", "1230A" -> "12:30 AM", "12 30 P" -> "12:30 PM", "09 15 A" -> "09:15 AM", "12:03 PM" -> "12:03 PM"
+function parseStrictEnterTime(raw) {
+  const s = String(raw || '').trim();
+  if (!s) {
+    return { valid: false, error: 'Discharge Time is required. Enter e.g. 1230P or 1230A and press Enter.' };
+  }
+  const apMatch = s.match(/([aApP])[mM]?$/);
+  if (!apMatch) {
+    return { valid: false, error: 'Invalid time! Add A (AM) or P (PM) — e.g. 1230P, 1230A, 09 15 A — then press Enter.' };
+  }
+  const ampm = apMatch[1].toUpperCase() === 'A' ? 'AM' : 'PM';
+  const beforeAp = s.slice(0, apMatch.index).trim();
+  if (!beforeAp || /[^0-9:\s]/.test(beforeAp)) {
+    return { valid: false, error: 'Invalid time! Enter digits + A/P (e.g. 1230P or 12 30 A) and press Enter.' };
   }
 
-  const ampm = apMatch ? (apMatch[0].toUpperCase() === 'A' ? 'AM' : 'PM') : fallbackAmPm;
-  const beforeAp = apMatch ? cleaned.slice(0, apMatch.index) : cleaned;
-  const trimmedParts = beforeAp.trim().split(/[\s:]+/).filter(Boolean);
-
-  let hNum = null;
-  let mNum = null;
-
-  if (trimmedParts.length >= 2) {
-    hNum = parseInt(trimmedParts[0], 10);
-    mNum = parseInt(trimmedParts[1].slice(0, 2), 10);
-  } else {
-    const digits = beforeAp.replace(/\D/g, '');
-    if (!digits) {
-      return { formatted: forceFinalize ? `12:30 ${ampm}` : cleaned, finalized: forceFinalize };
+  let hNum = NaN;
+  let mNum = NaN;
+  const parts = beforeAp.split(/[\s:]+/).filter(Boolean);
+  if (parts.length === 2) {
+    if (parts[0].length > 2 || parts[1].length > 2) {
+      return { valid: false, error: 'Invalid time! Hour must be 01–12 and Minute 00–59 (e.g. 12 30 P).' };
     }
-    if (digits.length === 1 || digits.length === 2) {
-      hNum = parseInt(digits, 10);
-      mNum = 0;
+    hNum = parseInt(parts[0], 10);
+    mNum = parseInt(parts[1], 10);
+  } else if (parts.length === 1) {
+    const digits = parts[0];
+    if (digits.length === 4) {
+      hNum = parseInt(digits.slice(0, 2), 10);
+      mNum = parseInt(digits.slice(2, 4), 10);
     } else if (digits.length === 3) {
       hNum = parseInt(digits.slice(0, 1), 10);
       mNum = parseInt(digits.slice(1, 3), 10);
     } else {
-      hNum = parseInt(digits.slice(0, 2), 10);
-      mNum = parseInt(digits.slice(2, 4), 10);
+      return { valid: false, error: 'Invalid time! Enter 4 digits + A/P (e.g. 1230P, 0915A) and press Enter.' };
     }
+  } else {
+    return { valid: false, error: 'Invalid time format! Example: 1230P, 1230A, 12 30 P.' };
   }
 
-  if (isNaN(hNum) || hNum <= 0) hNum = 12;
-  if (hNum > 12) hNum = hNum % 12 || 12;
-  if (isNaN(mNum) || mNum < 0) mNum = 0;
-  if (mNum > 59) mNum = 59;
+  if (isNaN(hNum) || isNaN(mNum) || hNum < 1 || hNum > 12 || mNum < 0 || mNum > 59) {
+    return { valid: false, error: 'Invalid time! Hour must be 1–12 and Minute 00–59 (12-hour format only).' };
+  }
 
   const hh = String(hNum).padStart(2, '0');
   const mm = String(mNum).padStart(2, '0');
-  return { formatted: `${hh}:${mm} ${ampm}`, finalized: true };
+  return { valid: true, formatted: `${hh}:${mm} ${ampm}`, error: '' };
+}
+
+// Instant Auto-Open ReadOnly Calendar Picker (Guaranteed 0ms Open on Desktop Click & Mobile Touch — No Manual Typing)
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const WEEKDAY_SHORT = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+
+function InstantCalendarField({ valueDmy, onChangeDmy }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+
+  const parseDmy = (dmy) => {
+    const m = String(dmy || '').match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+    if (m) return { d: parseInt(m[1], 10), m: parseInt(m[2], 10) - 1, y: parseInt(m[3], 10) };
+    const now = new Date();
+    return { d: now.getDate(), m: now.getMonth(), y: now.getFullYear() };
+  };
+
+  const selected = parseDmy(valueDmy);
+  const [viewMonth, setViewMonth] = useState(selected.m);
+  const [viewYear, setViewYear] = useState(selected.y);
+
+  useEffect(() => {
+    if (open) {
+      const s = parseDmy(valueDmy);
+      setViewMonth(s.m);
+      setViewYear(s.y);
+    }
+  }, [open, valueDmy]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('touchstart', onOutside, { passive: true });
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('touchstart', onOutside);
+    };
+  }, [open]);
+
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+  const cells = [];
+  for (let i = 0; i < firstDay; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+
+  const pickDate = (dayNum) => {
+    const dd = String(dayNum).padStart(2, '0');
+    const mm = String(viewMonth + 1).padStart(2, '0');
+    onChangeDmy(`${dd}-${mm}-${viewYear}`);
+    setOpen(false);
+  };
+
+  const prevMonth = () => {
+    if (viewMonth === 0) { setViewMonth(11); setViewYear((y) => y - 1); }
+    else setViewMonth((m) => m - 1);
+  };
+
+  const nextMonth = () => {
+    if (viewMonth === 11) { setViewMonth(0); setViewYear((y) => y + 1); }
+    else setViewMonth((m) => m + 1);
+  };
+
+  return (
+    <div ref={wrapRef} style={{ position: 'relative', width: '100%' }}>
+      <div
+        onClick={() => setOpen(true)}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          border: '2px solid #2563eb',
+          borderRadius: '10px',
+          backgroundColor: '#eff6ff',
+          overflow: 'hidden',
+          cursor: 'pointer',
+          boxShadow: '0 3px 10px rgba(37, 99, 235, 0.2)'
+        }}
+      >
+        <span style={{ padding: '0 0.9rem', height: '48px', background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <Calendar size={20} />
+        </span>
+        <input
+          type="text"
+          readOnly
+          inputMode="none"
+          aria-label="Discharge Date"
+          value={valueDmy || formatIsoToDmyDash(getTodayIsoDate())}
+          onClick={() => setOpen(true)}
+          onFocus={() => setOpen(true)}
+          onKeyDown={(e) => {
+            e.preventDefault();
+            setOpen(true);
+          }}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            padding: '0.68rem 0.95rem',
+            border: 'none',
+            outline: 'none',
+            backgroundColor: 'transparent',
+            color: '#0f172a',
+            fontSize: '1.1rem',
+            fontWeight: 900,
+            letterSpacing: '0.5px',
+            cursor: 'pointer',
+            caretColor: 'transparent'
+          }}
+        />
+        <span style={{ marginRight: '0.75rem', padding: '0.3rem 0.75rem', borderRadius: '7px', background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)', color: '#ffffff', fontSize: '0.8rem', fontWeight: 900 }}>
+          Select Date
+        </span>
+      </div>
+
+      {open && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 6px)',
+            left: 0,
+            zIndex: 999,
+            width: '310px',
+            maxWidth: '92vw',
+            backgroundColor: '#ffffff',
+            border: '2px solid #2563eb',
+            borderRadius: '12px',
+            boxShadow: '0 18px 42px rgba(15, 23, 42, 0.28)',
+            overflow: 'hidden'
+          }}
+        >
+          <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.6rem 0.75rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <button type="button" onClick={prevMonth} style={{ backgroundColor: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 'none', borderRadius: '6px', width: '32px', height: '32px', fontWeight: 900, fontSize: '1rem', cursor: 'pointer' }}>‹</button>
+            <div style={{ fontWeight: 900, fontSize: '0.96rem' }}>{MONTH_NAMES[viewMonth]} {viewYear}</div>
+            <button type="button" onClick={nextMonth} style={{ backgroundColor: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 'none', borderRadius: '6px', width: '32px', height: '32px', fontWeight: 900, fontSize: '1rem', cursor: 'pointer' }}>›</button>
+          </div>
+
+          <div style={{ padding: '0.6rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px', marginBottom: '4px' }}>
+              {WEEKDAY_SHORT.map((wd) => (
+                <div key={wd} style={{ textAlign: 'center', fontSize: '0.76rem', fontWeight: 900, color: '#475569', padding: '3px 0' }}>{wd}</div>
+              ))}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px' }}>
+              {cells.map((day, idx) => {
+                if (!day) return <div key={`empty-${idx}`} />;
+                const isSel = day === selected.d && viewMonth === selected.m && viewYear === selected.y;
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    onClick={() => pickDate(day)}
+                    style={{
+                      padding: '0.45rem 0',
+                      borderRadius: '7px',
+                      border: isSel ? '2px solid #1d4ed8' : '1px solid #e2e8f0',
+                      backgroundColor: isSel ? '#2563eb' : '#f8fafc',
+                      color: isSel ? '#ffffff' : '#0f172a',
+                      fontWeight: 900,
+                      fontSize: '0.88rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {day}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.6rem', paddingTop: '0.5rem', borderTop: '1px solid #e2e8f0' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeDmy(formatIsoToDmyDash(getTodayIsoDate()));
+                  setOpen(false);
+                }}
+                style={{ backgroundColor: '#dbeafe', color: '#1d4ed8', border: '1px solid #93c5fd', borderRadius: '6px', padding: '0.32rem 0.75rem', fontWeight: 900, fontSize: '0.8rem', cursor: 'pointer' }}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                style={{ backgroundColor: '#fee2e2', color: '#dc2626', border: '1px solid #fca5a5', borderRadius: '6px', padding: '0.32rem 0.75rem', fontWeight: 900, fontSize: '0.8rem', cursor: 'pointer' }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 // Canonical ward_id helper to avoid fragile string matching on display names
@@ -462,6 +662,7 @@ export default function DischargeStandalonePage() {
     return settingsDate ? formatIsoToDmyDash(settingsDate) : formatIsoToDmyDash(getTodayIsoDate());
   });
   const [dischargeTime, setDischargeTime] = useState('12:30 PM');
+  const [dischargeTimeError, setDischargeTimeError] = useState('');
   const [dischargeType, setDischargeType] = useState('');
   
   // Discharge Modals & submission state
@@ -1977,6 +2178,22 @@ export default function DischargeStandalonePage() {
   ];
 
   const handleSaveDischargeDirectly = async () => {
+    // Validate Discharge Date & Time (Mandatory)
+    if (!dischargeDate || !String(dischargeDate).trim()) {
+      setSearchError('Discharge Date is required. Please select from Calendar.');
+      return;
+    }
+    const timeCheck = parseStrictEnterTime(dischargeTime);
+    if (!timeCheck.valid) {
+      setDischargeTimeError(timeCheck.error);
+      setSearchError(timeCheck.error);
+      return;
+    }
+    if (timeCheck.formatted !== dischargeTime) {
+      setDischargeTime(timeCheck.formatted);
+    }
+    setDischargeTimeError('');
+
     // STRICT TEMPORARY ACTIVE PATIENT CHECK FIRST — Save button ALWAYS triggers Centre Warning Popup
     if (
       patientData && (
@@ -2407,115 +2624,81 @@ export default function DischargeStandalonePage() {
         </div>
       )}
 
-      {/* Field 3 & 4: Calendar-Only Auto-Open Discharge Date & Smart Time Input (Desktop & Mobile) */}
+      {/* Field 1 & 2 (Stacked): Calendar-Only Auto-Open Discharge Date & Enter-Key Smart Time Input */}
       <div
         style={{
           marginBottom: showNextBtn ? '1.15rem' : '0.4rem',
           backgroundColor: '#ffffff',
           border: '2px solid #93c5fd',
           borderRadius: '12px',
-          padding: '0.8rem 0.95rem',
+          padding: '0.85rem 0.95rem',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.85rem',
           boxShadow: '0 3px 10px rgba(37, 99, 235, 0.08)'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.9rem', fontWeight: 900, color: '#0f172a', marginBottom: '0.55rem' }}>
-          <Calendar size={17} color="#2563eb" />
-          <span>Discharge Date &amp; Time <span style={{ color: '#dc2626' }}>*</span></span>
+        <div>
+          <label style={{ display: 'block', fontSize: '0.9rem', fontWeight: 900, color: '#0f172a', marginBottom: '0.35rem' }}>
+            Discharge Date <span style={{ color: '#dc2626' }}>*</span>
+          </label>
+          <InstantCalendarField
+            valueDmy={dischargeDate || formatIsoToDmyDash(getTodayIsoDate())}
+            onChangeDmy={(nextDmy) => setDischargeDate(nextDmy)}
+          />
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-          {/* Calendar-Only Auto-Open Discharge Date Button (No Manual Typing Allowed) */}
-          <div
-            title="Click to select Discharge Date from Calendar"
-            style={{
-              position: 'relative',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.55rem',
-              background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
-              color: '#ffffff',
-              border: '2px solid #1d4ed8',
-              borderRadius: '10px',
-              padding: '0.5rem 0.95rem',
-              fontSize: '1.05rem',
-              fontWeight: 900,
-              letterSpacing: '0.4px',
-              minWidth: '175px',
-              cursor: 'pointer',
-              boxShadow: '0 4px 12px rgba(37, 99, 235, 0.35)',
-              userSelect: 'none'
-            }}
-          >
-            <Calendar size={19} color="#ffffff" />
-            <span>{dischargeDate || formatIsoToDmyDash(getTodayIsoDate())}</span>
-            <input
-              type="date"
-              aria-label="Discharge Date"
-              value={formatDmyToIso(dischargeDate) || getTodayIsoDate()}
-              onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch {} }}
-              onFocus={(e) => { try { e.currentTarget.showPicker?.(); } catch {} }}
-              onKeyDown={(e) => {
-                e.preventDefault();
-                try { e.currentTarget.showPicker?.(); } catch {}
-              }}
-              onChange={(e) => {
-                if (e.target.value) setDischargeDate(formatIsoToDmyDash(e.target.value));
-              }}
-              style={{
-                position: 'absolute',
-                inset: 0,
-                width: '100%',
-                height: '100%',
-                opacity: 0,
-                cursor: 'pointer',
-                zIndex: 2
-              }}
-            />
-          </div>
-
-          <div style={{ width: '1px', height: '30px', backgroundColor: '#cbd5e1' }} />
-
-          {/* Smart Discharge Time Input (e.g. "12 30 P" -> "12:30 PM", "09 15 A" -> "09:15 AM") */}
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flex: 1, minWidth: '155px', border: '2px solid #2563eb', borderRadius: '10px', backgroundColor: '#ffffff', padding: '0.15rem 0.55rem', boxShadow: '0 2px 8px rgba(37, 99, 235, 0.14)' }}>
-            <Clock size={18} color="#2563eb" style={{ flexShrink: 0 }} />
+        <div>
+          <label style={{ display: 'block', fontSize: '0.9rem', fontWeight: 900, color: '#0f172a', marginBottom: '0.35rem' }}>
+            Discharge Time <span style={{ color: '#dc2626' }}>*</span>
+          </label>
+          <div style={{ display: 'flex', alignItems: 'center', border: dischargeTimeError ? '2px solid #dc2626' : '2px solid #2563eb', borderRadius: '10px', backgroundColor: '#ffffff', overflow: 'hidden', boxShadow: '0 2px 8px rgba(37, 99, 235, 0.14)' }}>
+            <span style={{ padding: '0 0.85rem', height: '48px', background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <Clock size={19} />
+            </span>
             <input
               type="text"
               value={dischargeTime || ''}
-              placeholder="e.g. 12 30 P"
+              placeholder="Type e.g. 1230P or 1230A and press Enter"
               onFocus={(e) => e.target.select()}
               onChange={(e) => {
-                const fallback = /AM/i.test(dischargeTime) ? 'AM' : 'PM';
-                const { formatted } = formatSmart12HourTime(e.target.value, fallback, false);
-                setDischargeTime(formatted);
-              }}
-              onBlur={(e) => {
-                const fallback = /AM/i.test(dischargeTime) ? 'AM' : 'PM';
-                const { formatted } = formatSmart12HourTime(e.target.value, fallback, true);
-                setDischargeTime(formatted);
+                setDischargeTimeError('');
+                setDischargeTime(e.target.value);
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
-                  const fallback = /AM/i.test(dischargeTime) ? 'AM' : 'PM';
-                  const { formatted } = formatSmart12HourTime(e.currentTarget.value, fallback, true);
-                  setDischargeTime(formatted);
-                  e.currentTarget.blur();
+                  const res = parseStrictEnterTime(e.currentTarget.value);
+                  if (res.valid) {
+                    setDischargeTimeError('');
+                    setDischargeTime(res.formatted);
+                  } else {
+                    setDischargeTimeError(res.error);
+                  }
                 }
               }}
               style={{
                 flex: 1,
                 minWidth: 0,
-                padding: '0.42rem 0.25rem',
+                padding: '0.65rem 0.9rem',
                 border: 'none',
                 outline: 'none',
-                backgroundColor: 'transparent',
+                backgroundColor: '#ffffff',
                 color: '#0f172a',
-                fontSize: '1rem',
+                fontSize: '1.06rem',
                 fontWeight: 900,
-                letterSpacing: '0.3px'
+                letterSpacing: '0.4px'
               }}
             />
+            <span style={{ marginRight: '0.65rem', fontSize: '0.74rem', fontWeight: 800, color: '#1d4ed8', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', padding: '0.24rem 0.55rem', borderRadius: '6px', whiteSpace: 'nowrap' }}>
+              Press Enter
+            </span>
           </div>
+          {dischargeTimeError && (
+            <div style={{ marginTop: '0.35rem', color: '#dc2626', fontSize: '0.82rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '5px' }}>
+              <AlertTriangle size={14} /> <span>{dischargeTimeError}</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -4311,7 +4494,74 @@ export default function DischargeStandalonePage() {
                 <span>Discharge Details</span>
               </div>
 
-              {/* Row 1: Ward *  +  Temp.Act.Patient */}
+              {/* TOP SECTION — 1. Discharge Date * (Calendar Auto-Open Only) & 2. Discharge Time * (Smart Typing + Enter Key) */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', backgroundColor: '#f8fafc', border: '1.5px solid #bfdbfe', borderRadius: '12px', padding: '0.95rem 1rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.94rem', fontWeight: 900, color: '#0f172a', marginBottom: '0.35rem' }}>
+                    1. Discharge Date <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <InstantCalendarField
+                    valueDmy={dischargeDate || formatIsoToDmyDash(getTodayIsoDate())}
+                    onChangeDmy={(nextDmy) => setDischargeDate(nextDmy)}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.94rem', fontWeight: 900, color: '#0f172a', marginBottom: '0.35rem' }}>
+                    2. Discharge Time <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', border: dischargeTimeError ? '2px solid #dc2626' : '2px solid #2563eb', borderRadius: '10px', backgroundColor: '#ffffff', overflow: 'hidden', boxShadow: '0 3px 10px rgba(37, 99, 235, 0.16)' }}>
+                    <span style={{ padding: '0 0.9rem', height: '48px', background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <Clock size={20} />
+                    </span>
+                    <input
+                      type="text"
+                      aria-label="Discharge Time"
+                      value={dischargeTime || ''}
+                      placeholder="Type e.g. 1230P or 1230A and press Enter"
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => {
+                        setDischargeTimeError('');
+                        setDischargeTime(e.target.value);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const res = parseStrictEnterTime(e.currentTarget.value);
+                          if (res.valid) {
+                            setDischargeTimeError('');
+                            setDischargeTime(res.formatted);
+                          } else {
+                            setDischargeTimeError(res.error);
+                          }
+                        }
+                      }}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        padding: '0.68rem 0.95rem',
+                        border: 'none',
+                        outline: 'none',
+                        backgroundColor: '#ffffff',
+                        color: '#0f172a',
+                        fontSize: '1.1rem',
+                        fontWeight: 900,
+                        letterSpacing: '0.4px'
+                      }}
+                    />
+                    <span style={{ marginRight: '0.75rem', fontSize: '0.78rem', fontWeight: 800, color: '#1d4ed8', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', padding: '0.26rem 0.65rem', borderRadius: '6px', whiteSpace: 'nowrap' }}>
+                      Press Enter
+                    </span>
+                  </div>
+                  {dischargeTimeError && (
+                    <div style={{ marginTop: '0.35rem', color: '#dc2626', fontSize: '0.84rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      <AlertTriangle size={15} /> <span>{dischargeTimeError}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Row 3: Ward *  +  Temp.Act.Patient */}
               <div ref={disSelectedWardSectionRef} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.85rem' }}>
                 <div style={{ width: '46px', height: '46px', borderRadius: '10px', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: '1.45rem', flexShrink: 0 }}>
                   <Bed size={22} />
@@ -4568,111 +4818,7 @@ export default function DischargeStandalonePage() {
                 </div>
               )}
 
-              {/* Single Calendar-Only Auto-Open Discharge Date & Smart Time Input Row */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <label style={{ fontSize: '0.96rem', fontWeight: 900, color: '#0f172a', minWidth: '132px', whiteSpace: 'nowrap' }}>
-                  Discharge Date <span style={{ color: '#dc2626' }}>*</span>
-                </label>
-
-                {/* Bright Active Calendar-Only Discharge Date Picker (No Manual Typing, Instant Auto-Open) */}
-                <div
-                  title="Click to pick Discharge Date from Calendar"
-                  style={{
-                    position: 'relative',
-                    flex: '1.2 1 240px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.75rem',
-                    background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
-                    color: '#ffffff',
-                    border: '2px solid #1e40af',
-                    borderRadius: '10px',
-                    padding: '0.65rem 1.05rem',
-                    fontSize: '1.14rem',
-                    fontWeight: 900,
-                    letterSpacing: '0.6px',
-                    cursor: 'pointer',
-                    boxShadow: '0 4px 14px rgba(37, 99, 235, 0.35)',
-                    userSelect: 'none'
-                  }}
-                >
-                  <span style={{ width: '32px', height: '32px', borderRadius: '8px', backgroundColor: 'rgba(255,255,255,0.2)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <Calendar size={20} color="#ffffff" />
-                  </span>
-                  <span style={{ flex: 1 }}>{dischargeDate || formatIsoToDmyDash(getTodayIsoDate())}</span>
-                  <span style={{ fontSize: '0.76rem', fontWeight: 800, backgroundColor: 'rgba(255,255,255,0.2)', padding: '3px 9px', borderRadius: '6px' }}>
-                    Calendar
-                  </span>
-                  <input
-                    type="date"
-                    aria-label="Discharge Date"
-                    value={formatDmyToIso(dischargeDate) || getTodayIsoDate()}
-                    onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch {} }}
-                    onFocus={(e) => { try { e.currentTarget.showPicker?.(); } catch {} }}
-                    onKeyDown={(e) => {
-                      e.preventDefault();
-                      try { e.currentTarget.showPicker?.(); } catch {}
-                    }}
-                    onChange={(e) => {
-                      if (e.target.value) setDischargeDate(formatIsoToDmyDash(e.target.value));
-                    }}
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      width: '100%',
-                      height: '100%',
-                      opacity: 0,
-                      cursor: 'pointer',
-                      zIndex: 2
-                    }}
-                  />
-                </div>
-
-                {/* Smart 12-Hour Discharge Time Input (e.g. "12 30 P" -> "12:30 PM", "09 15 A" -> "09:15 AM") */}
-                <div style={{ flex: '1 1 200px', display: 'flex', alignItems: 'center', border: '2px solid #2563eb', borderRadius: '10px', backgroundColor: '#ffffff', overflow: 'hidden', boxShadow: '0 3px 10px rgba(37, 99, 235, 0.16)' }}>
-                  <span style={{ padding: '0 0.85rem', color: '#ffffff', display: 'flex', alignItems: 'center', height: '48px', background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)' }}>
-                    <Clock size={20} />
-                  </span>
-                  <input
-                    type="text"
-                    aria-label="Discharge Time"
-                    value={dischargeTime || ''}
-                    placeholder="e.g. 12 30 P"
-                    onFocus={(e) => e.target.select()}
-                    onChange={(e) => {
-                      const fallback = /AM/i.test(dischargeTime) ? 'AM' : 'PM';
-                      const { formatted } = formatSmart12HourTime(e.target.value, fallback, false);
-                      setDischargeTime(formatted);
-                    }}
-                    onBlur={(e) => {
-                      const fallback = /AM/i.test(dischargeTime) ? 'AM' : 'PM';
-                      const { formatted } = formatSmart12HourTime(e.target.value, fallback, true);
-                      setDischargeTime(formatted);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        const fallback = /AM/i.test(dischargeTime) ? 'AM' : 'PM';
-                        const { formatted } = formatSmart12HourTime(e.currentTarget.value, fallback, true);
-                        setDischargeTime(formatted);
-                        e.currentTarget.blur();
-                      }
-                    }}
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      padding: '0.68rem 0.9rem',
-                      border: 'none',
-                      outline: 'none',
-                      backgroundColor: '#ffffff',
-                      color: '#0f172a',
-                      fontSize: '1.08rem',
-                      fontWeight: 900,
-                      letterSpacing: '0.4px'
-                    }}
-                  />
-                </div>
-              </div>
+              {/* Discharge Date & Time moved to Top Section above Ward */}
 
               {/* Row 4: Discharge Type * (Full-Width Dropdown — English Only) */}
               <div>
