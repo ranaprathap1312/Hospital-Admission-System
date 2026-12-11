@@ -258,7 +258,7 @@ export default function ManualTenderDashboard({
 
   // Remove deleted R.No:069/Quotation/DU/2026 (14 rows) from local Approved Price List & Tender caches
   useEffect(() => {
-    const CLEAN_KEY = 'ghvdm_ref069_removed_v1';
+    const CLEAN_KEY = 'ghvdm_ref069_removed_v2';
     if (localStorage.getItem(CLEAN_KEY) === 'done') return;
     try {
       const TARGET = 'R.No:069/Quotation/DU/2026';

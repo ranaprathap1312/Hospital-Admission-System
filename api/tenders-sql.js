@@ -1641,6 +1641,19 @@ export default async function handler(req, res) {
       defaultQuotePeriod = 'Q1 – April to June'
     ) => {
       if (!Array.isArray(incomingItems) || incomingItems.length === 0) return;
+      // Load all CANCELLED / REJECTED_DELETED references so stale browser localStorage can NEVER resurrect deleted Approved Price List rows
+      const cancelledRefs = new Set();
+      try {
+        const regQ = await db.query(
+          `SELECT reference_no FROM quotation_global_serial_registry
+           WHERE UPPER(COALESCE(status, '')) IN ('CANCELLED', 'REJECTED_DELETED')`
+        );
+        for (const row of regQ.rows) {
+          const r = String(row.reference_no || '').split(/\s+Dated:/i)[0].trim().toLowerCase();
+          if (r) cancelledRefs.add(r);
+        }
+      } catch {}
+
       const existingQ = await db.query(`SELECT drug_code, item_name FROM approved_rate_master ORDER BY id ASC`);
       const drugCodeMap = new Map();
       let maxNum = 0;
@@ -1666,6 +1679,7 @@ export default async function handler(req, res) {
         const refNo = String(item.referenceNo || defaultRef || 'R.No.001/Quotation/2026')
           .split(/\s+Dated:/i)[0]
           .trim();
+        if (cancelledRefs.has(refNo.toLowerCase())) continue;
         let drugCode = drugCodeMap.get(normItem);
         if (!drugCode) {
           const incomingNum = parseInt(String(item.drugCode || '0').replace(/\D/g, ''), 10) || 0;
@@ -1879,10 +1893,25 @@ export default async function handler(req, res) {
         const refFilter = String(req.query?.referenceNo || '').trim();
         const q = refFilter
           ? await db.query(
-              `SELECT * FROM approved_rate_master WHERE LOWER(reference_no) = LOWER($1) ORDER BY id ASC`,
+              `SELECT * FROM approved_rate_master
+               WHERE LOWER(reference_no) = LOWER($1)
+                 AND LOWER(reference_no) NOT IN (
+                   SELECT LOWER(SPLIT_PART(reference_no, ' Dated:', 1))
+                   FROM quotation_global_serial_registry
+                   WHERE UPPER(COALESCE(status, '')) IN ('CANCELLED', 'REJECTED_DELETED')
+                 )
+               ORDER BY id ASC`,
               [refFilter]
             )
-          : await db.query(`SELECT * FROM approved_rate_master ORDER BY id ASC`);
+          : await db.query(
+              `SELECT * FROM approved_rate_master
+               WHERE LOWER(reference_no) NOT IN (
+                 SELECT LOWER(SPLIT_PART(reference_no, ' Dated:', 1))
+                 FROM quotation_global_serial_registry
+                 WHERE UPPER(COALESCE(status, '')) IN ('CANCELLED', 'REJECTED_DELETED')
+               )
+               ORDER BY id ASC`
+            );
         return res.status(200).json(q.rows.map(formatApprovedRateRow));
       }
 
