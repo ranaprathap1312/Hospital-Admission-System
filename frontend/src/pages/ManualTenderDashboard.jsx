@@ -423,7 +423,7 @@ export default function ManualTenderDashboard({
   useEffect(() => {
     let isMounted = true;
     const applyApprovedIfChanged = (rows) => {
-      if (!isMounted || !Array.isArray(rows) || rows.length === 0) return;
+      if (!isMounted || !Array.isArray(rows)) return;
       const sig = `${rows.length}:${rows[0]?.id || ''}:${rows[rows.length - 1]?.id || ''}`;
       if (sig !== lastApprovedSigRef.current) {
         lastApprovedSigRef.current = sig;
@@ -457,6 +457,25 @@ export default function ManualTenderDashboard({
       clearInterval(pollInterval);
     };
   }, []);
+
+  // Refresh live PostgreSQL Approved Price List whenever Tab 5 is opened
+  useEffect(() => {
+    if (activeManualWindow !== 'APPROVED_RATE_LIST') return;
+    let active = true;
+    fetchApprovedRateMasterFromSql()
+      .then((rows) => {
+        if (!active || !Array.isArray(rows)) return;
+        const sig = `${rows.length}:${rows[0]?.id || ''}:${rows[rows.length - 1]?.id || ''}`;
+        if (sig !== lastApprovedSigRef.current) {
+          lastApprovedSigRef.current = sig;
+          setSqlApprovedRates(rows);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeManualWindow]);
 
   // Synchronize all Approved Rate items & Reference Numbers across Local + SQL Database sources
   const syncedApprovedState = useMemo(() => {
@@ -1325,10 +1344,9 @@ export default function ManualTenderDashboard({
       bottomSaveStatus: saved?.bottomSaveStatus || (sqlTaRow ? 'Saved' : 'Draft'),
       bottomSavedAt: saved?.bottomSavedAt || '',
       bottomHalfSavedSig: saved?.bottomHalfSavedSig || '',
-      isFinalApproved: Boolean(
-        saved?.isFinalApproved ||
-        ['APPROVED', 'APPROVED_COMPARATIVE_STATEMENT'].includes(String(sqlTaRow?.workflow_status || '').toUpperCase())
-      ),
+      isFinalApproved: sqlTaRow
+        ? ['APPROVED', 'APPROVED_COMPARATIVE_STATEMENT'].includes(String(sqlTaRow.workflow_status || '').toUpperCase())
+        : Boolean(saved?.isFinalApproved),
       isClearedState: false,
       unlockHistory: Array.isArray(saved?.unlockHistory) ? saved.unlockHistory : [],
       items: mergedItems,
@@ -5056,10 +5074,53 @@ export default function ManualTenderDashboard({
     }
     const approvedRefNo = currentManualRecord.referenceNo;
     const approvedRefId = activeSourceTender.id;
+    const cleanRef = extractCleanRefNo(approvedRefNo);
+
+    // Execute Approval + Approved Price List Save in a SINGLE atomic PostgreSQL Database Transaction
+    const taResult = await syncTaFileToSql({
+      referenceNo: approvedRefNo,
+      wardName: currentManualRecord.wardName,
+      financialYear: currentManualRecord.financialYear,
+      quotationPeriod: currentManualRecord.quotationPeriod,
+      periodFromDate: currentManualRecord.periodFromDate,
+      periodToDate: currentManualRecord.periodToDate,
+      quotationCallDate: currentManualRecord.quotationDate,
+      lastDateForReceipt: currentManualRecord.lastDateForReceipt,
+      comparativeStatementDate: currentManualRecord.comparativeDate,
+      tenderOpenDate: currentManualRecord.tenderOpenDate,
+      companies: currentManualRecord.companies,
+      items: computedRows.map((r) => ({
+        ...r,
+        category: activeSourceTender.category || 'MEDICINES',
+        tenderMode: 'Manual Tender',
+      })),
+      lockStatus: true,
+      hiddenStatus: Boolean(currentManualRecord.isDateHidden),
+      workflowStatus: 'APPROVED_COMPARATIVE_STATEMENT',
+      savedBy: 'Chief Civil Surgeon / JAO',
+      action: 'Approved & Added to Approved Rate Master',
+      remarks: `${validApprovedRows.length} Items Approved & Added to Approved Rate Master (${currentManualRecord.quotationPeriod}) | Recommended: ${recommendedCompanyLabel}`,
+    });
+
+    if (!taResult || taResult.success !== true) {
+      showToast(
+        `⚠️ Approval Database Save Failed (Rolled Back): ${taResult?.error || 'Please try again.'}`
+      );
+      return;
+    }
+
+    // Database transaction succeeded — now sync local caches & state from PostgreSQL response
+    const sqlItems = Array.isArray(taResult.items) && taResult.items.length > 0
+      ? taResult.items
+      : await fetchApprovedRateMasterFromSql().catch(() => []);
+    if (Array.isArray(sqlItems) && sqlItems.length > 0) {
+      const sig = `${sqlItems.length}:${sqlItems[0]?.id || ''}:${sqlItems[sqlItems.length - 1]?.id || ''}`;
+      lastApprovedSigRef.current = sig;
+      setSqlApprovedRates(sqlItems);
+    }
 
     const masterList = syncValidComputedRowsToApprovedMaster(approvedRefNo);
 
-    // Save the full Comparative Statement permanently under its Reference No. without clearing or hiding previously approved records
     updateCurrentManualRecord({
       referenceNo: approvedRefNo,
       wardName: currentManualRecord.wardName,
@@ -5072,26 +5133,9 @@ export default function ManualTenderDashboard({
       approvedAt: new Date().toISOString(),
     });
 
-    await syncTaFileToSql({
-      referenceNo: approvedRefNo,
-      wardName: currentManualRecord.wardName,
-      financialYear: currentManualRecord.financialYear,
-      quotationPeriod: currentManualRecord.quotationPeriod,
-      periodFromDate: currentManualRecord.periodFromDate,
-      periodToDate: currentManualRecord.periodToDate,
-      quotationCallDate: currentManualRecord.quotationDate,
-      lastDateForReceipt: currentManualRecord.lastDateForReceipt,
-      comparativeStatementDate: currentManualRecord.comparativeDate,
-      tenderOpenDate: currentManualRecord.tenderOpenDate,
-      companies: currentManualRecord.companies,
-      items: computedRows,
-      lockStatus: true,
-      hiddenStatus: Boolean(currentManualRecord.isDateHidden),
-      workflowStatus: 'APPROVED_COMPARATIVE_STATEMENT',
-      savedBy: 'Chief Civil Surgeon / JAO',
-      action: 'Approved & Added to Approved Rate Master',
-      remarks: `${validApprovedRows.length} Items Approved & Added to Approved Rate Master (${currentManualRecord.quotationPeriod}) | Recommended: ${recommendedCompanyLabel}`,
-    });
+    fetchTaFilesFromSql().then((rows) => {
+      if (Array.isArray(rows)) setSqlTaFiles(rows);
+    }).catch(() => {});
 
     recordTenderAuditEvent({
       referenceNo: approvedRefNo,
@@ -5104,13 +5148,13 @@ export default function ManualTenderDashboard({
     });
 
     if (typeof onSyncApprovedMaster === 'function') {
-      onSyncApprovedMaster(masterList);
+      onSyncApprovedMaster(Array.isArray(sqlItems) && sqlItems.length > 0 ? sqlItems : masterList);
     }
 
     // Keep the approved Reference No. active so approved records are never cleared or hidden
-    setSelectedApprovedRateRefFilter(approvedRefNo);
+    setSelectedApprovedRateRefFilter(cleanRef || approvedRefNo);
 
-    // Show separate Centre-Screen "Rate Approved Successfully!" Modal (auto-closes after 5 seconds)
+    // Show separate Centre-Screen "Rate Approved Successfully!" Modal ONLY after DB transaction succeeds
     setRateApprovedModalData({
       referenceNo: approvedRefNo,
       refId: approvedRefId,
@@ -14223,7 +14267,7 @@ export default function ManualTenderDashboard({
                   lineHeight: 1.5,
                 }}
               >
-                The selected rate has been successfully approved and transferred to the Approved Rate List.
+                The selected rates have been successfully approved and transferred to the Approved Price List.
               </p>
 
               <div

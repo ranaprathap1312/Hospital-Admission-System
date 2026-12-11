@@ -889,14 +889,21 @@ export async function syncCpVerificationToSql(payload) {
   return null;
 }
 
-export function syncTaFileToSql(payload) {
+export async function syncTaFileToSql(payload) {
   try {
-    fetchTenderApi(`/api/tenders/workflow/ta-file`, {
+    const resp = await fetchTenderApi(`/api/tenders/workflow/ta-file`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-    }).catch(() => {});
-  } catch {}
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || data?.success === false) {
+      return { success: false, error: data?.error || `HTTP ${resp.status}` };
+    }
+    return { success: true, ...data };
+  } catch (err) {
+    return { success: false, error: err?.message || 'Network error' };
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1654,7 +1661,7 @@ export async function fetchApprovedRateMasterFromSql(referenceNo = '') {
     if (resp.ok) {
       const data = await resp.json();
       if (Array.isArray(data)) {
-        return data.filter((r) => r && !isReferenceRejectedOrDeleted(r.referenceNo));
+        return data;
       }
     }
   } catch {}

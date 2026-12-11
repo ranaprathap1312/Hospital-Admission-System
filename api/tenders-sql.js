@@ -1638,13 +1638,28 @@ export default async function handler(req, res) {
     const upsertApprovedRateItemsIntoMaster = async (
       incomingItems,
       defaultRef = '',
-      defaultQuotePeriod = 'Q1 – April to June'
+      defaultQuotePeriod = 'Q1 – April to June',
+      queryClient = db,
+      options = {}
     ) => {
-      if (!Array.isArray(incomingItems) || incomingItems.length === 0) return;
+      if (!Array.isArray(incomingItems) || incomingItems.length === 0) return 0;
+      const forceReactivate = Boolean(options?.forceReactivate);
+
+      if (forceReactivate && defaultRef) {
+        const cleanDefaultRef = String(defaultRef).split(/\s+Dated:/i)[0].trim();
+        await queryClient.query(
+          `UPDATE etender_global_serial_registry
+           SET status = 'APPROVED', updated_at = NOW()
+           WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)
+             AND UPPER(COALESCE(status, '')) IN ('CANCELLED', 'REJECTED_DELETED')`,
+          [cleanDefaultRef]
+        );
+      }
+
       // Load all CANCELLED / REJECTED_DELETED references so stale browser localStorage can NEVER resurrect deleted Approved Price List rows
       const cancelledRefs = new Set();
       try {
-        const regQ = await db.query(
+        const regQ = await queryClient.query(
           `SELECT reference_no FROM etender_global_serial_registry
            WHERE UPPER(COALESCE(status, '')) IN ('CANCELLED', 'REJECTED_DELETED')`
         );
@@ -1654,7 +1669,7 @@ export default async function handler(req, res) {
         }
       } catch {}
 
-      const existingQ = await db.query(`SELECT drug_code, item_name FROM approved_rate_master ORDER BY id ASC`);
+      const existingQ = await queryClient.query(`SELECT drug_code, item_name FROM approved_rate_master ORDER BY id ASC`);
       const drugCodeMap = new Map();
       let maxNum = 0;
       for (const r of existingQ.rows) {
@@ -1666,6 +1681,7 @@ export default async function handler(req, res) {
         }
       }
 
+      let upsertedCount = 0;
       for (const item of incomingItems) {
         if (!item || !item.itemName) continue;
         const itemName = String(item.itemName).trim();
@@ -1693,7 +1709,7 @@ export default async function handler(req, res) {
           drugCodeMap.set(normItem, drugCode);
         }
 
-        await db.query(
+        await queryClient.query(
           `INSERT INTO approved_rate_master
             (drug_code, item_name, unit, approved_rate, company_name, quote_period, reference_no, category, tender_mode, created_at, updated_at)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW(),NOW())
@@ -1718,7 +1734,9 @@ export default async function handler(req, res) {
             String(item.tenderMode || 'Manual Tender').trim(),
           ]
         );
+        upsertedCount += 1;
       }
+      return upsertedCount;
     };
 
     // 7. Tender Assistant Comparative Files (`tender_assistant_comparative_files`)
@@ -1772,73 +1790,131 @@ export default async function handler(req, res) {
           typeof body.companies === 'string' ? body.companies : JSON.stringify(body.companies || []);
         const itemsJson = typeof body.items === 'string' ? body.items : JSON.stringify(body.items || []);
         const wfStatus = String(body.workflowStatus || body.workflowStage || 'SAVED').trim();
+        const isApprovalAction = ['APPROVED', 'APPROVED_COMPARATIVE_STATEMENT'].includes(wfStatus.toUpperCase());
 
-        await db.query(
-          `INSERT INTO tender_assistant_comparative_files
-            (reference_no, ward_name, financial_year, quotation_period, period_from_date, period_to_date,
-             quotation_call_date, last_date_for_receipt, comparative_statement_date, tender_open_date,
-             companies_json, items_json, lock_status, hidden_status, workflow_status, saved_by, saved_at, remarks)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NOW(),$17)
-           ON CONFLICT (reference_no) DO UPDATE SET
-             ward_name = EXCLUDED.ward_name,
-             financial_year = EXCLUDED.financial_year,
-             quotation_period = EXCLUDED.quotation_period,
-             period_from_date = EXCLUDED.period_from_date,
-             period_to_date = EXCLUDED.period_to_date,
-             quotation_call_date = EXCLUDED.quotation_call_date,
-             last_date_for_receipt = EXCLUDED.last_date_for_receipt,
-             comparative_statement_date = EXCLUDED.comparative_statement_date,
-             tender_open_date = EXCLUDED.tender_open_date,
-             companies_json = EXCLUDED.companies_json,
-             items_json = EXCLUDED.items_json,
-             lock_status = EXCLUDED.lock_status,
-             hidden_status = EXCLUDED.hidden_status,
-             workflow_status = EXCLUDED.workflow_status,
-             saved_by = EXCLUDED.saved_by,
-             saved_at = NOW(),
-             remarks = EXCLUDED.remarks`,
-          [
-            refNo,
-            body.wardName || 'General Ward',
-            body.financialYear || '2026-2027',
-            body.quotationPeriod || 'Q1 – April to June',
-            body.periodFromDate || '',
-            body.periodToDate || '',
-            body.quotationCallDate || '',
-            body.lastDateForReceipt || '',
-            body.comparativeStatementDate || '',
-            body.tenderOpenDate || '',
-            companiesJson,
-            itemsJson,
-            Boolean(body.lockStatus),
-            Boolean(body.hiddenStatus),
-            wfStatus,
-            body.savedBy || body.userName || 'Tender Assistant',
-            body.remarks || '',
-          ]
-        );
+        const txClient = await db.connect();
+        let approvedCount = 0;
+        try {
+          await txClient.query('BEGIN');
 
-        // If approved, automatically sync items into approved_rate_master
-        if (['APPROVED', 'APPROVED_COMPARATIVE_STATEMENT'].includes(wfStatus.toUpperCase())) {
-          const parsedItems = safeJsonParse(itemsJson, []);
-          await upsertApprovedRateItemsIntoMaster(
-            parsedItems,
-            refNo,
-            body.quotationPeriod || 'Q1 – April to June'
+          await txClient.query(
+            `INSERT INTO tender_assistant_comparative_files
+              (reference_no, ward_name, financial_year, quotation_period, period_from_date, period_to_date,
+               quotation_call_date, last_date_for_receipt, comparative_statement_date, tender_open_date,
+               companies_json, items_json, lock_status, hidden_status, workflow_status, saved_by, saved_at, remarks)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NOW(),$17)
+             ON CONFLICT (reference_no) DO UPDATE SET
+               ward_name = EXCLUDED.ward_name,
+               financial_year = EXCLUDED.financial_year,
+               quotation_period = EXCLUDED.quotation_period,
+               period_from_date = EXCLUDED.period_from_date,
+               period_to_date = EXCLUDED.period_to_date,
+               quotation_call_date = EXCLUDED.quotation_call_date,
+               last_date_for_receipt = EXCLUDED.last_date_for_receipt,
+               comparative_statement_date = EXCLUDED.comparative_statement_date,
+               tender_open_date = EXCLUDED.tender_open_date,
+               companies_json = EXCLUDED.companies_json,
+               items_json = EXCLUDED.items_json,
+               lock_status = EXCLUDED.lock_status,
+               hidden_status = EXCLUDED.hidden_status,
+               workflow_status = EXCLUDED.workflow_status,
+               saved_by = EXCLUDED.saved_by,
+               saved_at = NOW(),
+               remarks = EXCLUDED.remarks`,
+            [
+              refNo,
+              body.wardName || 'General Ward',
+              body.financialYear || '2026-2027',
+              body.quotationPeriod || 'Q1 – April to June',
+              body.periodFromDate || '',
+              body.periodToDate || '',
+              body.quotationCallDate || '',
+              body.lastDateForReceipt || '',
+              body.comparativeStatementDate || '',
+              body.tenderOpenDate || '',
+              companiesJson,
+              itemsJson,
+              Boolean(body.lockStatus),
+              Boolean(body.hiddenStatus),
+              wfStatus,
+              body.savedBy || body.userName || 'Tender Assistant',
+              body.remarks || '',
+            ]
           );
+
+          // If approved, atomically sync all approved items into approved_rate_master in the SAME transaction
+          if (isApprovalAction) {
+            const parsedItems = safeJsonParse(itemsJson, []);
+            approvedCount = await upsertApprovedRateItemsIntoMaster(
+              parsedItems,
+              refNo,
+              body.quotationPeriod || 'Q1 – April to June',
+              txClient,
+              { forceReactivate: true }
+            );
+          }
+
+          await appendAuditRecord(txClient, {
+            referenceNo: refNo,
+            userName: body.savedBy || body.userName || 'Tender Assistant',
+            userRole: body.userRole || 'Tender Assistant',
+            actionType: body.action || 'Status Changes',
+            previousData: 'Previous Stage',
+            updatedData: `Workflow Stage: ${wfStatus}`,
+            remarks: body.remarks || 'Updated by Tender Assistant',
+            status: wfStatus || 'Updated',
+          });
+
+          await txClient.query('COMMIT');
+        } catch (txErr) {
+          await txClient.query('ROLLBACK').catch(() => {});
+          console.error('TA File / Approval transaction rolled back:', txErr.message);
+          return res.status(500).json({
+            success: false,
+            error: txErr.message || 'Database transaction failed and was rolled back',
+          });
+        } finally {
+          txClient.release();
         }
 
-        await appendAuditRecord(db, {
+        let approvedItems = [];
+        if (isApprovalAction) {
+          await safeExec(db, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS auto_drug_code VARCHAR(32)`);
+          await safeExec(db, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS tnmsc_drug_code VARCHAR(64)`);
+          const allQ = await db.query(
+            `SELECT * FROM approved_rate_master
+             WHERE LOWER(reference_no) NOT IN (
+               SELECT LOWER(SPLIT_PART(reference_no, ' Dated:', 1))
+               FROM etender_global_serial_registry
+               WHERE UPPER(COALESCE(status, '')) IN ('CANCELLED', 'REJECTED_DELETED')
+             )
+             ORDER BY id ASC`
+          );
+          approvedItems = allQ.rows.map((r, idx) => ({
+            id: r.id,
+            slNo: idx + 1,
+            autoDrugCode: String(r.auto_drug_code || '').trim() || `D${String(idx + 1).padStart(4, '0')}`,
+            tnmscDrugCode: String(r.tnmsc_drug_code || '').trim() || String(r.drug_code || '').trim() || String(idx + 1).padStart(4, '0'),
+            drugCode: String(r.tnmsc_drug_code || '').trim() || String(r.drug_code || '').trim() || String(idx + 1).padStart(4, '0'),
+            itemName: r.item_name,
+            unit: r.unit || 'No',
+            approvedRate: Number(r.approved_rate),
+            companyName: r.company_name,
+            quotePeriod: r.quote_period,
+            referenceNo: r.reference_no,
+            category: r.category || 'MEDICINES',
+            tenderMode: r.tender_mode || 'Manual Tender',
+            createdAt: r.created_at,
+            updatedAt: r.updated_at,
+          }));
+        }
+
+        return res.status(200).json({
+          success: true,
           referenceNo: refNo,
-          userName: body.savedBy || body.userName || 'Tender Assistant',
-          userRole: body.userRole || 'Tender Assistant',
-          actionType: body.action || 'Status Changes',
-          previousData: 'Previous Stage',
-          updatedData: `Workflow Stage: ${wfStatus}`,
-          remarks: body.remarks || 'Updated by Tender Assistant',
-          status: wfStatus || 'Updated',
+          approvedCount,
+          items: approvedItems,
         });
-        return res.status(200).json({ success: true, referenceNo: refNo });
       }
     }
 
