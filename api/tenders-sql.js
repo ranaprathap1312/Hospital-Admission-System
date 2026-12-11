@@ -1928,18 +1928,44 @@ export default async function handler(req, res) {
       }
 
       if (req.method === 'DELETE') {
-        const refToDelete = String(req.query?.referenceNo || body?.referenceNo || '').trim();
+        const refToDelete = String(req.query?.referenceNo || body?.referenceNo || '').split(/\s+Dated:/i)[0].trim();
         if (!refToDelete) {
           return res.status(400).json({ success: false, error: 'referenceNo is required' });
         }
-        const delQ = await db.query(
-          `DELETE FROM approved_rate_master WHERE LOWER(reference_no) = LOWER($1) RETURNING id`,
+        const delAr = await db.query(
+          `DELETE FROM approved_rate_master WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1) RETURNING id`,
           [refToDelete]
         );
+        await safeExec(
+          db,
+          `DELETE FROM tender_assistant_comparative_files WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+          [refToDelete]
+        );
+        await safeExec(
+          db,
+          `DELETE FROM quotation_company_list WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+          [refToDelete]
+        );
+        // Ensure etender_global_serial_registry marks this reference CANCELLED (updating existing rows too!)
+        const updReg = await db.query(
+          `UPDATE etender_global_serial_registry
+           SET status = 'CANCELLED', updated_at = NOW()
+           WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+          [refToDelete]
+        ).catch(() => ({ rowCount: 0 }));
+        if (!updReg || !updReg.rowCount) {
+          await safeExec(
+            db,
+            `INSERT INTO etender_global_serial_registry (reference_no, status, allocated_by, created_at, updated_at)
+             VALUES ($1, 'CANCELLED', 'Authorised Officer', NOW(), NOW())
+             ON CONFLICT (reference_no) DO UPDATE SET status = 'CANCELLED', updated_at = NOW()`,
+            [refToDelete]
+          );
+        }
         return res.status(200).json({
           success: true,
           referenceNo: refToDelete,
-          deletedCount: delQ.rowCount || 0,
+          deletedCount: delAr.rowCount || 0,
         });
       }
     }
