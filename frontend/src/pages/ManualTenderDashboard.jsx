@@ -1153,18 +1153,42 @@ export default function ManualTenderDashboard({
       };
     });
 
-    // Reconstruct ratesMap from local saved state, PostgreSQL sqlTaItems (companyRates), or Approved Rate Master
+    // Deep-merge live entered rates per (companyId, itemId) from PostgreSQL Approved Rates -> PostgreSQL TA File -> Local Saved State
+    // Zero hardcoded values: every entered positive rate from PostgreSQL or live editing is brought into the table cleanly.
     const resolvedRatesMap = (() => {
-      if (
-        !isSqlNewer &&
-        saved?.ratesMap &&
-        typeof saved.ratesMap === 'object' &&
-        Object.keys(saved.ratesMap).length > 0
-      ) {
-        return saved.ratesMap;
-      }
+      const merged = {};
+      const setIfEntered = (compId, itemId, val, overwriteExisting = false) => {
+        if (!compId || !itemId || val === undefined || val === null) return;
+        const str = String(val).trim();
+        if (str === '') return;
+        const num = Number(str);
+        if (!overwriteExisting && (!Number.isFinite(num) || num <= 0)) return;
+        if (!merged[compId]) merged[compId] = {};
+        if (overwriteExisting || !merged[compId][itemId] || Number(merged[compId][itemId]) <= 0) {
+          merged[compId][itemId] = str;
+        }
+      };
+
+      // Layer 1 (Base): PostgreSQL Approved Rate Master for this Reference No.
+      const normRef = normalizeRefKey(resolvedRefNo);
+      const refApprovedItems = (syncedApprovedState.allApprovedItems || []).filter(
+        (ar) => normalizeRefKey(ar.referenceNo) === normRef
+      );
+      refApprovedItems.forEach((ar) => {
+        const matchItem = mergedItems.find(
+          (mi) => String(mi.itemName || '').trim().toLowerCase() === String(ar.itemName || '').trim().toLowerCase()
+        );
+        if (!matchItem) return;
+        const matchComp = normalizedCompanies.find(
+          (nc) => String(nc.name || '').trim().toLowerCase() === String(ar.companyName || '').trim().toLowerCase()
+        );
+        if (matchComp?.id && Number(ar.approvedRate) > 0) {
+          setIfEntered(matchComp.id, matchItem.id, ar.approvedRate, false);
+        }
+      });
+
+      // Layer 2: PostgreSQL TenderAssistantFile (sqlTaItems.companyRates)
       if (sqlTaItems.length > 0) {
-        const fromSqlTa = {};
         sqlTaItems.forEach((sqlIt) => {
           const matchItem = mergedItems.find(
             (mi) =>
@@ -1174,53 +1198,32 @@ export default function ManualTenderDashboard({
           if (!matchItem) return;
           if (sqlIt.companyRates && typeof sqlIt.companyRates === 'object') {
             Object.entries(sqlIt.companyRates).forEach(([compId, rateVal]) => {
-              if (rateVal !== undefined && rateVal !== '') {
-                if (!fromSqlTa[compId]) fromSqlTa[compId] = {};
-                fromSqlTa[compId][matchItem.id] = String(rateVal);
-              }
+              setIfEntered(compId, matchItem.id, rateVal, isSqlNewer);
             });
           } else if (sqlIt.lowestRate !== null && sqlIt.lowestRate !== undefined && Number(sqlIt.lowestRate) > 0) {
-            const matchComp =
-              normalizedCompanies.find(
-                (nc) =>
-                  nc.id === sqlIt.selectedCompanyId ||
-                  String(nc.name || '').trim().toLowerCase() === String(sqlIt.selectedCompanyName || '').trim().toLowerCase()
-              ) || normalizedCompanies[0];
-            const compId = matchComp?.id || 'COMP-001';
-            if (!fromSqlTa[compId]) fromSqlTa[compId] = {};
-            fromSqlTa[compId][matchItem.id] = String(sqlIt.lowestRate);
+            const matchComp = normalizedCompanies.find(
+              (nc) =>
+                nc.id === sqlIt.selectedCompanyId ||
+                String(nc.name || '').trim().toLowerCase() === String(sqlIt.selectedCompanyName || '').trim().toLowerCase()
+            );
+            if (matchComp?.id) {
+              setIfEntered(matchComp.id, matchItem.id, sqlIt.lowestRate, isSqlNewer);
+            }
           }
         });
-        if (Object.keys(fromSqlTa).length > 0) {
-          return {
-            ...(saved?.ratesMap || {}),
-            ...fromSqlTa,
-          };
-        }
       }
-      if (saved?.ratesMap && typeof saved.ratesMap === 'object' && Object.keys(saved.ratesMap).length > 0) {
-        return saved.ratesMap;
+
+      // Layer 3 (Top): Local live user-entered values in saved.ratesMap
+      if (saved?.ratesMap && typeof saved.ratesMap === 'object') {
+        Object.entries(saved.ratesMap).forEach(([compId, itemMap]) => {
+          if (!itemMap || typeof itemMap !== 'object') return;
+          Object.entries(itemMap).forEach(([itemId, val]) => {
+            setIfEntered(compId, itemId, val, !isSqlNewer);
+          });
+        });
       }
-      const normRef = normalizeRefKey(resolvedRefNo);
-      const refApprovedItems = (syncedApprovedState.allApprovedItems || []).filter(
-        (ar) => normalizeRefKey(ar.referenceNo) === normRef
-      );
-      if (refApprovedItems.length === 0) return {};
-      const reconstructed = {};
-      refApprovedItems.forEach((ar) => {
-        const matchItem = mergedItems.find(
-          (mi) => String(mi.itemName || '').trim().toLowerCase() === String(ar.itemName || '').trim().toLowerCase()
-        );
-        if (!matchItem) return;
-        const matchComp =
-          normalizedCompanies.find(
-            (nc) => String(nc.name || '').trim().toLowerCase() === String(ar.companyName || '').trim().toLowerCase()
-          ) || normalizedCompanies[0];
-        const compId = matchComp?.id || 'COMP-001';
-        if (!reconstructed[compId]) reconstructed[compId] = {};
-        reconstructed[compId][matchItem.id] = String(ar.approvedRate);
-      });
-      return reconstructed;
+
+      return merged;
     })();
 
     const isSectionHidden =
