@@ -649,6 +649,43 @@ export function synchronizeAllApprovedRatesAndReferences({
       }
     };
 
+    // When PostgreSQL approved_rate_master rows are loaded, PostgreSQL is the SINGLE SOURCE OF TRUTH:
+    // never let stale browser localStorage ghost rows (e.g. deleted R.No:069/Quotation/DU/2026) reappear.
+    if (Array.isArray(sqlApprovedRates) && sqlApprovedRates.length > 0) {
+      const sqlRowsClean = expandRateHistoryRecords(
+        sqlApprovedRates
+          .filter((row) => row && row.itemName && Number(row.approvedRate ?? row.lowestRate ?? 0) > 0)
+          .map((row, idx) => ({
+            id: row.id || `sql-arm-${idx + 1}`,
+            drugCode: row.drugCode,
+            itemName: String(row.itemName).trim(),
+            unit: String(row.unit || 'Nos').trim(),
+            approvedRate: Number(row.approvedRate ?? row.lowestRate ?? 0),
+            companyName: String(row.companyName || row.approvedCompany || '').trim(),
+            quotePeriod: String(row.quotePeriod || 'Quote 1 (Jan – Mar)').trim(),
+            referenceNo: cleanReferenceNo(row.referenceNo),
+            category: String(row.category || 'MEDICINES').trim(),
+            tenderMode: String(row.tenderMode || 'Manual Tender').trim(),
+          }))
+      );
+      saveApprovedRateMasterList(sqlRowsClean);
+      const uniqueSqlRefSet = new Set();
+      const sqlApprovedRefNumbers = [];
+      sqlRowsClean.forEach((item) => {
+        const cleanRef = cleanReferenceNo(item?.referenceNo);
+        const normRef = normalizeRefKey(cleanRef);
+        if (normRef && !uniqueSqlRefSet.has(normRef)) {
+          uniqueSqlRefSet.add(normRef);
+          sqlApprovedRefNumbers.push(cleanRef);
+        }
+      });
+      return {
+        allApprovedItems: sqlRowsClean,
+        approvedReferenceNumbers: sqlApprovedRefNumbers,
+        totalApprovedReferenceCount: sqlApprovedRefNumbers.length,
+      };
+    }
+
     const resolvedManualMap =
       manualTendersMap && typeof manualTendersMap === 'object'
         ? manualTendersMap
@@ -1059,8 +1096,13 @@ export function synchronizeAllApprovedRatesAndReferences({
 }
 
 /**
- * Preserves all Approved Rate Master records permanently (never deletes approved rate items).
+ * Removes Approved Rate Master records for a specific Reference No. from local storage caches.
  */
-export function removeApprovedRateItemsByReferenceNo(_referenceNo) {
-  return loadApprovedRateMasterList();
+export function removeApprovedRateItemsByReferenceNo(referenceNo) {
+  const normTarget = normalizeRefKey(referenceNo);
+  const current = loadApprovedRateMasterList();
+  if (!normTarget) return current;
+  const filtered = current.filter((row) => normalizeRefKey(row?.referenceNo) !== normTarget);
+  saveApprovedRateMasterList(filtered);
+  return filtered;
 }
