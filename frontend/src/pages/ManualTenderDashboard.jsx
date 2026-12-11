@@ -256,6 +256,52 @@ export default function ManualTenderDashboard({
     } catch {}
   }, []);
 
+  // Remove deleted R.No:069/Quotation/DU/2026 (14 rows) from local Approved Price List & Tender caches
+  useEffect(() => {
+    const CLEAN_KEY = 'ghvdm_ref069_removed_v1';
+    if (localStorage.getItem(CLEAN_KEY) === 'done') return;
+    try {
+      const TARGET = 'R.No:069/Quotation/DU/2026';
+      const isTarget = (obj) => {
+        if (!obj || typeof obj !== 'object') return false;
+        const r = String(obj.referenceNo || obj.originalRefNo || obj.tenderFileNo || obj.refNo || '').trim();
+        return r === TARGET || r.startsWith(TARGET);
+      };
+      let changed = false;
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !/tender|quotation|approved_rate/i.test(key)) continue;
+        const raw = localStorage.getItem(key);
+        if (!raw || !raw.includes(TARGET)) continue;
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            const filtered = parsed.filter((item) => !isTarget(item));
+            if (filtered.length !== parsed.length) {
+              localStorage.setItem(key, JSON.stringify(filtered));
+              changed = true;
+            }
+          } else if (parsed && typeof parsed === 'object') {
+            const nextObj = { ...parsed };
+            let objChanged = false;
+            Object.keys(nextObj).forEach((k) => {
+              if (k.includes(TARGET) || isTarget(nextObj[k])) {
+                delete nextObj[k];
+                objChanged = true;
+              }
+            });
+            if (objChanged) {
+              localStorage.setItem(key, JSON.stringify(nextObj));
+              changed = true;
+            }
+          }
+        } catch {}
+      }
+      localStorage.setItem(CLEAN_KEY, 'done');
+      if (changed) setLiveStorageTick((t) => t + 1);
+    } catch {}
+  }, []);
+
   // Filter non-indent requirements (including newly generated & saved Reference Numbers, excluding rejected/deleted references)
   const eligibleRequirements = useMemo(() => {
     const combinedRaw = [...(forwardedTendersList || [])];

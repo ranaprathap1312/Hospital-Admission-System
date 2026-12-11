@@ -1698,6 +1698,17 @@ public class QuotationDateAndAuditController {
                 etenderRequirementRepo.delete(reqByRef.get());
                 cancelledWorkflowCount++;
             }
+
+            // 4. Also remove associated rows from approved_rate_master so they disappear from Approved Price List
+            if (jdbcTemplate != null) {
+                try {
+                    int deletedAr = jdbcTemplate.update(
+                        "DELETE FROM approved_rate_master WHERE reference_no = ?",
+                        referenceNo
+                    );
+                    cancelledWorkflowCount += deletedAr;
+                } catch (Exception ignored) {}
+            }
         }
 
         if (!refId.isEmpty()) {
