@@ -256,43 +256,46 @@ export default function ManualTenderDashboard({
   const [sqlTaFiles, setSqlTaFiles] = useState([]);
   const [userExplicitlyClearedRef, setUserExplicitlyClearedRef] = useState(false);
 
+  const lastApprovedSigRef = useRef('');
+  const lastTaFilesSigRef = useRef('');
+
   useEffect(() => {
     let isMounted = true;
-    const refreshSqlTaAndApprovedData = () => {
-      fetchApprovedRateMasterFromSql().then((rows) => {
-        if (isMounted && Array.isArray(rows) && rows.length > 0) {
-          setSqlApprovedRates(rows);
-        }
-      });
-      fetchTaFilesFromSql().then((rows) => {
-        if (isMounted && Array.isArray(rows)) {
-          setSqlTaFiles(rows);
-        }
-      });
-      fetchQuotationCompaniesFromSql('').then((rows) => {
-        if (isMounted && Array.isArray(rows) && rows.length > 0) {
-          setLiveStorageTick((t) => t + 1);
-        }
-      });
+    const applyApprovedIfChanged = (rows) => {
+      if (!isMounted || !Array.isArray(rows) || rows.length === 0) return;
+      const sig = `${rows.length}:${rows[0]?.id || ''}:${rows[rows.length - 1]?.id || ''}`;
+      if (sig !== lastApprovedSigRef.current) {
+        lastApprovedSigRef.current = sig;
+        setSqlApprovedRates(rows);
+      }
     };
-    refreshSqlTaAndApprovedData();
+    const applyTaFilesIfChanged = (rows) => {
+      if (!isMounted || !Array.isArray(rows)) return;
+      const sig = `${rows.length}:${rows[0]?.id || ''}:${rows[rows.length - 1]?.id || ''}`;
+      if (sig !== lastTaFilesSigRef.current) {
+        lastTaFilesSigRef.current = sig;
+        setSqlTaFiles(rows);
+      }
+    };
+
+    // Initial mount load (runs ONCE — never re-triggered by liveStorageTick)
+    fetchApprovedRateMasterFromSql().then(applyApprovedIfChanged).catch(() => {});
+    fetchTaFilesFromSql().then(applyTaFilesIfChanged).catch(() => {});
+    fetchQuotationCompaniesFromSql('').then((rows) => {
+      if (isMounted && Array.isArray(rows) && rows.length > 0) {
+        setLiveStorageTick((t) => t + 1);
+      }
+    }).catch(() => {});
+
     const pollInterval = setInterval(() => {
-      fetchApprovedRateMasterFromSql().then((rows) => {
-        if (isMounted && Array.isArray(rows) && rows.length > 0) {
-          setSqlApprovedRates(rows);
-        }
-      });
-      fetchTaFilesFromSql().then((rows) => {
-        if (isMounted && Array.isArray(rows)) {
-          setSqlTaFiles(rows);
-        }
-      });
-    }, 8000);
+      fetchApprovedRateMasterFromSql().then(applyApprovedIfChanged).catch(() => {});
+      fetchTaFilesFromSql().then(applyTaFilesIfChanged).catch(() => {});
+    }, 60000);
     return () => {
       isMounted = false;
       clearInterval(pollInterval);
     };
-  }, [liveStorageTick]);
+  }, []);
 
   // Synchronize all Approved Rate items & Reference Numbers across Local + SQL Database sources
   const syncedApprovedState = useMemo(() => {
