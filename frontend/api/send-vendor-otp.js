@@ -1,3 +1,4 @@
+import net from 'node:net';
 import tls from 'node:tls';
 import crypto from 'node:crypto';
 
@@ -48,17 +49,27 @@ export function computeVerificationProofHmac(companyId, email, verifiedAt) {
   return crypto.createHmac('sha256', SERVER_HMAC_SECRET).update(data, 'utf8').digest('hex');
 }
 
-function sendGmailSmtpOverTls({ to, subject, textBody, htmlBody }) {
+function formatSmtpError(err) {
+  if (!err) return 'Failed to send OTP email';
+  if (Array.isArray(err.errors) && err.errors.length > 0) {
+    const details = err.errors.map((e) => e?.message || e?.code || String(e)).filter(Boolean).join('; ');
+    if (details) return details;
+  }
+  return err.message || err.code || 'Failed to send OTP email';
+}
+
+function sendGmailSmtpOverTls({ to, subject, textBody, htmlBody }, useStartTls587 = false) {
   return new Promise((resolve, reject) => {
-    const socket = tls.connect(
-      {
-        host: SMTP_HOST,
-        port: SMTP_PORT,
-        servername: SMTP_HOST,
-        rejectUnauthorized: false,
-      },
-      () => {}
-    );
+    const port = useStartTls587 ? 587 : SMTP_PORT;
+    let socket = useStartTls587
+      ? net.connect({ host: SMTP_HOST, port, family: 4 })
+      : tls.connect({
+          host: SMTP_HOST,
+          port,
+          servername: SMTP_HOST,
+          family: 4,
+          rejectUnauthorized: false,
+        });
 
     socket.setTimeout(15000);
 
@@ -108,56 +119,88 @@ function sendGmailSmtpOverTls({ to, subject, textBody, htmlBody }) {
       `.`,
     ].join('\r\n');
 
-    socket.on('data', (chunk) => {
-      buffer += chunk.toString('utf8');
-      const lines = buffer.split('\r\n');
-      buffer = lines.pop() || '';
+    const attachSocketHandlers = (sock) => {
+      sock.setTimeout(15000);
+      sock.on('data', (chunk) => {
+        buffer += chunk.toString('utf8');
+        const lines = buffer.split('\r\n');
+        buffer = lines.pop() || '';
 
-      for (const line of lines) {
-        if (!line) continue;
-        if (line.length >= 4 && line[3] === '-') continue;
-        const code = parseInt(line.slice(0, 3), 10);
+        for (const line of lines) {
+          if (!line) continue;
+          if (line.length >= 4 && line[3] === '-') continue;
+          const code = parseInt(line.slice(0, 3), 10);
 
-        if (step === 0 && code === 220) {
-          step = 1;
-          sendLine('EHLO ghvdm.org');
-        } else if (step === 1 && code === 250) {
-          step = 2;
-          sendLine('AUTH LOGIN');
-        } else if (step === 2 && code === 334) {
-          step = 3;
-          sendLine(Buffer.from(SMTP_USER, 'utf8').toString('base64'));
-        } else if (step === 3 && code === 334) {
-          step = 4;
-          sendLine(Buffer.from(SMTP_PASS, 'utf8').toString('base64'));
-        } else if (step === 4 && code === 235) {
-          step = 5;
-          sendLine(`MAIL FROM:<${SMTP_USER}>`);
-        } else if (step === 5 && code === 250) {
-          step = 6;
-          sendLine(`RCPT TO:<${cleanTo}>`);
-        } else if (step === 6 && (code === 250 || code === 251)) {
-          step = 7;
-          sendLine('DATA');
-        } else if (step === 7 && code === 354) {
-          step = 8;
-          sendLine(mimeMessage);
-        } else if (step === 8 && code === 250) {
-          step = 9;
-          sendLine('QUIT');
-          finish(null, { sent: true });
-        } else if (code >= 400) {
-          finish(new Error(`SMTP Error (${code}): ${line}`));
+          if (step === 0 && code === 220) {
+            step = useStartTls587 ? 10 : 1;
+            sendLine('EHLO ghvdm.org');
+          } else if (step === 10 && code === 250) {
+            step = 11;
+            sendLine('STARTTLS');
+          } else if (step === 11 && code === 220) {
+            step = 1;
+            sock.removeAllListeners('data');
+            sock.removeAllListeners('timeout');
+            sock.removeAllListeners('error');
+            sock.removeAllListeners('end');
+            const tlsSock = tls.connect({
+              socket: sock,
+              servername: SMTP_HOST,
+              rejectUnauthorized: false,
+            });
+            socket = tlsSock;
+            attachSocketHandlers(tlsSock);
+            sendLine('EHLO ghvdm.org');
+            return;
+          } else if (step === 1 && code === 250) {
+            step = 2;
+            sendLine('AUTH LOGIN');
+          } else if (step === 2 && code === 334) {
+            step = 3;
+            sendLine(Buffer.from(SMTP_USER, 'utf8').toString('base64'));
+          } else if (step === 3 && code === 334) {
+            step = 4;
+            sendLine(Buffer.from(SMTP_PASS, 'utf8').toString('base64'));
+          } else if (step === 4 && code === 235) {
+            step = 5;
+            sendLine(`MAIL FROM:<${SMTP_USER}>`);
+          } else if (step === 5 && code === 250) {
+            step = 6;
+            sendLine(`RCPT TO:<${cleanTo}>`);
+          } else if (step === 6 && (code === 250 || code === 251)) {
+            step = 7;
+            sendLine('DATA');
+          } else if (step === 7 && code === 354) {
+            step = 8;
+            sendLine(mimeMessage);
+          } else if (step === 8 && code === 250) {
+            step = 9;
+            sendLine('QUIT');
+            finish(null, { sent: true });
+          } else if (code >= 400) {
+            finish(new Error(`SMTP Error (${code}): ${line}`));
+          }
         }
-      }
-    });
+      });
 
-    socket.on('timeout', () => finish(new Error('SMTP connection timed out')));
-    socket.on('error', (err) => finish(err));
-    socket.on('end', () => {
-      if (!finished) finish(null, { sent: step >= 8 });
-    });
+      sock.on('timeout', () => finish(new Error(`SMTP connection timed out (${SMTP_HOST}:${port})`)));
+      sock.on('error', (err) => finish(new Error(formatSmtpError(err))));
+      sock.on('end', () => {
+        if (!finished) finish(null, { sent: step >= 8 });
+      });
+    };
+
+    attachSocketHandlers(socket);
   });
+}
+
+async function sendGmailWithFallback(payload) {
+  try {
+    return await sendGmailSmtpOverTls(payload, false);
+  } catch (primaryErr) {
+    console.warn('Primary SMTP (465) failed, retrying STARTTLS (587):', formatSmtpError(primaryErr));
+    return await sendGmailSmtpOverTls(payload, true);
+  }
 }
 
 export default async function handler(req, res) {
@@ -362,7 +405,7 @@ export default async function handler(req, res) {
     }).catch(() => null);
 
     await Promise.all([
-      sendGmailSmtpOverTls({
+      sendGmailWithFallback({
         to: registeredEmail,
         subject,
         textBody,
@@ -389,10 +432,11 @@ export default async function handler(req, res) {
       message: `6-Digit OTP sent to ${registeredEmail} (Valid for 5 minutes)`,
     });
   } catch (err) {
-    console.error('Failed to process vendor OTP request:', err.message);
+    const errMsg = formatSmtpError(err);
+    console.error('Failed to process vendor OTP request:', errMsg);
     return res.status(500).json({
       sent: false,
-      error: err.message || 'Failed to send OTP email',
+      error: errMsg,
     });
   }
 }

@@ -1641,6 +1641,19 @@ export default async function handler(req, res) {
       defaultQuotePeriod = 'Q1 – April to June'
     ) => {
       if (!Array.isArray(incomingItems) || incomingItems.length === 0) return;
+      // Load all CANCELLED / REJECTED_DELETED references so stale browser localStorage can NEVER resurrect deleted Approved Price List rows
+      const cancelledRefs = new Set();
+      try {
+        const regQ = await db.query(
+          `SELECT reference_no FROM etender_global_serial_registry
+           WHERE UPPER(COALESCE(status, '')) IN ('CANCELLED', 'REJECTED_DELETED')`
+        );
+        for (const row of regQ.rows) {
+          const r = String(row.reference_no || '').split(/\s+Dated:/i)[0].trim().toLowerCase();
+          if (r) cancelledRefs.add(r);
+        }
+      } catch {}
+
       const existingQ = await db.query(`SELECT drug_code, item_name FROM approved_rate_master ORDER BY id ASC`);
       const drugCodeMap = new Map();
       let maxNum = 0;
@@ -1666,6 +1679,7 @@ export default async function handler(req, res) {
         const refNo = String(item.referenceNo || defaultRef || 'R.No.001/Quotation/2026')
           .split(/\s+Dated:/i)[0]
           .trim();
+        if (cancelledRefs.has(refNo.toLowerCase())) continue;
         let drugCode = drugCodeMap.get(normItem);
         if (!drugCode) {
           const incomingNum = parseInt(String(item.drugCode || '0').replace(/\D/g, ''), 10) || 0;
@@ -1805,7 +1819,7 @@ export default async function handler(req, res) {
         );
 
         // If approved, automatically sync items into approved_rate_master
-        if (wfStatus.toUpperCase() === 'APPROVED') {
+        if (['APPROVED', 'APPROVED_COMPARATIVE_STATEMENT'].includes(wfStatus.toUpperCase())) {
           const parsedItems = safeJsonParse(itemsJson, []);
           await upsertApprovedRateItemsIntoMaster(
             parsedItems,
@@ -1860,7 +1874,7 @@ export default async function handler(req, res) {
         // Auto-backfill any approved comparative files from tender_assistant_comparative_files
         try {
           const taQ = await db.query(
-            `SELECT reference_no, quotation_period, items_json FROM tender_assistant_comparative_files WHERE UPPER(workflow_status) = 'APPROVED'`
+            `SELECT reference_no, quotation_period, items_json FROM tender_assistant_comparative_files WHERE UPPER(workflow_status) IN ('APPROVED', 'APPROVED_COMPARATIVE_STATEMENT')`
           );
           for (const tr of taQ.rows) {
             const tItems = safeJsonParse(tr.items_json, []);
@@ -1879,10 +1893,25 @@ export default async function handler(req, res) {
         const refFilter = String(req.query?.referenceNo || '').trim();
         const q = refFilter
           ? await db.query(
-              `SELECT * FROM approved_rate_master WHERE LOWER(reference_no) = LOWER($1) ORDER BY id ASC`,
+              `SELECT * FROM approved_rate_master
+               WHERE LOWER(reference_no) = LOWER($1)
+                 AND LOWER(reference_no) NOT IN (
+                   SELECT LOWER(SPLIT_PART(reference_no, ' Dated:', 1))
+                   FROM etender_global_serial_registry
+                   WHERE UPPER(COALESCE(status, '')) IN ('CANCELLED', 'REJECTED_DELETED')
+                 )
+               ORDER BY id ASC`,
               [refFilter]
             )
-          : await db.query(`SELECT * FROM approved_rate_master ORDER BY id ASC`);
+          : await db.query(
+              `SELECT * FROM approved_rate_master
+               WHERE LOWER(reference_no) NOT IN (
+                 SELECT LOWER(SPLIT_PART(reference_no, ' Dated:', 1))
+                 FROM etender_global_serial_registry
+                 WHERE UPPER(COALESCE(status, '')) IN ('CANCELLED', 'REJECTED_DELETED')
+               )
+               ORDER BY id ASC`
+            );
         return res.status(200).json(q.rows.map(formatApprovedRateRow));
       }
 
@@ -1895,6 +1924,48 @@ export default async function handler(req, res) {
         return res.status(200).json({
           success: true,
           items: allQ.rows.map(formatApprovedRateRow),
+        });
+      }
+
+      if (req.method === 'DELETE') {
+        const refToDelete = String(req.query?.referenceNo || body?.referenceNo || '').split(/\s+Dated:/i)[0].trim();
+        if (!refToDelete) {
+          return res.status(400).json({ success: false, error: 'referenceNo is required' });
+        }
+        const delAr = await db.query(
+          `DELETE FROM approved_rate_master WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1) RETURNING id`,
+          [refToDelete]
+        );
+        await safeExec(
+          db,
+          `DELETE FROM tender_assistant_comparative_files WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+          [refToDelete]
+        );
+        await safeExec(
+          db,
+          `DELETE FROM quotation_company_list WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+          [refToDelete]
+        );
+        // Ensure etender_global_serial_registry marks this reference CANCELLED (updating existing rows too!)
+        const updReg = await db.query(
+          `UPDATE etender_global_serial_registry
+           SET status = 'CANCELLED', updated_at = NOW()
+           WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+          [refToDelete]
+        ).catch(() => ({ rowCount: 0 }));
+        if (!updReg || !updReg.rowCount) {
+          await safeExec(
+            db,
+            `INSERT INTO etender_global_serial_registry (reference_no, status, allocated_by, created_at, updated_at)
+             VALUES ($1, 'CANCELLED', 'Authorised Officer', NOW(), NOW())
+             ON CONFLICT (reference_no) DO UPDATE SET status = 'CANCELLED', updated_at = NOW()`,
+            [refToDelete]
+          );
+        }
+        return res.status(200).json({
+          success: true,
+          referenceNo: refToDelete,
+          deletedCount: delAr.rowCount || 0,
         });
       }
     }

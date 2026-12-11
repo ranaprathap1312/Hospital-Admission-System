@@ -1325,7 +1325,10 @@ export default function ManualTenderDashboard({
       bottomSaveStatus: saved?.bottomSaveStatus || (sqlTaRow ? 'Saved' : 'Draft'),
       bottomSavedAt: saved?.bottomSavedAt || '',
       bottomHalfSavedSig: saved?.bottomHalfSavedSig || '',
-      isFinalApproved: Boolean(saved?.isFinalApproved),
+      isFinalApproved: Boolean(
+        saved?.isFinalApproved ||
+        ['APPROVED', 'APPROVED_COMPARATIVE_STATEMENT'].includes(String(sqlTaRow?.workflow_status || '').toUpperCase())
+      ),
       isClearedState: false,
       unlockHistory: Array.isArray(saved?.unlockHistory) ? saved.unlockHistory : [],
       items: mergedItems,
@@ -1597,9 +1600,19 @@ export default function ManualTenderDashboard({
   const [unlockOtpError, setUnlockOtpError] = useState('');
   const unlockOtpSendingRef = useRef(false);
 
-  // 2. Approved & Added to Approved Rate List – Green Success Notification Banner State
+  // 2. Approved & Added to Approved Rate List – Green Success Notification Banner & Centre Modal State
   const [approvalSuccessBanner, setApprovalSuccessBanner] = useState(null);
+  const [rateApprovedModalData, setRateApprovedModalData] = useState(null);
   const [masterRefreshTick, setMasterRefreshTick] = useState(0);
+
+  // Auto-close Centre-Screen "Rate Approved Successfully!" Modal after 5 seconds
+  useEffect(() => {
+    if (!rateApprovedModalData) return undefined;
+    const timerId = setTimeout(() => {
+      setRateApprovedModalData(null);
+    }, 5000);
+    return () => clearTimeout(timerId);
+  }, [rateApprovedModalData]);
 
   // 3. View Approved Rate List Modal State
   const [approvedRateListModalOpen, setApprovedRateListModalOpen] = useState(false);
@@ -4186,7 +4199,7 @@ export default function ManualTenderDashboard({
       bottomSaveStatus: 'Saved',
       bottomSavedAt: nowTimeStr,
       bottomHalfSavedSig: nextBottomSig,
-      isFinalApproved: hasValidL1Rates || Boolean(currentManualRecord.isFinalApproved),
+      isFinalApproved: Boolean(currentManualRecord.isFinalApproved),
     });
 
     if (hasValidL1Rates) {
@@ -4711,7 +4724,15 @@ export default function ManualTenderDashboard({
     syncApprovedRateMasterToSql(
       masterList.filter((m) => normalizeRefKey(m.referenceNo) === normalizeRefKey(cleanRef)),
       cleanRef
-    );
+    )
+      .then((savedSqlRows) => {
+        if (Array.isArray(savedSqlRows) && savedSqlRows.length > 0) {
+          const sig = `${savedSqlRows.length}:${savedSqlRows[0]?.id || ''}:${savedSqlRows[savedSqlRows.length - 1]?.id || ''}`;
+          lastApprovedSigRef.current = sig;
+          setSqlApprovedRates(savedSqlRows);
+        }
+      })
+      .catch(() => {});
 
     setMasterRefreshTick((t) => t + 1);
     setLiveStorageTick((t) => t + 1);
@@ -4745,7 +4766,7 @@ export default function ManualTenderDashboard({
       bottomSaveStatus: 'Saved',
       bottomSavedAt: nowTimeStr,
       bottomHalfSavedSig: nextBottomSig,
-      isFinalApproved: hasValidL1Rates || Boolean(currentManualRecord.isFinalApproved),
+      isFinalApproved: Boolean(currentManualRecord.isFinalApproved),
     });
 
     if (hasValidL1Rates) {
@@ -4796,7 +4817,7 @@ export default function ManualTenderDashboard({
     updateCurrentManualRecord({
       isLocked: true,
       isDateLocked: true,
-      isFinalApproved: true,
+      isFinalApproved: Boolean(currentManualRecord.isFinalApproved),
       bottomSaveStatus: 'Saved',
       bottomSavedAt: nowTimeStr,
       bottomHalfSavedSig: nextBottomSig,
@@ -4955,10 +4976,16 @@ export default function ManualTenderDashboard({
       }
     }
 
-    // Verified successfully — strictly isolate Unlock by Scope (Control A vs Control B)
+    // Verified successfully — strictly isolate Unlock/Approval by Scope
     setUnlockOtpChallenge(null);
     const cleanRef = String(currentManualRecord.referenceNo || '').split(/\s+Dated:/i)[0].trim();
-    if (unlockOtpScope === 'CONTROL_B_COMPANY') {
+    if (unlockOtpScope === 'FINAL_RATE_APPROVAL') {
+      setUnlockOtpModalOpen(false);
+      setEnteredUnlockOtp('');
+      setUnlockOtpError('');
+      await executeFinalApproveAndSyncMaster();
+      return;
+    } else if (unlockOtpScope === 'CONTROL_B_COMPANY') {
       // Control B ONLY: Unlock Company List via dedicated API — NEVER touches Control A (Comparative Statement / Dates)!
       updateCurrentManualRecord((rec) => ({
         isCompanyListLocked: false,
@@ -5015,8 +5042,9 @@ export default function ManualTenderDashboard({
     setUnlockOtpError('');
   };
 
-  // 2. Approved & Added to Approved Rate List -> Green Success Notification (Preserves all previously approved records)
-  const handleFinalApproveAndSyncMaster = () => {
+  // 2. Approved & Added to Approved Rate List -> Executes ONLY after OTP Verification (rajaji.gh@gmail.com)
+  const executeFinalApproveAndSyncMaster = async () => {
+    if (currentManualRecord.isFinalApproved) return;
     if (selectedRefId === CLEARED_REF_ID) {
       showToast('⚠️ முதலில் Reference No. தேர்வு செய்து Company Rate பதிவு செய்யவும்.');
       return;
@@ -5044,7 +5072,7 @@ export default function ManualTenderDashboard({
       approvedAt: new Date().toISOString(),
     });
 
-    syncTaFileToSql({
+    await syncTaFileToSql({
       referenceNo: approvedRefNo,
       wardName: currentManualRecord.wardName,
       financialYear: currentManualRecord.financialYear,
@@ -5079,20 +5107,34 @@ export default function ManualTenderDashboard({
       onSyncApprovedMaster(masterList);
     }
 
-    // Show Green SUCCESSFULLY APPROVED Notification Banner
-    setApprovalSuccessBanner({
+    // Keep the approved Reference No. active so approved records are never cleared or hidden
+    setSelectedApprovedRateRefFilter(approvedRefNo);
+
+    // Show separate Centre-Screen "Rate Approved Successfully!" Modal (auto-closes after 5 seconds)
+    setRateApprovedModalData({
       referenceNo: approvedRefNo,
       refId: approvedRefId,
       itemCount: validApprovedRows.length,
       approvedAt: new Date().toLocaleTimeString('en-IN'),
     });
+  };
 
-    // Keep the approved Reference No. active so approved records are never cleared or hidden
-    setSelectedApprovedRateRefFilter(approvedRefNo);
-
-    showToast(
-      `✓ SUCCESSFULLY APPROVED! Comparative Statement (${approvedRefNo}) Approved & Added to Approved Rate List.`
-    );
+  const handleFinalApproveAndSyncMaster = () => {
+    if (currentManualRecord.isFinalApproved) {
+      return;
+    }
+    if (selectedRefId === CLEARED_REF_ID) {
+      showToast('⚠️ முதலில் Reference No. தேர்வு செய்து Company Rate பதிவு செய்யவும்.');
+      return;
+    }
+    const validApprovedRows = computedRows.filter((r) => r.lowestRate !== null && r.lowestRate > 0);
+    if (validApprovedRows.length === 0) {
+      showToast('⚠️ Approved Rate List-ல் சேர்க்க முதலில் Company Rate உள்ளிட்டு Save and Proceed செய்யவும்.');
+      return;
+    }
+    setUnlockOtpScope('FINAL_RATE_APPROVAL');
+    setUnlockOtpModalOpen(true);
+    sendUnlockOtpToGmail();
   };
 
   // PDF Download helper using html2canvas + jsPDF (supports multi-page letter cards cleanly)
@@ -11927,26 +11969,45 @@ export default function ManualTenderDashboard({
                   <button
                     type="button"
                     tabIndex={-1}
+                    disabled={Boolean(currentManualRecord.isFinalApproved)}
                     onClick={handleFinalApproveAndSyncMaster}
                     style={{
-                      backgroundColor: currentManualRecord.isFinalApproved ? '#15803d' : '#7c3aed',
-                      color: '#ffffff',
-                      border: 'none',
+                      backgroundColor: currentManualRecord.isFinalApproved ? '#e2e8f0' : '#7c3aed',
+                      color: currentManualRecord.isFinalApproved ? '#64748b' : '#ffffff',
+                      border: currentManualRecord.isFinalApproved ? '1.5px solid #cbd5e1' : 'none',
                       borderRadius: '8px',
                       padding: '0.65rem 1.35rem',
                       fontWeight: '900',
                       fontSize: '0.86rem',
-                      cursor: 'pointer',
+                      cursor: currentManualRecord.isFinalApproved ? 'not-allowed' : 'pointer',
+                      opacity: currentManualRecord.isFinalApproved ? 0.78 : 1,
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '7px',
-                      boxShadow: '0 3px 8px rgba(124, 58, 237, 0.28)',
+                      gap: '8px',
+                      boxShadow: currentManualRecord.isFinalApproved
+                        ? 'none'
+                        : '0 3px 8px rgba(124, 58, 237, 0.28)',
                     }}
                   >
                     <Award size={16} />
-                    {currentManualRecord.isFinalApproved
-                      ? '✓ Approved & Added to Approved Rate List (Master)'
-                      : '✓ Approve & Add to Approved Rate List (0001, 0002...)'}
+                    {currentManualRecord.isFinalApproved ? (
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          flexDirection: 'column',
+                          alignItems: 'flex-start',
+                          lineHeight: 1.2,
+                          textAlign: 'left',
+                        }}
+                      >
+                        <span>✓ Approved (Rate)</span>
+                        <span style={{ fontSize: '0.7rem', fontWeight: '700', color: '#64748b' }}>
+                          Rate Approved Successfully
+                        </span>
+                      </span>
+                    ) : (
+                      '✓ Approve & Add to Approved Rate List (0001, 0002...)'
+                    )}
                   </button>
 
                   <button
@@ -13827,8 +13888,12 @@ export default function ManualTenderDashboard({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: '900', fontSize: '0.95rem' }}>
-                <Unlock size={18} />
-                <span>Authorised Unlock – Gmail OTP Verification</span>
+                {unlockOtpScope === 'FINAL_RATE_APPROVAL' ? <ShieldCheck size={18} /> : <Unlock size={18} />}
+                <span>
+                  {unlockOtpScope === 'FINAL_RATE_APPROVAL'
+                    ? 'Approved Rate List – Gmail OTP Verification'
+                    : 'Authorised Unlock – Gmail OTP Verification'}
+                </span>
               </div>
               <button
                 type="button"
@@ -13866,10 +13931,14 @@ export default function ManualTenderDashboard({
                   • <strong>Authorised Gmail ID:</strong>{' '}
                   <span style={{ color: '#4338ca', fontWeight: '900' }}>{AUTHORISED_UNLOCK_OTP_EMAIL}</span>
                 </div>
-                <div style={{ marginTop: '4px', color: '#15803d', fontWeight: '800', fontSize: '0.8rem' }}>
+                <div style={{ marginTop: '4px', color: unlockOtpError ? '#b91c1c' : '#15803d', fontWeight: '800', fontSize: '0.8rem' }}>
                   {unlockOtpSending
                     ? `⏳ Sending 6-Digit OTP to ${AUTHORISED_UNLOCK_OTP_EMAIL}...`
-                    : unlockOtpSentMsg || `✓ 6-Digit OTP sent to ${AUTHORISED_UNLOCK_OTP_EMAIL}`}
+                    : unlockOtpSentMsg
+                    ? unlockOtpSentMsg
+                    : unlockOtpError
+                    ? `✗ OTP could not be sent to ${AUTHORISED_UNLOCK_OTP_EMAIL}`
+                    : `⏳ Preparing OTP for ${AUTHORISED_UNLOCK_OTP_EMAIL}...`}
                 </div>
               </div>
 
@@ -13982,9 +14051,235 @@ export default function ManualTenderDashboard({
                       boxShadow: '0 3px 8px rgba(22, 163, 74, 0.25)',
                     }}
                   >
-                    ✓ Verify OTP &amp; Unlock
+                    {unlockOtpScope === 'FINAL_RATE_APPROVAL'
+                      ? '✓ Verify OTP & Approve Rate'
+                      : '✓ Verify OTP & Unlock'}
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL 1B: CENTRE-SCREEN ATTRACTIVE "RATE APPROVED SUCCESSFULLY!" MODAL (Auto-closes in 5s) ── */}
+      {rateApprovedModalData && (
+        <div
+          onClick={() => setRateApprovedModalData(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.68)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 10050,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            animation: 'ghvdmOverlayFadeIn 0.22s ease-out',
+          }}
+        >
+          <style>{`
+            @keyframes ghvdmOverlayFadeIn {
+              from { opacity: 0; }
+              to { opacity: 1; }
+            }
+            @keyframes ghvdmModalFadeScale {
+              from { opacity: 0; transform: scale(0.88) translateY(10px); }
+              to { opacity: 1; transform: scale(1) translateY(0); }
+            }
+            @keyframes ghvdmIconGlowPulse {
+              0%, 100% { box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.28), 0 0 24px rgba(16, 185, 129, 0.65); }
+              50% { box-shadow: 0 0 0 11px rgba(255, 255, 255, 0.18), 0 0 34px rgba(16, 185, 129, 0.9); }
+            }
+          `}</style>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rate-approved-modal-heading"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '520px',
+              background: 'linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%)',
+              borderRadius: '18px',
+              border: '2px solid #16a34a',
+              boxShadow: '0 25px 60px rgba(6, 78, 59, 0.38), 0 8px 24px rgba(0, 0, 0, 0.22)',
+              overflow: 'hidden',
+              animation: 'ghvdmModalFadeScale 0.28s cubic-bezier(0.16, 1, 0.3, 1)',
+              position: 'relative',
+            }}
+          >
+            {/* Top Emerald Green Gradient Banner */}
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #065f46 0%, #059669 52%, #10b981 100%)',
+                padding: '1.5rem 1.25rem 1.25rem',
+                textAlign: 'center',
+                position: 'relative',
+              }}
+            >
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setRateApprovedModalData(null)}
+                style={{
+                  position: 'absolute',
+                  top: '12px',
+                  right: '12px',
+                  width: '30px',
+                  height: '30px',
+                  borderRadius: '999px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.18)',
+                  color: '#ffffff',
+                  border: '1px solid rgba(255, 255, 255, 0.35)',
+                  fontSize: '0.95rem',
+                  fontWeight: '900',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                ✕
+              </button>
+
+              <div
+                style={{
+                  width: '62px',
+                  height: '62px',
+                  borderRadius: '999px',
+                  backgroundColor: '#ffffff',
+                  color: '#059669',
+                  margin: '0 auto 0.85rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  animation: 'ghvdmIconGlowPulse 2s ease-in-out infinite',
+                }}
+              >
+                <CheckCircle2 size={36} strokeWidth={2.6} />
+              </div>
+
+              <h2
+                id="rate-approved-modal-heading"
+                style={{
+                  margin: 0,
+                  color: '#ffffff',
+                  fontSize: '1.55rem',
+                  fontWeight: '900',
+                  letterSpacing: '-0.01em',
+                  textShadow: '0 2px 6px rgba(6, 78, 59, 0.35)',
+                }}
+              >
+                Rate Approved Successfully!
+              </h2>
+
+              <div
+                style={{
+                  display: 'inline-block',
+                  marginTop: '0.5rem',
+                  padding: '4px 16px',
+                  borderRadius: '999px',
+                  backgroundColor: 'rgba(6, 78, 59, 0.42)',
+                  border: '1px solid rgba(255, 255, 255, 0.32)',
+                  color: '#dcfce7',
+                  fontSize: '0.72rem',
+                  fontWeight: '900',
+                  letterSpacing: '0.08em',
+                  textTransform: 'uppercase',
+                }}
+              >
+                SUCCESSFULLY APPROVED
+              </div>
+            </div>
+
+            {/* Body Content */}
+            <div
+              style={{
+                padding: '1.25rem 1.5rem 1.35rem',
+                textAlign: 'center',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.85rem',
+              }}
+            >
+              <div
+                style={{
+                  color: '#065f46',
+                  fontSize: '1rem',
+                  fontWeight: '900',
+                }}
+              >
+                Approval Confirmation
+              </div>
+
+              <p
+                style={{
+                  margin: 0,
+                  color: '#14532d',
+                  fontSize: '0.9rem',
+                  fontWeight: '700',
+                  lineHeight: 1.5,
+                }}
+              >
+                The selected rate has been successfully approved and transferred to the Approved Rate List.
+              </p>
+
+              <div
+                style={{
+                  backgroundColor: '#dcfce7',
+                  border: '1.5px solid #86efac',
+                  borderRadius: '10px',
+                  padding: '0.65rem 1rem',
+                  color: '#166534',
+                  fontSize: '0.88rem',
+                  fontWeight: '900',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                }}
+              >
+                <span>✓ Rate Saved Successfully</span>
+                {rateApprovedModalData.itemCount ? (
+                  <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#15803d' }}>
+                    ({rateApprovedModalData.itemCount} Items • {rateApprovedModalData.referenceNo})
+                  </span>
+                ) : null}
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.75rem',
+                  marginTop: '0.2rem',
+                  paddingTop: '0.7rem',
+                  borderTop: '1px solid #dcfce7',
+                }}
+              >
+                <span style={{ color: '#64748b', fontSize: '0.76rem', fontWeight: '700' }}>
+                  Approval Completed • Auto-closes in 5s
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRateApprovedModalData(null)}
+                  style={{
+                    background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '0.45rem 1.15rem',
+                    fontWeight: '800',
+                    fontSize: '0.82rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 8px rgba(5, 150, 105, 0.28)',
+                  }}
+                >
+                  Close
+                </button>
               </div>
             </div>
           </div>

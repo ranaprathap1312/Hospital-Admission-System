@@ -1819,7 +1819,7 @@ export default async function handler(req, res) {
         );
 
         // If approved, automatically sync items into approved_rate_master
-        if (wfStatus.toUpperCase() === 'APPROVED') {
+        if (['APPROVED', 'APPROVED_COMPARATIVE_STATEMENT'].includes(wfStatus.toUpperCase())) {
           const parsedItems = safeJsonParse(itemsJson, []);
           await upsertApprovedRateItemsIntoMaster(
             parsedItems,
@@ -1874,7 +1874,7 @@ export default async function handler(req, res) {
         // Auto-backfill any approved comparative files from tender_assistant_comparative_files
         try {
           const taQ = await db.query(
-            `SELECT reference_no, quotation_period, items_json FROM tender_assistant_comparative_files WHERE UPPER(workflow_status) = 'APPROVED'`
+            `SELECT reference_no, quotation_period, items_json FROM tender_assistant_comparative_files WHERE UPPER(workflow_status) IN ('APPROVED', 'APPROVED_COMPARATIVE_STATEMENT')`
           );
           for (const tr of taQ.rows) {
             const tItems = safeJsonParse(tr.items_json, []);
