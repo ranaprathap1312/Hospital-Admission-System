@@ -141,6 +141,121 @@ export default function ManualTenderDashboard({
 }) {
   const [liveStorageTick, setLiveStorageTick] = useState(0);
 
+  // One-time scoped correction STRICTLY for E-Tender Reference No. "02":
+  // Replace C944 (KARPAGA GANAPATHY MEDICALS, VRIDHACHALAM) -> C907 (SRI KARPAGAVINAYAGA AGENCY, GH ROAD VIRUDHACHALAM, srikarpaka@gmail.com)
+  // Does NOT touch Company Master or any other E-Tender records; retains all rates, items, and documents.
+  useEffect(() => {
+    const MIGRATION_KEY = 'ghvdm_ref02_c944_to_c907_migrated_v1';
+    if (localStorage.getItem(MIGRATION_KEY) === 'done') return;
+    try {
+      const OLD_NAME_RE = /KARPAGA\s+GANAPATHY\s+MEDICALS/gi;
+      const NEW_NAME = 'SRI KARPAGAVINAYAGA AGENCY';
+      const NEW_ADDR = 'GH ROAD VIRUDHACHALAM';
+      const NEW_EMAIL = 'srikarpaka@gmail.com';
+      const NEW_CODE = 'C907';
+
+      const isRef02 = (obj) => {
+        if (!obj || typeof obj !== 'object') return false;
+        const ref = String(obj.referenceNo || obj.originalRefNo || obj.tenderFileNo || obj.refNo || '').trim();
+        return ref === '02' || ref.startsWith('02 ') || ref.startsWith('02—') || ref.startsWith('02 —');
+      };
+
+      const patchCompanyObj = (c) => {
+        if (!c || typeof c !== 'object') return c;
+        const nm = String(c.companyName || c.name || '').toUpperCase();
+        const cd = String(c.companyCode || c.code || '').toUpperCase();
+        if (nm.includes('KARPAGA GANAPATHY') || cd === 'C944') {
+          return {
+            ...c,
+            companyCode: NEW_CODE,
+            code: NEW_CODE,
+            companyName: NEW_NAME,
+            name: NEW_NAME,
+            companyAddress: NEW_ADDR,
+            address: NEW_ADDR,
+            companyEmail: NEW_EMAIL,
+            email: NEW_EMAIL,
+            emailId: NEW_EMAIL,
+            gstin: ''
+          };
+        }
+        return c;
+      };
+
+      const patchRef02Record = (rec) => {
+        if (!rec || typeof rec !== 'object') return rec;
+        const next = { ...rec };
+        if (Array.isArray(next.companies)) next.companies = next.companies.map(patchCompanyObj);
+        if (Array.isArray(next.eligibleCompanies)) next.eligibleCompanies = next.eligibleCompanies.map(patchCompanyObj);
+        if (Array.isArray(next.selectedCompanies)) next.selectedCompanies = next.selectedCompanies.map(patchCompanyObj);
+        if (typeof next.selectedCompany === 'string' && OLD_NAME_RE.test(next.selectedCompany)) {
+          next.selectedCompany = next.selectedCompany.replace(OLD_NAME_RE, NEW_NAME);
+        }
+        if (typeof next.recommendedCompany === 'string' && OLD_NAME_RE.test(next.recommendedCompany)) {
+          next.recommendedCompany = next.recommendedCompany.replace(OLD_NAME_RE, NEW_NAME);
+        }
+        if (Array.isArray(next.items)) {
+          next.items = next.items.map((it) => {
+            if (!it || typeof it !== 'object') return it;
+            const copy = { ...it };
+            if (typeof copy.selectedCompany === 'string' && OLD_NAME_RE.test(copy.selectedCompany)) {
+              copy.selectedCompany = copy.selectedCompany.replace(OLD_NAME_RE, NEW_NAME);
+            }
+            if (typeof copy.l1Company === 'string' && OLD_NAME_RE.test(copy.l1Company)) {
+              copy.l1Company = copy.l1Company.replace(OLD_NAME_RE, NEW_NAME);
+            }
+            return copy;
+          });
+        }
+        return next;
+      };
+
+      let changedAny = false;
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key) continue;
+        // Skip Company Master keys so C944 and C907 in Company Master are never modified
+        if (/company_master|company_override|companies_master/i.test(key)) continue;
+        if (!/tender|quotation|approved_rate/i.test(key)) continue;
+        const raw = localStorage.getItem(key);
+        if (!raw || !raw.includes('KARPAGA GANAPATHY')) continue;
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            const updated = parsed.map((item) => (isRef02(item) ? patchRef02Record(patchCompanyObj(item)) : item));
+            const out = JSON.stringify(updated);
+            if (out !== raw) {
+              localStorage.setItem(key, out);
+              changedAny = true;
+            }
+          } else if (parsed && typeof parsed === 'object') {
+            let objChanged = false;
+            const updatedObj = { ...parsed };
+            Object.keys(updatedObj).forEach((k) => {
+              const val = updatedObj[k];
+              if (k === '02' || isRef02(val)) {
+                const patched = Array.isArray(val) ? val.map(patchCompanyObj) : patchRef02Record(val);
+                if (JSON.stringify(patched) !== JSON.stringify(val)) {
+                  updatedObj[k] = patched;
+                  objChanged = true;
+                }
+              }
+            });
+            if (objChanged) {
+              localStorage.setItem(key, JSON.stringify(updatedObj));
+              changedAny = true;
+            }
+          }
+        } catch {}
+      }
+
+      localStorage.setItem(MIGRATION_KEY, 'done');
+      if (changedAny) {
+        setLiveStorageTick((t) => t + 1);
+      }
+    } catch {}
+  }, []);
+
   // Filter non-indent requirements (including newly generated & saved Reference Numbers, excluding rejected/deleted references)
   const eligibleRequirements = useMemo(() => {
     const combinedRaw = [...(forwardedTendersList || [])];

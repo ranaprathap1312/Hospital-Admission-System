@@ -3,8 +3,11 @@ package com.example.demo.controller;
 import com.example.demo.entity.*;
 import com.example.demo.repository.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -45,6 +48,50 @@ public class QuotationDateAndAuditController {
 
     @Value("${spring.datasource.url:}")
     private String datasourceUrl;
+
+    @Autowired(required = false)
+    private JdbcTemplate jdbcTemplate;
+
+    // One-time idempotent data correction STRICTLY for E-Tender Reference No. "02":
+    // Replace C944 (KARPAGA GANAPATHY MEDICALS) -> C907 (SRI KARPAGAVINAYAGA AGENCY, GH ROAD VIRUDHACHALAM, srikarpaka@gmail.com)
+    // Does NOT modify Company Master (company_details) or any other E-Tender records.
+    @PostConstruct
+    public void migrateRef02CompanyC944ToC907() {
+        if (jdbcTemplate == null) return;
+        final String NEW_NAME = "SRI KARPAGAVINAYAGA AGENCY";
+        final String NEW_ADDR = "GH ROAD VIRUDHACHALAM";
+        final String NEW_EMAIL = "srikarpaka@gmail.com";
+        final String NEW_CODE = "C907";
+        try {
+            jdbcTemplate.update(
+                "UPDATE quotation_company_list "
+                + "SET company_name = ?, company_address = ?, company_email = ? "
+                + "WHERE reference_no = '02' AND (UPPER(company_name) LIKE '%KARPAGA GANAPATHY%' OR UPPER(company_id) = 'C944')",
+                NEW_NAME, NEW_ADDR, NEW_EMAIL
+            );
+        } catch (Exception ignored) {}
+
+        // Update optional snapshot / pdf columns on quotation_company_list for Ref 02 if present
+        String[] qcExtraSqls = new String[] {
+            "UPDATE quotation_company_list SET enclosure_snapshot_json = REPLACE(REPLACE(enclosure_snapshot_json, 'KARPAGA GANAPATHY MEDICALS', '" + NEW_NAME + "'), 'C944', '" + NEW_CODE + "') WHERE reference_no = '02' AND enclosure_snapshot_json LIKE '%KARPAGA GANAPATHY%'",
+            "UPDATE quotation_company_list SET pdf_file_path = REPLACE(pdf_file_path, 'KARPAGA_GANAPATHY_MEDICALS', 'SRI_KARPAGAVINAYAGA_AGENCY') WHERE reference_no = '02' AND pdf_file_path LIKE '%KARPAGA_GANAPATHY%'",
+            "UPDATE quotation_company_list SET gstin = '' WHERE reference_no = '02' AND UPPER(company_name) = '" + NEW_NAME + "' AND gstin LIKE '%ABDFK5484%'",
+            "UPDATE tender_assistant_files SET eligible_companies_json = REPLACE(REPLACE(REPLACE(eligible_companies_json, 'KARPAGA GANAPATHY MEDICALS', '" + NEW_NAME + "'), 'C944', '" + NEW_CODE + "'), '\"companyAddress\":\"VRIDHACHALAM\"', '\"companyAddress\":\"" + NEW_ADDR + "\"') WHERE reference_no = '02' AND eligible_companies_json LIKE '%KARPAGA GANAPATHY%'",
+            "UPDATE tender_assistant_files SET quotation_rates_json = REPLACE(REPLACE(quotation_rates_json, 'KARPAGA GANAPATHY MEDICALS', '" + NEW_NAME + "'), 'C944', '" + NEW_CODE + "') WHERE reference_no = '02' AND quotation_rates_json LIKE '%KARPAGA GANAPATHY%'",
+            "UPDATE tender_assistant_files SET comparative_statement_json = REPLACE(REPLACE(comparative_statement_json, 'KARPAGA GANAPATHY MEDICALS', '" + NEW_NAME + "'), 'C944', '" + NEW_CODE + "') WHERE reference_no = '02' AND comparative_statement_json LIKE '%KARPAGA GANAPATHY%'",
+            "UPDATE tender_assistant_files SET supply_order_json = REPLACE(REPLACE(supply_order_json, 'KARPAGA GANAPATHY MEDICALS', '" + NEW_NAME + "'), 'C944', '" + NEW_CODE + "') WHERE reference_no = '02' AND supply_order_json LIKE '%KARPAGA GANAPATHY%'",
+            "UPDATE e_tender_requirements SET selected_companies_json = REPLACE(REPLACE(selected_companies_json, 'KARPAGA GANAPATHY MEDICALS', '" + NEW_NAME + "'), 'C944', '" + NEW_CODE + "') WHERE reference_no = '02' AND selected_companies_json LIKE '%KARPAGA GANAPATHY%'",
+            "UPDATE approved_rate_master SET selected_company = '" + NEW_NAME + "' WHERE reference_no = '02' AND UPPER(selected_company) LIKE '%KARPAGA GANAPATHY%'",
+            "UPDATE approved_rate_master SET company_name = '" + NEW_NAME + "' WHERE reference_no = '02' AND UPPER(company_name) LIKE '%KARPAGA GANAPATHY%'",
+            "UPDATE supply_orders SET vendor_name = '" + NEW_NAME + "' WHERE reference_no = '02' AND UPPER(vendor_name) LIKE '%KARPAGA GANAPATHY%'",
+            "UPDATE quotation_received SET vendor_name = '" + NEW_NAME + "' WHERE reference_no = '02' AND UPPER(vendor_name) LIKE '%KARPAGA GANAPATHY%'"
+        };
+        for (String sql : qcExtraSqls) {
+            try {
+                jdbcTemplate.update(sql);
+            } catch (Exception ignored) {}
+        }
+    }
 
     public QuotationDateAndAuditController(
             QuotationDateSettingsRepository dateSettingsRepo,
