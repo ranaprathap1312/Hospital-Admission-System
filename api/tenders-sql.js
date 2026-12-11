@@ -1645,7 +1645,7 @@ export default async function handler(req, res) {
       const cancelledRefs = new Set();
       try {
         const regQ = await db.query(
-          `SELECT reference_no FROM quotation_global_serial_registry
+          `SELECT reference_no FROM etender_global_serial_registry
            WHERE UPPER(COALESCE(status, '')) IN ('CANCELLED', 'REJECTED_DELETED')`
         );
         for (const row of regQ.rows) {
@@ -1897,7 +1897,7 @@ export default async function handler(req, res) {
                WHERE LOWER(reference_no) = LOWER($1)
                  AND LOWER(reference_no) NOT IN (
                    SELECT LOWER(SPLIT_PART(reference_no, ' Dated:', 1))
-                   FROM quotation_global_serial_registry
+                   FROM etender_global_serial_registry
                    WHERE UPPER(COALESCE(status, '')) IN ('CANCELLED', 'REJECTED_DELETED')
                  )
                ORDER BY id ASC`,
@@ -1907,7 +1907,7 @@ export default async function handler(req, res) {
               `SELECT * FROM approved_rate_master
                WHERE LOWER(reference_no) NOT IN (
                  SELECT LOWER(SPLIT_PART(reference_no, ' Dated:', 1))
-                 FROM quotation_global_serial_registry
+                 FROM etender_global_serial_registry
                  WHERE UPPER(COALESCE(status, '')) IN ('CANCELLED', 'REJECTED_DELETED')
                )
                ORDER BY id ASC`
