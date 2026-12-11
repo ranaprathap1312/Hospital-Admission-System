@@ -1897,6 +1897,22 @@ export default async function handler(req, res) {
           items: allQ.rows.map(formatApprovedRateRow),
         });
       }
+
+      if (req.method === 'DELETE') {
+        const refToDelete = String(req.query?.referenceNo || body?.referenceNo || '').trim();
+        if (!refToDelete) {
+          return res.status(400).json({ success: false, error: 'referenceNo is required' });
+        }
+        const delQ = await db.query(
+          `DELETE FROM approved_rate_master WHERE LOWER(reference_no) = LOWER($1) RETURNING id`,
+          [refToDelete]
+        );
+        return res.status(200).json({
+          success: true,
+          referenceNo: refToDelete,
+          deletedCount: delQ.rowCount || 0,
+        });
+      }
     }
 
     // 9. Quotation Date Settings (`quotation_date_settings` & `quotation_references`)
