@@ -414,16 +414,28 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       // Save local override so all dashboards reflect updates immediately
       saveLocalCompanyOverride(payload);
 
-      const endpoint = (isEditing && formData.id)
-        ? `${API_BASE_URL}/api/companies/${formData.id}`
+      const numericId = Number(formData.id);
+      const hasValidNumericId = isEditing && Number.isInteger(numericId) && numericId > 0;
+      const endpoint = hasValidNumericId
+        ? `${API_BASE_URL}/api/companies/${numericId}`
         : `${API_BASE_URL}/api/companies`;
-      const method = (isEditing && formData.id) ? 'PUT' : 'POST';
+      const method = hasValidNumericId ? 'PUT' : 'POST';
 
-      const res = await fetch(endpoint, {
+      let res = await fetch(endpoint, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
+
+      if (res.status === 404 && method === 'PUT') {
+        const postPayload = { ...payload };
+        delete postPayload.id;
+        res = await fetch(`${API_BASE_URL}/api/companies`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(postPayload)
+        });
+      }
 
       const data = await res.json().catch(() => ({}));
 

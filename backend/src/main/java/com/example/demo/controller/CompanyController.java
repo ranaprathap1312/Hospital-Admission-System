@@ -492,15 +492,30 @@ public class CompanyController {
 
     @PutMapping("/{id}")
     public ResponseEntity<?> updateCompanyById(@PathVariable Long id, @RequestBody Company company) {
-        Optional<Company> opt = companyRepository.findById(id);
-        if (opt.isEmpty()) {
-            return ResponseEntity.status(404).body(Map.of("success", false, "message", "Company not found"));
-        }
-        Company existing = opt.get();
         List<Company> allCompanies = companyRepository.findAll();
+        Optional<Company> opt = companyRepository.findById(id);
+
+        // Fallback 1: match by companyCode (e.g. C907) if numeric id differs from local/merged list
+        if (opt.isEmpty() && company.getCompanyCode() != null && !company.getCompanyCode().isBlank()) {
+            String targetCode = company.getCompanyCode().trim().toUpperCase();
+            opt = allCompanies.stream()
+                .filter(c -> c.getCompanyCode() != null && c.getCompanyCode().trim().equalsIgnoreCase(targetCode))
+                .findFirst();
+        }
+        // Fallback 2: match by exact company name (case-insensitive)
+        if (opt.isEmpty() && company.getName() != null && !company.getName().isBlank()) {
+            String targetName = company.getName().trim().toUpperCase();
+            opt = allCompanies.stream()
+                .filter(c -> c.getName() != null && c.getName().trim().equalsIgnoreCase(targetName))
+                .findFirst();
+        }
+
+        // Fallback 3: if company came from merged/local list and does not yet exist in PostgreSQL, create it directly
+        Company existing = opt.orElseGet(Company::new);
+        Long effectiveId = existing.getId();
 
         Company toValidate = new Company();
-        toValidate.setId(id);
+        toValidate.setId(effectiveId);
         toValidate.setCompanyCode(company.getCompanyCode() != null && !company.getCompanyCode().isBlank() ? company.getCompanyCode().trim().toUpperCase() : existing.getCompanyCode());
         toValidate.setName(company.getName() != null && !company.getName().trim().isEmpty() ? company.getName().trim().toUpperCase() : existing.getName());
         toValidate.setAddress(company.getAddress() != null ? company.getAddress().trim().toUpperCase() : existing.getAddress());
@@ -508,7 +523,7 @@ public class CompanyController {
         toValidate.setBankAccountNumber(company.getBankAccountNumber() != null ? company.getBankAccountNumber().trim() : existing.getBankAccountNumber());
         toValidate.setIfscCode(company.getIfscCode() != null ? company.getIfscCode().trim().toUpperCase() : existing.getIfscCode());
         toValidate.setBankName(company.getBankName() != null ? company.getBankName().trim().toUpperCase() : existing.getBankName());
-        String validationError = validateCompanyMandatoryAndUnique(toValidate, allCompanies, id);
+        String validationError = validateCompanyMandatoryAndUnique(toValidate, allCompanies, effectiveId);
         if (validationError != null) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", validationError));
         }
