@@ -439,14 +439,25 @@ export default function ManualTenderDashboard({
   }, [syncedApprovedState]);
 
   const handlePermanentSaveApprovedRateMaster = async () => {
-    const items = syncedApprovedState?.allApprovedItems || [];
+    // Enforce Lock Function: Require at least one Locked quotation record before Permanent Save
+    const hasLockedRef =
+      Object.values(manualTendersMap || {}).some((r) => r && (r.isLocked || r.lockStatus)) ||
+      (Array.isArray(sqlTaFiles) && sqlTaFiles.some((f) => f && (f.lockStatus || f.lock_status)));
+    if (!hasLockedRef) {
+      showToast('🔒 Lock Required: Please Lock the Comparative Statement first before Permanent Save.');
+      return;
+    }
+    const items = (syncedApprovedState?.allApprovedItems || []).filter((it) => {
+      const rateNum = Number(it?.approvedRate ?? it?.lowestRate ?? 0);
+      return Number.isFinite(rateNum) && rateNum > 0;
+    });
     try {
       localStorage.setItem('ghvdm_approved_rate_master_v1', JSON.stringify(items));
       localStorage.setItem('ghvdm_approved_rate_permanent_vault_v1', JSON.stringify(items));
       await syncApprovedRateMasterToSql(items, items[0]?.referenceNo || 'R.No:001/Quotation/M1/2026');
     } catch {}
     showToast(
-      `🔒 Approved Rate List (${syncedApprovedState?.totalApprovedReferenceCount || 0} Refs • ${items.length} Items) நிரந்தரமாக PostgreSQL Database மற்றும் Local Vault-ல் பத்திரமாக சேமிக்கப்பட்டது!`
+      `🔒 Approved Rate List (${syncedApprovedState?.totalApprovedReferenceCount || 0} Refs • ${items.length} Items) permanently saved to PostgreSQL Database & Local Vault!`
     );
   };
 

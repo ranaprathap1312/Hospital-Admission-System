@@ -91,6 +91,112 @@ public class QuotationDateAndAuditController {
                 jdbcTemplate.update(sql);
             } catch (Exception ignored) {}
         }
+
+        // One-time restoration for R.No:069/Quotation/DU/2026 (only if currently corrupted with MEDI GLOBE test values 2, 3, 4)
+        restoreRef069IfCorrupted();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void restoreRef069IfCorrupted() {
+        final String REF069 = "R.No:069/Quotation/DU/2026";
+        try {
+            Optional<TenderAssistantFile> tfOpt = taFileRepo.findByReferenceNo(REF069);
+            if (tfOpt.isEmpty()) return;
+            TenderAssistantFile tf = tfOpt.get();
+            String curItems = tf.getItemsAndRatesJson() != null ? tf.getItemsAndRatesJson() : "";
+            String curComps = tf.getEligibleCompaniesJson() != null ? tf.getEligibleCompaniesJson() : "";
+            boolean isCorrupted = curComps.contains("MEDI GLOBE")
+                    || (tf.getRemarks() != null && tf.getRemarks().contains("Quick Save (MEDI GLOBE SYSTEMS)"));
+            if (!isCorrupted) return;
+
+            // 1. Remove extra MEDI GLOBE SYSTEMS (COMP-001) from quotation_company_list for Ref 069 ONLY
+            try {
+                jdbcTemplate.update(
+                    "DELETE FROM quotation_company_list WHERE reference_no = ? AND UPPER(company_name) LIKE '%MEDI GLOBE%'",
+                    REF069
+                );
+            } catch (Exception ignored) {}
+
+            // 2. Keep the exact 4 original companies in order (Company 1..4)
+            List<Map<String, Object>> restoredComps = new ArrayList<>();
+            List<Map<String, Object>> existingComps = Collections.emptyList();
+            try {
+                if (!curComps.isBlank()) {
+                    existingComps = objectMapper.readValue(curComps, List.class);
+                }
+            } catch (Exception ignored) {}
+
+            int slot = 1;
+            for (Map<String, Object> c : existingComps) {
+                String nm = String.valueOf(c.getOrDefault("companyName", c.getOrDefault("name", ""))).toUpperCase();
+                if (nm.contains("MEDI GLOBE")) continue;
+                Map<String, Object> copy = new LinkedHashMap<>(c);
+                copy.put("label", "Company " + slot);
+                copy.put("companySlotLabel", "Company " + slot);
+                restoredComps.add(copy);
+                slot++;
+            }
+
+            // 3. Verified original 4-company rates from saved Comparative Statement (Screenshot 2)
+            // Columns: [MEDI SAGAR (COMP-002), SRI RAJAIYAN (COMP-003), Visrutha (COMP-004), MEDI SEARCH (COMP-011)]
+            Object[][] verifiedRows = new Object[][] {
+                { 1,  "Dialyzer F7",               "955",  "966",   "274",  "954",  274.0,   "COMP-004", "Visrutha Health Care Pvt Ltd" },
+                { 2,  "Blood Line Set",            "113",  "108",   "96",   "112",  96.0,    "COMP-004", "Visrutha Health Care Pvt Ltd" },
+                { 3,  "Acid Concentrate for HD",   "381",  "21.60", "",     "379",  21.60,   "COMP-003", "SRI RAJAIYAN AGENCIES, TRICHY" },
+                { 4,  "Bicarbonate Powder for HD", "44",   "45.60", "",     "42",   42.0,    "COMP-011", "MEDI SEARCH" },
+                { 5,  "Transducer Protector",      "13",   "6.60",  "",     "11",   6.60,    "COMP-003", "SRI RAJAIYAN AGENCIES, TRICHY" },
+                { 6,  "Citrosterile Solution",     "3989", "3480",  "1550", "3988", 1550.0,  "COMP-004", "Visrutha Health Care Pvt Ltd" },
+                { 7,  "Bleach Solution 5%",        "351",  "204",   "",     "349",  204.0,   "COMP-003", "SRI RAJAIYAN AGENCIES, TRICHY" },
+                { 8,  "Diasafe Filter",            "5282", "5340",  "",     "5280", 5280.0,  "COMP-011", "MEDI SEARCH" },
+                { 9,  "Formalin Solution",         "492",  "348",   "",     "490",  348.0,   "COMP-003", "SRI RAJAIYAN AGENCIES, TRICHY" },
+                { 10, "H₂O₂ Solution",             "493",  "348",   "",     "490",  348.0,   "COMP-003", "SRI RAJAIYAN AGENCIES, TRICHY" },
+                { 11, "Puristeril Solution",       "9902", "",      "",     "",     9902.0,  "COMP-002", "MEDI SAGAR" },
+                { 12, "Renacid Disinfectant",      "6901", "",      "",     "",     6901.0,  "COMP-002", "MEDI SAGAR" },
+                { 13, "AV Fistula Needle 16G",     "13.99","",      "",     "",     13.99,   "COMP-002", "MEDI SAGAR" },
+                { 14, "AV Fistula Needle 17G",     "1",    "",      "",     "",     1.0,     "COMP-002", "MEDI SAGAR" }
+            };
+
+            List<Map<String, Object>> restoredItems = new ArrayList<>();
+            for (Object[] r : verifiedRows) {
+                int slNo = (Integer) r[0];
+                String itemName = (String) r[1];
+                Map<String, Object> rates = new LinkedHashMap<>();
+                rates.put("COMP-002", r[2]);
+                rates.put("COMP-003", r[3]);
+                rates.put("COMP-004", r[4]);
+                rates.put("COMP-011", r[5]);
+
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("id", "ti-ref069-" + slNo);
+                item.put("slNo", slNo);
+                item.put("itemName", itemName);
+                item.put("unit", "No");
+                item.put("requiredQty", 1);
+                item.put("tnmscRate", 0);
+                item.put("oldRate", 0);
+                item.put("companyRates", rates);
+                item.put("lowestRate", r[6]);
+                item.put("selectedCompanyId", r[7]);
+                item.put("selectedCompanyName", r[8]);
+                item.put("lineLowestTotal", r[6]);
+                restoredItems.add(item);
+
+                // Update approved_rate_master row for this item & Ref 069
+                try {
+                    jdbcTemplate.update(
+                        "UPDATE approved_rate_master SET approved_rate = ?, company_name = ? WHERE reference_no = ? AND item_name = ?",
+                        r[6], r[8], REF069, itemName
+                    );
+                } catch (Exception ignored) {}
+            }
+
+            tf.setEligibleCompaniesJson(objectMapper.writeValueAsString(restoredComps));
+            tf.setItemsAndRatesJson(objectMapper.writeValueAsString(restoredItems));
+            tf.setRemarks("Restored verified 4-company Comparative Statement rates for " + REF069);
+            taFileRepo.save(tf);
+        } catch (Exception e) {
+            System.err.println("Ref 069 restore warning: " + e.getMessage());
+        }
     }
 
     public QuotationDateAndAuditController(
@@ -1345,8 +1451,93 @@ public class QuotationDateAndAuditController {
         tf.setSavedBy(String.valueOf(body.getOrDefault("savedBy", "Tender Assistant")));
         tf.setRemarks(String.valueOf(body.getOrDefault("remarks", "")));
         try {
-            tf.setEligibleCompaniesJson(objectMapper.writeValueAsString(body.getOrDefault("companies", Collections.emptyList())));
-            tf.setItemsAndRatesJson(objectMapper.writeValueAsString(body.getOrDefault("items", Collections.emptyList())));
+            Object rawCompanies = body.getOrDefault("companies", Collections.emptyList());
+            Object rawItems = body.getOrDefault("items", Collections.emptyList());
+            boolean allowEmptyOverwrite = Boolean.TRUE.equals(body.get("allowEmptyOverwrite"));
+
+            // NON-DESTRUCTIVE MERGE: Never overwrite existing positive saved company rates with "" or 0 during Quick Save / partial sync!
+            if (!allowEmptyOverwrite && rawItems instanceof List<?> incomingList && tf.getItemsAndRatesJson() != null && !tf.getItemsAndRatesJson().isBlank()) {
+                try {
+                    @SuppressWarnings("unchecked")
+                    List<Map<String, Object>> existingList = objectMapper.readValue(tf.getItemsAndRatesJson(), List.class);
+                    Map<String, Map<String, Object>> existingByKey = new HashMap<>();
+                    for (Map<String, Object> ex : existingList) {
+                        if (ex == null) continue;
+                        String nameKey = String.valueOf(ex.getOrDefault("itemName", "")).trim().toLowerCase();
+                        if (!nameKey.isEmpty()) existingByKey.put(nameKey, ex);
+                    }
+                    Map<String, String> activeCompNames = new LinkedHashMap<>();
+                    if (rawCompanies instanceof List<?> cList) {
+                        for (Object co : cList) {
+                            if (co instanceof Map<?, ?> cm) {
+                                String cid = String.valueOf(cm.get("companyId") != null ? cm.get("companyId") : cm.get("id")).trim();
+                                String cname = String.valueOf(cm.get("companyName") != null ? cm.get("companyName") : cm.get("name")).trim();
+                                if (!cid.isEmpty() && !cid.equals("null")) activeCompNames.put(cid, cname);
+                            }
+                        }
+                    }
+                    List<Object> mergedItems = new ArrayList<>();
+                    for (Object incObj : incomingList) {
+                        if (!(incObj instanceof Map<?, ?> incRaw)) {
+                            mergedItems.add(incObj);
+                            continue;
+                        }
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> incItem = new LinkedHashMap<>((Map<String, Object>) incRaw);
+                        String nameKey = String.valueOf(incItem.getOrDefault("itemName", "")).trim().toLowerCase();
+                        Map<String, Object> exItem = existingByKey.get(nameKey);
+                        if (exItem != null && exItem.get("companyRates") instanceof Map<?, ?> exRatesRaw) {
+                            Map<String, Object> mergedRates = new LinkedHashMap<>();
+                            if (incItem.get("companyRates") instanceof Map<?, ?> incRatesRaw) {
+                                incRatesRaw.forEach((k, v) -> mergedRates.put(String.valueOf(k), v));
+                            }
+                            exRatesRaw.forEach((k, oldVal) -> {
+                                String key = String.valueOf(k);
+                                String oldStr = oldVal != null ? String.valueOf(oldVal).trim() : "";
+                                double oldNum = 0;
+                                try { oldNum = Double.parseDouble(oldStr); } catch (Exception ignored) {}
+                                Object curVal = mergedRates.get(key);
+                                String curStr = curVal != null ? String.valueOf(curVal).trim() : "";
+                                double curNum = 0;
+                                try { curNum = Double.parseDouble(curStr); } catch (Exception ignored) {}
+                                if (oldNum > 0 && curNum <= 0) {
+                                    mergedRates.put(key, oldStr);
+                                }
+                            });
+                            incItem.put("companyRates", mergedRates);
+
+                            Double bestRate = null;
+                            String bestCompId = null;
+                            String bestCompName = "—";
+                            for (Map.Entry<String, Object> re : mergedRates.entrySet()) {
+                                if (!activeCompNames.isEmpty() && !activeCompNames.containsKey(re.getKey())) continue;
+                                double rv = 0;
+                                try { rv = Double.parseDouble(String.valueOf(re.getValue()).trim()); } catch (Exception ignored) {}
+                                if (rv > 0 && (bestRate == null || rv < bestRate)) {
+                                    bestRate = rv;
+                                    bestCompId = re.getKey();
+                                    bestCompName = activeCompNames.getOrDefault(re.getKey(), re.getKey());
+                                }
+                            }
+                            if (bestRate != null) {
+                                incItem.put("lowestRate", bestRate);
+                                incItem.put("selectedCompanyId", bestCompId);
+                                incItem.put("selectedCompanyName", bestCompName);
+                                double qty = 1;
+                                try { qty = Double.parseDouble(String.valueOf(incItem.getOrDefault("requiredQty", 1))); } catch (Exception ignored) {}
+                                incItem.put("lineLowestTotal", bestRate * (qty > 0 ? qty : 1));
+                            }
+                        }
+                        mergedItems.add(incItem);
+                    }
+                    rawItems = mergedItems;
+                } catch (Exception mergeEx) {
+                    System.err.println("Non-destructive rate merge warning: " + mergeEx.getMessage());
+                }
+            }
+
+            tf.setEligibleCompaniesJson(objectMapper.writeValueAsString(rawCompanies));
+            tf.setItemsAndRatesJson(objectMapper.writeValueAsString(rawItems));
         } catch (Exception ignored) {}
 
         TenderAssistantFile saved = taFileRepo.save(tf);
