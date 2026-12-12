@@ -4588,7 +4588,7 @@ export default function ETenderSystemPage() {
   };
 
   // Build Official Indent Letter HTML + Metadata from items/tender object or current form state
-  const buildIndentLetterHtmlAndMeta = (customItems = null, customTender = null) => {
+  const buildIndentLetterHtmlAndMeta = (customItems = null, customTender = null, supplyOrderOverrides = null) => {
     const itemsList =
       Array.isArray(customItems) && customItems.length > 0
         ? customItems
@@ -4699,7 +4699,11 @@ export default function ETenderSystemPage() {
       const qPeriodText =
         Array.from(grp.quotationPeriods).join(', ') ||
         `${currentAutoQuarterKey} – ${getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)}`;
-      const cleanRNo = String(indentRefHeader || '').replace(/^R\.?\s*No\.?[:.\s]*/i, '').trim() || indentRefHeader;
+      const overrideRNo = String(supplyOrderOverrides?.supplyOrderRefNo || '').trim();
+      const overrideDate = String(supplyOrderOverrides?.supplyOrderDate || '').trim();
+      const rawSupplyRNo = overrideRNo || indentRefHeader;
+      const cleanRNo = String(rawSupplyRNo || '').replace(/^R\.?\s*No\.?[:.\s]*/i, '').trim() || rawSupplyRNo;
+      const supplyDateSlash = overrideDate || displayDateSlash;
 
       return `
   <div class="page-box">
@@ -4716,7 +4720,7 @@ export default function ETenderSystemPage() {
 
     <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-top:2px solid #0b235a; border-bottom:2px solid #0b235a; font-weight:900; font-size:15.5px; color:#0f172a; margin-bottom:16px;">
       <span>R.No.: ${escHtml(cleanRNo)}</span>
-      <span>Date: ${escHtml(displayDateSlash)}</span>
+      <span>Date: ${escHtml(supplyDateSlash)}</span>
     </div>
 
     <table style="width:100%; border-collapse:collapse; font-size:15px; margin-bottom:14px; color:#0f172a;">
@@ -21583,18 +21587,20 @@ export default function ETenderSystemPage() {
                     setWmoViewingPdfLetter(savedRec || built);
                   }
                 }}
-                onGenerateSupplierOrders={(tenderObj) => {
+                onGenerateSupplierOrders={(tenderObj, supplyOrderOverrides = null) => {
                   if (!tenderObj) return;
-                  const built = buildIndentLetterHtmlAndMeta(tenderObj.items, tenderObj);
+                  const built = buildIndentLetterHtmlAndMeta(tenderObj.items, tenderObj, supplyOrderOverrides);
                   const supplyLetters = built?.supplierSupplyLetters || [];
                   if (supplyLetters.length === 0) {
                     showToast('⚠️ No approved supplier items found for this Indent Reference Number.');
                     return;
                   }
-                  const combinedSupplyHtml = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><title>Supplier Supply Orders - ${built.referenceNo}</title></head><body>${supplyLetters.map((l) => l.pageBoxHtml).join('\n')}</body></html>`;
+                  const displaySupplyRef = String(supplyOrderOverrides?.supplyOrderRefNo || built.referenceNo || '').trim();
+                  const displaySupplyDate = String(supplyOrderOverrides?.supplyOrderDate || built.letterDate || '').trim();
+                  const combinedSupplyHtml = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><title>Supplier Supply Orders - ${displaySupplyRef}</title></head><body>${supplyLetters.map((l) => l.pageBoxHtml).join('\n')}</body></html>`;
                   setCompanyWiseLettersModalData({
-                    referenceNo: built.referenceNo,
-                    letterDate: built.letterDate,
+                    referenceNo: displaySupplyRef,
+                    letterDate: displaySupplyDate,
                     wardName: built.wardName,
                     companyLetters: supplyLetters,
                     combinedHtml: combinedSupplyHtml,
@@ -21602,11 +21608,11 @@ export default function ETenderSystemPage() {
                   });
                   appendIndentAuditLog(
                     'TA_SUPPLIER_SUPPLY_ORDERS_GENERATED',
-                    built.referenceNo,
+                    displaySupplyRef,
                     'Tender Assistant',
-                    `Generated ${supplyLetters.length} Supplier-wise Supply Order Letter(s) in Tender Assistant Dashboard.`
+                    `Generated ${supplyLetters.length} Supplier-wise Supply Order Letter(s) using R.No: ${displaySupplyRef} (Date: ${displaySupplyDate}) for Received Indent ${built.referenceNo}.`
                   );
-                  showToast(`✓ Generated ${supplyLetters.length} Supplier-wise Supply Order Letter(s) for ${built.referenceNo}`);
+                  showToast(`✓ Generated ${supplyLetters.length} Supplier-wise Supply Order Letter(s) for ${displaySupplyRef}`);
                 }}
                 showToast={showToast}
               />

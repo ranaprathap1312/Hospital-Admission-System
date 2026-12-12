@@ -881,6 +881,9 @@ export default function ManualTenderDashboard({
   });
   const [tenderRegisterEditingRef, setTenderRegisterEditingRef] = useState('');
   const [tenderRegisterSaving, setTenderRegisterSaving] = useState(false);
+  const [receivedLetterCategory, setReceivedLetterCategory] = useState('INDENT'); // 'INDENT' | 'QUOTATION'
+  const [supplyOrderMetaModal, setSupplyOrderMetaModal] = useState(null); // { tenderObj, newRNo, dateIso }
+  const [supplyOrderMetaSaving, setSupplyOrderMetaSaving] = useState(false);
 
   // Refresh live PostgreSQL Approved Price List whenever Tab 5 is opened
   useEffect(() => {
@@ -1306,7 +1309,15 @@ export default function ManualTenderDashboard({
         ? Boolean(saved.isComparativeHidden)
         : Boolean(saved?.isDateHidden);
 
-    const resolvedIsLocked = Boolean(saved?.isLocked || sqlTaRow?.lock_status);
+    const resolvedIsFinalApproved = sqlTaRow
+      ? ['APPROVED', 'APPROVED_COMPARATIVE_STATEMENT'].includes(String(sqlTaRow.workflow_status || '').toUpperCase())
+      : Boolean(saved?.isFinalApproved);
+    const resolvedIsLocked = Boolean(
+      resolvedIsFinalApproved ||
+      saved?.isLocked ||
+      sqlTaRow?.lock_status ||
+      String(sqlTaRow?.workflow_status || '').toUpperCase() === 'LOCKED_COMPARATIVE_STATEMENT'
+    );
     const resolvedTopHalfLocked = Boolean(
       resolvedIsLocked ||
       saved?.isTopHalfLocked ||
@@ -1354,9 +1365,7 @@ export default function ManualTenderDashboard({
       bottomSaveStatus: saved?.bottomSaveStatus || (sqlTaRow ? 'Saved' : 'Draft'),
       bottomSavedAt: saved?.bottomSavedAt || '',
       bottomHalfSavedSig: saved?.bottomHalfSavedSig || '',
-      isFinalApproved: sqlTaRow
-        ? ['APPROVED', 'APPROVED_COMPARATIVE_STATEMENT'].includes(String(sqlTaRow.workflow_status || '').toUpperCase())
-        : Boolean(saved?.isFinalApproved),
+      isFinalApproved: resolvedIsFinalApproved,
       isClearedState: false,
       unlockHistory: Array.isArray(saved?.unlockHistory) ? saved.unlockHistory : [],
       items: mergedItems,
@@ -3762,7 +3771,7 @@ export default function ManualTenderDashboard({
   };
 
   const handleRateChange = (companyId, itemId, value) => {
-    if (currentManualRecord.isLocked) return;
+    if (currentManualRecord.isLocked || currentManualRecord.isFinalApproved) return;
     updateCurrentManualRecord((rec) => {
       const existingComps =
         Array.isArray(rec.companies) && rec.companies.length > 0
@@ -4448,11 +4457,15 @@ export default function ManualTenderDashboard({
       showToast('⚠️ Please select a Quotation Reference Number first.');
       return;
     }
+    if (currentManualRecord.isLocked || currentManualRecord.isFinalApproved) {
+      showToast('🔒 Record is Locked / Approved. Cancel All is disabled.');
+      return;
+    }
     setCancelAllModalOpen(true);
   };
 
   const handleConfirmCancelAllReference = async () => {
-    if (selectedRefId === CLEARED_REF_ID || currentManualRecord.isClearedState) {
+    if (selectedRefId === CLEARED_REF_ID || currentManualRecord.isClearedState || currentManualRecord.isLocked || currentManualRecord.isFinalApproved) {
       setCancelAllModalOpen(false);
       return;
     }
@@ -4831,6 +4844,10 @@ export default function ManualTenderDashboard({
   };
 
   const handleSaveAndProceed = () => {
+    if (currentManualRecord.isLocked || currentManualRecord.isFinalApproved) {
+      showToast('🔒 Comparative Statement is already Locked / Approved.');
+      return;
+    }
     if ((currentManualRecord.companies || []).length === 0) {
       showToast('⚠️ முதலில் குறைந்தது ஒரு நிறுவனத்தையாவது "Add Company" மூலம் சேர்க்கவும்.');
       return;
@@ -8078,7 +8095,7 @@ export default function ManualTenderDashboard({
             ) : (
               computedRows.map((row, idx) => {
                 const isRowLockedOrPrint = Boolean(
-                  refProp || currentManualRecord.isLocked || !isEditingComparativeColumns
+                  refProp || currentManualRecord.isLocked || currentManualRecord.isFinalApproved || !isEditingComparativeColumns
                 );
                 const isActiveHighlightRow = !refProp && String(row.id) === String(qeSelectedItemObj?.id);
                 return (
@@ -8143,8 +8160,10 @@ export default function ManualTenderDashboard({
                           <button
                             type="button"
                             className="quotation-no-print"
+                            disabled={Boolean(currentManualRecord.isLocked || currentManualRecord.isFinalApproved)}
                             onClick={(ev) => {
                               ev.stopPropagation();
+                              if (currentManualRecord.isLocked || currentManualRecord.isFinalApproved) return;
                               setViewFullItemNameModal({
                                 slNo: idx + 1,
                                 itemName: row.itemName,
@@ -8393,7 +8412,7 @@ export default function ManualTenderDashboard({
                           fontWeight: '700',
                         }}
                       >
-                        {refProp || currentManualRecord.isLocked ? (
+                        {refProp || currentManualRecord.isLocked || currentManualRecord.isFinalApproved ? (
                           <span style={{ color: '#94a3b8' }}>—</span>
                         ) : (
                           <input
@@ -8451,7 +8470,7 @@ export default function ManualTenderDashboard({
                               fontWeight: isL1Cell || isActiveHighlightRow ? '900' : '700',
                             }}
                           >
-                            {refProp || currentManualRecord.isLocked ? (
+                            {refProp || currentManualRecord.isLocked || currentManualRecord.isFinalApproved ? (
                               <span
                                 style={{
                                   display: 'block',
@@ -9786,11 +9805,23 @@ export default function ManualTenderDashboard({
         })}
       </div>
 
-      {/* ── WINDOW 0: RECEIVED INDENT LETTERS (Forwarded from Chief Pharmacist -> Tender Assistant) ── */}
+      {/* ── WINDOW 0: RECEIVED INDENT & QUOTATION LETTERS (Forwarded from Chief Pharmacist -> Tender Assistant) ── */}
       {activeManualWindow === 'RECEIVED_LETTERS' && (() => {
-        const receivedIndents = (forwardedTendersList || []).filter(
+        const allReceived = (forwardedTendersList || []).filter(
           (t) => t && !t.isDeleted && !t.isCancelled && !t.isPlaceholderTender
         );
+        const isIndentLetterRec = (rec) => {
+          const refTxt = String(rec?.indentRefNo || rec?.originalRefNo || rec?.tenderFileNo || '');
+          return Boolean(rec?.isIndentRequisition) || /\/indent\//i.test(refTxt);
+        };
+        const indentOnlyList = allReceived.filter((rec) => isIndentLetterRec(rec));
+        const quotationOnlyList = allReceived.filter((rec) => !isIndentLetterRec(rec));
+        const displayedLetters = receivedLetterCategory === 'INDENT' ? indentOnlyList : quotationOnlyList;
+        const todayIsoStr = (() => {
+          const d = new Date();
+          return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        })();
+
         return (
           <div style={{ backgroundColor: '#ffffff', border: '2px solid #1d4ed8', borderRadius: '14px', overflow: 'hidden', boxShadow: '0 4px 16px rgba(29, 78, 216, 0.12)' }}>
             <div style={{ background: 'linear-gradient(90deg, #0b3558 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.85rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
@@ -9799,17 +9830,77 @@ export default function ManualTenderDashboard({
                   📩 Received Letters from Chief Pharmacist (Tender Assistant Dashboard)
                 </div>
                 <div style={{ fontSize: '0.76rem', color: '#dbeafe', fontWeight: '700', marginTop: '2px' }}>
-                  View / Download Received Indent Letters (PDF) &amp; Generate Supplier-wise Supply Order / Purchase Order Letters
+                  View / Download Received Letters (PDF) &amp; Generate Supplier-wise Supply Order / Purchase Order Letters
                 </div>
               </div>
               <span style={{ backgroundColor: 'rgba(255,255,255,0.2)', padding: '4px 12px', borderRadius: '999px', fontSize: '0.78rem', fontWeight: '900' }}>
-                Total Received: {receivedIndents.length}
+                Total Received: {allReceived.length}
               </span>
             </div>
 
-            {receivedIndents.length === 0 ? (
+            {/* Radio Button – Letter Category Filter: 1. Indent Letters | 2. Quotation Letters */}
+            <div style={{ backgroundColor: '#f8fafc', borderBottom: '1.5px solid #cbd5e1', padding: '0.75rem 1.25rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '1rem' }}>
+              <span style={{ fontSize: '0.82rem', fontWeight: '900', color: '#0f172a' }}>
+                Select Letter Category :
+              </span>
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  padding: '6px 14px',
+                  borderRadius: '999px',
+                  border: `2px solid ${receivedLetterCategory === 'INDENT' ? '#15803d' : '#cbd5e1'}`,
+                  backgroundColor: receivedLetterCategory === 'INDENT' ? '#dcfce7' : '#ffffff',
+                  color: receivedLetterCategory === 'INDENT' ? '#14532d' : '#334155',
+                  fontWeight: '900',
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="radio"
+                  name="taReceivedLetterCategory"
+                  value="INDENT"
+                  checked={receivedLetterCategory === 'INDENT'}
+                  onChange={() => setReceivedLetterCategory('INDENT')}
+                  style={{ accentColor: '#15803d', width: '16px', height: '16px', cursor: 'pointer' }}
+                />
+                <span>1. Indent Letters ({indentOnlyList.length})</span>
+              </label>
+
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  padding: '6px 14px',
+                  borderRadius: '999px',
+                  border: `2px solid ${receivedLetterCategory === 'QUOTATION' ? '#1d4ed8' : '#cbd5e1'}`,
+                  backgroundColor: receivedLetterCategory === 'QUOTATION' ? '#dbeafe' : '#ffffff',
+                  color: receivedLetterCategory === 'QUOTATION' ? '#1e3a8a' : '#334155',
+                  fontWeight: '900',
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="radio"
+                  name="taReceivedLetterCategory"
+                  value="QUOTATION"
+                  checked={receivedLetterCategory === 'QUOTATION'}
+                  onChange={() => setReceivedLetterCategory('QUOTATION')}
+                  style={{ accentColor: '#1d4ed8', width: '16px', height: '16px', cursor: 'pointer' }}
+                />
+                <span>2. Quotation Letters ({quotationOnlyList.length})</span>
+              </label>
+            </div>
+
+            {displayedLetters.length === 0 ? (
               <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '700', fontSize: '0.88rem' }}>
-                Chief Pharmacist-லிருந்து Forward செய்யப்பட்ட Indent / Requirement கடிதங்கள் எதுவும் தற்போது இல்லை.
+                {receivedLetterCategory === 'INDENT'
+                  ? 'Chief Pharmacist-லிருந்து Forward செய்யப்பட்ட Indent கடிதங்கள் எதுவும் தற்போது இல்லை.'
+                  : 'Chief Pharmacist-லிருந்து Forward செய்யப்பட்ட Quotation கடிதங்கள் எதுவும் தற்போது இல்லை.'}
               </div>
             ) : (
               <div style={{ overflowX: 'auto' }}>
@@ -9822,14 +9913,16 @@ export default function ManualTenderDashboard({
                       <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Received Date &amp; Time</th>
                       <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Items</th>
                       <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Chief Pharmacist Note</th>
-                      <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Indent Letter (PDF) &amp; Supplier Supply Orders</th>
+                      <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                        {receivedLetterCategory === 'INDENT' ? 'Indent Letter (PDF) & Supply Order' : 'Quotation Letter (PDF)'}
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {receivedIndents.map((tRec, idx) => {
+                    {displayedLetters.map((tRec, idx) => {
                       const refTxt = String(tRec.indentRefNo || tRec.originalRefNo || tRec.tenderFileNo || '').split(/\s+Dated:/i)[0];
                       const itemsArr = Array.isArray(tRec.items) ? tRec.items.filter((it) => !it?.removedByPharmacist) : [];
-                      const isIndent = Boolean(tRec.isIndentRequisition) || /\/indent\//i.test(refTxt);
+                      const isIndent = isIndentLetterRec(tRec);
                       const supplierCount = new Set(
                         itemsArr.map((it) => String(it.approvedCompany || it.companyName || it.lowestCompany || '').trim()).filter(Boolean)
                       ).size;
@@ -9867,7 +9960,15 @@ export default function ManualTenderDashboard({
                               {isIndent && (
                                 <button
                                   type="button"
-                                  onClick={() => typeof onGenerateSupplierOrders === 'function' && onGenerateSupplierOrders(tRec)}
+                                  onClick={() =>
+                                    setSupplyOrderMetaModal({
+                                      tenderObj: tRec,
+                                      originalRefNo: refTxt,
+                                      newRNo: tRec.supplyOrderRefNo || '',
+                                      dateIso: todayIsoStr,
+                                      supplierCount: supplierCount || 1,
+                                    })
+                                  }
                                   style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '5px 10px', fontSize: '0.74rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                                 >
                                   <FileText size={13} /> Supply Orders ({supplierCount || 1})
@@ -12154,6 +12255,7 @@ export default function ManualTenderDashboard({
                   {(() => {
                     const isSecondSaveDisabled =
                       currentManualRecord.isLocked ||
+                      currentManualRecord.isFinalApproved ||
                       currentManualRecord.isClearedState ||
                       isSavingBottomHalf ||
                       isBottomHalfAlreadySaved;
@@ -12232,26 +12334,26 @@ export default function ManualTenderDashboard({
                   <button
                     type="button"
                     tabIndex={-1}
-                    disabled={currentManualRecord.isLocked || currentManualRecord.isClearedState}
+                    disabled={currentManualRecord.isLocked || currentManualRecord.isFinalApproved || currentManualRecord.isClearedState}
                     onClick={handleSaveAndProceed}
                     style={{
-                      backgroundColor: currentManualRecord.isLocked ? '#94a3b8' : '#052e5c',
+                      backgroundColor: currentManualRecord.isLocked || currentManualRecord.isFinalApproved ? '#94a3b8' : '#052e5c',
                       color: '#ffffff',
                       border: 'none',
                       borderRadius: '8px',
                       padding: '0.65rem 1.35rem',
                       fontWeight: '900',
                       fontSize: '0.88rem',
-                      cursor: currentManualRecord.isLocked || currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-                      opacity: currentManualRecord.isLocked ? 0.65 : 1,
+                      cursor: currentManualRecord.isLocked || currentManualRecord.isFinalApproved || currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                      opacity: currentManualRecord.isLocked || currentManualRecord.isFinalApproved ? 0.65 : 1,
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '7px',
-                      boxShadow: '0 3px 8px rgba(5, 46, 92, 0.28)',
+                      boxShadow: currentManualRecord.isLocked || currentManualRecord.isFinalApproved ? 'none' : '0 3px 8px rgba(5, 46, 92, 0.28)',
                     }}
                   >
                     <Lock size={16} />
-                    {currentManualRecord.isLocked ? '🔒 Saved & Locked' : 'Save and Proceed (Calculate L1 & Lock)'}
+                    {currentManualRecord.isLocked || currentManualRecord.isFinalApproved ? '🔒 Saved & Locked' : 'Save and Proceed (Calculate L1 & Lock)'}
                   </button>
 
                   {currentManualRecord.isLocked && (
@@ -12279,22 +12381,22 @@ export default function ManualTenderDashboard({
                   <button
                     type="button"
                     tabIndex={-1}
-                    disabled={Boolean(currentManualRecord.isFinalApproved)}
+                    disabled={Boolean(currentManualRecord.isFinalApproved || currentManualRecord.isLocked)}
                     onClick={handleFinalApproveAndSyncMaster}
                     style={{
-                      backgroundColor: currentManualRecord.isFinalApproved ? '#e2e8f0' : '#7c3aed',
-                      color: currentManualRecord.isFinalApproved ? '#64748b' : '#ffffff',
-                      border: currentManualRecord.isFinalApproved ? '1.5px solid #cbd5e1' : 'none',
+                      backgroundColor: currentManualRecord.isFinalApproved || currentManualRecord.isLocked ? '#e2e8f0' : '#7c3aed',
+                      color: currentManualRecord.isFinalApproved || currentManualRecord.isLocked ? '#64748b' : '#ffffff',
+                      border: currentManualRecord.isFinalApproved || currentManualRecord.isLocked ? '1.5px solid #cbd5e1' : 'none',
                       borderRadius: '8px',
                       padding: '0.65rem 1.35rem',
                       fontWeight: '900',
                       fontSize: '0.86rem',
-                      cursor: currentManualRecord.isFinalApproved ? 'not-allowed' : 'pointer',
-                      opacity: currentManualRecord.isFinalApproved ? 0.78 : 1,
+                      cursor: currentManualRecord.isFinalApproved || currentManualRecord.isLocked ? 'not-allowed' : 'pointer',
+                      opacity: currentManualRecord.isFinalApproved || currentManualRecord.isLocked ? 0.78 : 1,
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '8px',
-                      boxShadow: currentManualRecord.isFinalApproved
+                      boxShadow: currentManualRecord.isFinalApproved || currentManualRecord.isLocked
                         ? 'none'
                         : '0 3px 8px rgba(124, 58, 237, 0.28)',
                     }}
@@ -12341,22 +12443,23 @@ export default function ManualTenderDashboard({
                   <button
                     type="button"
                     tabIndex={-1}
-                    disabled={currentManualRecord.isClearedState}
+                    disabled={Boolean(currentManualRecord.isLocked || currentManualRecord.isFinalApproved || currentManualRecord.isClearedState)}
                     onClick={handleOpenCancelAllModal}
                     title="Cancel All items under the selected Quotation Reference Number and remove its table permanently"
                     style={{
-                      backgroundColor: currentManualRecord.isClearedState ? '#cbd5e1' : '#dc2626',
+                      backgroundColor: currentManualRecord.isLocked || currentManualRecord.isFinalApproved || currentManualRecord.isClearedState ? '#cbd5e1' : '#dc2626',
                       color: '#ffffff',
-                      border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #991b1b',
+                      border: currentManualRecord.isLocked || currentManualRecord.isFinalApproved || currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #991b1b',
                       borderRadius: '8px',
                       padding: '0.65rem 1.35rem',
                       fontWeight: '900',
                       fontSize: '0.86rem',
-                      cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                      cursor: currentManualRecord.isLocked || currentManualRecord.isFinalApproved || currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                      opacity: currentManualRecord.isLocked || currentManualRecord.isFinalApproved ? 0.65 : 1,
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '6px',
-                      boxShadow: currentManualRecord.isClearedState
+                      boxShadow: currentManualRecord.isLocked || currentManualRecord.isFinalApproved || currentManualRecord.isClearedState
                         ? 'none'
                         : '0 3px 8px rgba(220, 38, 38, 0.3)',
                     }}
@@ -14589,6 +14692,151 @@ export default function ManualTenderDashboard({
                   }}
                 >
                   Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL 1C: SUPPLY ORDER NEW R.NO. & DATE INPUT MODAL (Tender Assistant Received Letters) ── */}
+      {supplyOrderMetaModal && (
+        <div
+          onClick={() => !supplyOrderMetaSaving && setSupplyOrderMetaModal(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.7)',
+            backdropFilter: 'blur(3px)',
+            zIndex: 10040,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '480px',
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              border: '2px solid #15803d',
+              boxShadow: '0 22px 50px rgba(0,0,0,0.35)',
+              overflow: 'hidden',
+            }}
+          >
+            <div style={{ background: 'linear-gradient(135deg, #14532d 0%, #15803d 100%)', color: '#ffffff', padding: '0.9rem 1.2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ fontWeight: '900', fontSize: '0.96rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <FileText size={18} /> Supply Order – New R.No. &amp; Date Entry
+              </div>
+              <button
+                type="button"
+                disabled={supplyOrderMetaSaving}
+                onClick={() => setSupplyOrderMetaModal(null)}
+                style={{ backgroundColor: 'transparent', color: '#ffffff', border: 'none', fontSize: '1.1rem', fontWeight: '900', cursor: 'pointer' }}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ padding: '1.2rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              <div style={{ backgroundColor: '#f0fdf4', border: '1px solid #86efac', borderRadius: '8px', padding: '0.65rem 0.9rem', fontSize: '0.8rem', color: '#14532d', fontWeight: '800' }}>
+                <div>• Received Indent Ref. No.: <span style={{ color: '#0b3558' }}>{supplyOrderMetaModal.originalRefNo}</span> (Unchanged)</div>
+                <div>• Supplier Letters to Generate: <span style={{ color: '#15803d' }}>{supplyOrderMetaModal.supplierCount}</span></div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: '900', color: '#0f172a', marginBottom: '5px' }}>
+                  New R.No. (Supply Order Office Reference No.) *
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. R.No:071/Supply/M1/2026"
+                  value={supplyOrderMetaModal.newRNo}
+                  onChange={(e) => setSupplyOrderMetaModal((prev) => (prev ? { ...prev, newRNo: e.target.value } : prev))}
+                  style={{ width: '100%', padding: '0.58rem 0.8rem', borderRadius: '8px', border: '2px solid #15803d', fontWeight: '800', fontSize: '0.9rem', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: '900', color: '#0f172a', marginBottom: '5px' }}>
+                  Date (Supply Order Letter Date) *
+                </label>
+                <input
+                  type="date"
+                  value={supplyOrderMetaModal.dateIso}
+                  onChange={(e) => setSupplyOrderMetaModal((prev) => (prev ? { ...prev, dateIso: e.target.value } : prev))}
+                  style={{ width: '100%', padding: '0.55rem 0.8rem', borderRadius: '8px', border: '2px solid #15803d', fontWeight: '800', fontSize: '0.9rem', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.55rem', marginTop: '0.25rem' }}>
+                <button
+                  type="button"
+                  disabled={supplyOrderMetaSaving}
+                  onClick={() => setSupplyOrderMetaModal(null)}
+                  style={{ backgroundColor: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.55rem 1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={supplyOrderMetaSaving || !String(supplyOrderMetaModal.newRNo || '').trim() || !supplyOrderMetaModal.dateIso}
+                  onClick={async () => {
+                    const cleanSupplyRNo = extractCleanRefNo(supplyOrderMetaModal.newRNo);
+                    const m = String(supplyOrderMetaModal.dateIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    if (!cleanSupplyRNo || !m) return;
+                    const dmyDash = `${m[3]}-${m[2]}-${m[1]}`;
+                    const dmySlash = `${m[3]}/${m[2]}/${m[1]}`;
+                    setSupplyOrderMetaSaving(true);
+                    try {
+                      await saveQuotationDateSettingToSql({
+                        referenceNo: cleanSupplyRNo,
+                        wardName: supplyOrderMetaModal.tenderObj?.wardName || 'General Ward',
+                        financialYear: deriveFinancialYearFromRefOrDate(cleanSupplyRNo, dmyDash),
+                        quotationPeriod: supplyOrderMetaModal.tenderObj?.quarterPeriod || 'Q1 – April to June',
+                        quotationCallDate: dmyDash,
+                        comparativeStatementDate: dmyDash,
+                        tenderOpenDate: dmyDash,
+                        savedBy: 'Tender Assistant',
+                        userRole: 'Tender Assistant',
+                        action: 'Supply Order R.No. & Date Assigned',
+                        remarks: `Supply Order R.No.: ${cleanSupplyRNo} | Date: ${dmySlash} (For Received Indent: ${supplyOrderMetaModal.originalRefNo})`,
+                      }).catch(() => {});
+                      recordTenderAuditEvent({
+                        referenceNo: cleanSupplyRNo,
+                        userName: 'Tender Assistant',
+                        userRole: 'Tender Assistant',
+                        action: 'Supply Order R.No. & Date Created',
+                        previousData: `Received Indent: ${supplyOrderMetaModal.originalRefNo}`,
+                        updatedData: `Supply Order R.No.: ${cleanSupplyRNo} | Date: ${dmySlash}`,
+                        remarks: 'Assigned new Supply Order R.No. & Date in Tender Assistant Received Letters',
+                      });
+                      const targetTender = supplyOrderMetaModal.tenderObj;
+                      setSupplyOrderMetaModal(null);
+                      if (typeof onGenerateSupplierOrders === 'function') {
+                        onGenerateSupplierOrders(targetTender, {
+                          supplyOrderRefNo: cleanSupplyRNo,
+                          supplyOrderDate: dmySlash,
+                        });
+                      }
+                    } finally {
+                      setSupplyOrderMetaSaving(false);
+                    }
+                  }}
+                  style={{
+                    backgroundColor: !String(supplyOrderMetaModal.newRNo || '').trim() || !supplyOrderMetaModal.dateIso ? '#94a3b8' : '#15803d',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '0.55rem 1.2rem',
+                    fontWeight: '900',
+                    fontSize: '0.84rem',
+                    cursor: !String(supplyOrderMetaModal.newRNo || '').trim() || !supplyOrderMetaModal.dateIso ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  {supplyOrderMetaSaving ? 'Opening...' : 'Continue / Open Supply Order →'}
                 </button>
               </div>
             </div>

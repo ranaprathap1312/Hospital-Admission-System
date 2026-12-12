@@ -1797,6 +1797,28 @@ export default async function handler(req, res) {
         try {
           await txClient.query('BEGIN');
 
+          // Database-Level Complete Lock Enforcement:
+          // Prevent any modification to already Locked or Approved Comparative Statements unless explicit OTP unlock (`allowUnlock: true`)
+          const existingTaQ = await txClient.query(
+            `SELECT lock_status, workflow_status FROM tender_assistant_comparative_files WHERE LOWER(reference_no) = LOWER($1) LIMIT 1`,
+            [refNo]
+          );
+          if (existingTaQ.rows.length > 0 && body.allowUnlock !== true) {
+            const existingRow = existingTaQ.rows[0];
+            const existingWf = String(existingRow.workflow_status || '').toUpperCase();
+            if (
+              Boolean(existingRow.lock_status) ||
+              ['LOCKED_COMPARATIVE_STATEMENT', 'APPROVED', 'APPROVED_COMPARATIVE_STATEMENT'].includes(existingWf)
+            ) {
+              await txClient.query('ROLLBACK').catch(() => {});
+              return res.status(403).json({
+                success: false,
+                locked: true,
+                error: 'Record is permanently Locked / Approved in Database. Modifications are not permitted.',
+              });
+            }
+          }
+
           await txClient.query(
             `INSERT INTO tender_assistant_comparative_files
               (reference_no, ward_name, financial_year, quotation_period, period_from_date, period_to_date,
