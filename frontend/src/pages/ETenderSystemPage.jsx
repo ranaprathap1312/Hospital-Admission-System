@@ -1127,10 +1127,12 @@ export default function ETenderSystemPage() {
     }
   }, [itemAddedSuccessModal]);
 
-  // Global F3 Keyboard Shortcut: Activate Drug Code input immediately in Requirement Entry (cursor only, no auto-select)
+  // Global F3 (and Ctrl+Space) Keyboard Shortcut: Activate Drug Code input immediately in Requirement Entry (cursor only, no auto-select)
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.key === 'F3' || e.code === 'F3' || e.keyCode === 114) {
+      const isF3 = e.key === 'F3' || e.code === 'F3' || e.keyCode === 114;
+      const isCtrlSpace = e.ctrlKey && (e.code === 'Space' || e.key === ' ');
+      if (isF3 || isCtrlSpace) {
         const el = wmoQuickDrugCodeRef.current || document.getElementById('wmo-quick-drug-code-input');
         if (!el) return;
         e.preventDefault();
