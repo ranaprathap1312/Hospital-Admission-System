@@ -1958,7 +1958,9 @@ export default async function handler(req, res) {
               await upsertApprovedRateItemsIntoMaster(
                 tItems,
                 tr.reference_no,
-                tr.quotation_period || 'Q1 – April to June'
+                tr.quotation_period || 'Q1 – April to June',
+                db,
+                { forceReactivate: true }
               );
             }
           }
