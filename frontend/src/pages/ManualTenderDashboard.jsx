@@ -44,6 +44,9 @@ import {
   synchronizeAllApprovedRatesAndReferences,
   normalizeRefKey,
   cleanReferenceNo,
+  sortApprovedPriceListPermanently,
+  deriveQuotationPeriodFromTo,
+  computePeriodStatusByIstDate,
 } from '../utils/approvedRateMasterHelper';
 import {
   FINANCIAL_YEAR_OPTIONS,
@@ -65,6 +68,8 @@ import {
   fetchTaFilesFromSql,
   fetchApprovedRateMasterFromSql,
   syncApprovedRateMasterToSql,
+  fetchServerTimeIst,
+  confirmLapsedQuotationPeriodInSql,
   loadLocalQuotationCompanySqlMap,
   getSavedQuotationCompaniesForRef,
   fetchQuotationCompaniesFromSql,
@@ -884,6 +889,34 @@ export default function ManualTenderDashboard({
   const [receivedLetterCategory, setReceivedLetterCategory] = useState('INDENT'); // 'INDENT' | 'QUOTATION'
   const [supplyOrderMetaModal, setSupplyOrderMetaModal] = useState(null); // { tenderObj, newRNo, dateIso }
   const [supplyOrderMetaSaving, setSupplyOrderMetaSaving] = useState(false);
+
+  // Automatic Online Server Current Date (IST Asia/Kolkata) & Lapsed Quotation Period State
+  const [serverIstInfo, setServerIstInfo] = useState(() => ({
+    serverDateIst: '',
+    serverDateIso: '',
+    serverTimeIst: '',
+    timezone: 'Asia/Kolkata',
+  }));
+  const [lapsedAlertDismissed, setLapsedAlertDismissed] = useState(false);
+  const [lapsedConfirmPeriod, setLapsedConfirmPeriod] = useState(null);
+  const [lapsedConfirmSaving, setLapsedConfirmSaving] = useState(false);
+  const [lapsedSuccessModal, setLapsedSuccessModal] = useState(null);
+  const [lapsedViewDetailsGroup, setLapsedViewDetailsGroup] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadServerDate = () => {
+      fetchServerTimeIst().then((info) => {
+        if (active && info && info.serverDateIst) setServerIstInfo(info);
+      }).catch(() => {});
+    };
+    loadServerDate();
+    const timer = setInterval(loadServerDate, 300000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
 
   // Refresh live PostgreSQL Approved Price List whenever Tab 5 is opened
   useEffect(() => {
@@ -5370,42 +5403,146 @@ export default function ManualTenderDashboard({
     });
   };
 
-  const masterApprovedList = useMemo(() => {
-    const list = syncedApprovedState.allApprovedItems || loadApprovedRateMasterList();
-    return list.filter(Boolean);
-  }, [syncedApprovedState, currentManualRecord.isFinalApproved, manualTendersMap, masterRefreshTick]);
+  const allMasterApprovedWithStatus = useMemo(() => {
+    const rawList = syncedApprovedState.allApprovedItems || loadApprovedRateMasterList();
+    const currentDateIst = serverIstInfo.serverDateIst || serverIstInfo.serverDateIso || '';
+    const enriched = (rawList || []).filter(Boolean).map((item) => {
+      const { fromDate, toDate } = deriveQuotationPeriodFromTo(
+        item.quotePeriod,
+        item.quotationFromDate,
+        item.quotationToDate
+      );
+      const effectiveStatus = currentDateIst
+        ? computePeriodStatusByIstDate(fromDate, toDate, currentDateIst, item.quotationStatus)
+        : item.quotationStatus || 'LIVE';
+      return {
+        ...item,
+        quotationFromDate: fromDate,
+        quotationToDate: toDate,
+        quotationStatus: effectiveStatus,
+      };
+    });
+    return sortApprovedPriceListPermanently(enriched).map((item, idx) => ({
+      ...item,
+      slNo: idx + 1,
+    }));
+  }, [syncedApprovedState, currentManualRecord.isFinalApproved, manualTendersMap, masterRefreshTick, serverIstInfo]);
+
+  const masterApprovedList = useMemo(
+    () =>
+      allMasterApprovedWithStatus
+        .filter((it) => String(it.quotationStatus || '').toUpperCase() !== 'LAPSED_APPROVED')
+        .map((it, idx) => ({ ...it, slNo: idx + 1 })),
+    [allMasterApprovedWithStatus]
+  );
+
+  const lapsedApprovedItemsList = useMemo(
+    () =>
+      allMasterApprovedWithStatus
+        .filter((it) => String(it.quotationStatus || '').toUpperCase() === 'LAPSED_APPROVED')
+        .map((it, idx) => ({ ...it, slNo: idx + 1 })),
+    [allMasterApprovedWithStatus]
+  );
+
+  const lapsedPendingPeriodGroups = useMemo(() => {
+    const map = new Map();
+    masterApprovedList.forEach((it) => {
+      if (String(it.quotationStatus || '').toUpperCase() !== 'LAPSED_PENDING') return;
+      const key = String(it.quotePeriod || `${it.quotationFromDate}-${it.quotationToDate}`).trim();
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          quotePeriod: it.quotePeriod || key,
+          fromDate: it.quotationFromDate,
+          toDate: it.quotationToDate,
+          refs: new Set(),
+          companies: new Set(),
+          items: [],
+        });
+      }
+      const g = map.get(key);
+      if (it.referenceNo) g.refs.add(it.referenceNo);
+      if (it.companyName) g.companies.add(it.companyName);
+      g.items.push(it);
+    });
+    return Array.from(map.values()).map((g) => ({
+      ...g,
+      referenceNumbers: Array.from(g.refs),
+      totalItems: g.items.length,
+      totalCompanies: g.companies.size,
+    }));
+  }, [masterApprovedList]);
+
+  const lapsedApprovedPeriodGroups = useMemo(() => {
+    const map = new Map();
+    lapsedApprovedItemsList.forEach((it) => {
+      const key = `${it.referenceNo || ''}::${it.quotePeriod || ''}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          referenceNo: it.referenceNo || '—',
+          quotePeriod: it.quotePeriod || '—',
+          fromDate: it.quotationFromDate || '—',
+          toDate: it.quotationToDate || '—',
+          lapsedApprovedDate: it.lapsedApprovedDate || '—',
+          lapsedApprovedTime: it.lapsedApprovedTime || '—',
+          lapsedApprovedBy: it.lapsedApprovedBy || 'Tender Assistant',
+          status: 'LAPSED – APPROVED',
+          companies: new Set(),
+          items: [],
+        });
+      }
+      const g = map.get(key);
+      if (it.companyName) g.companies.add(it.companyName);
+      g.items.push(it);
+    });
+    return Array.from(map.values()).map((g, idx) => ({
+      ...g,
+      slNo: idx + 1,
+      totalItems: g.items.length,
+      totalCompanies: g.companies.size,
+    }));
+  }, [lapsedApprovedItemsList]);
 
   // Search & Filter states for "Approved Price List" Window
+  const [priceListPeriodFilter, setPriceListPeriodFilter] = useState('ALL');
   const [priceListDrugCodeFilter, setPriceListDrugCodeFilter] = useState('');
   const [priceListSearchName, setPriceListSearchName] = useState('');
   const [priceListCompanyFilter, setPriceListCompanyFilter] = useState('ALL');
   const [priceListUnitFilter, setPriceListUnitFilter] = useState('ALL');
 
-  // Filtered Approved Price List for Window 4 based on Reference No., Drug Code No., Item Name, Company Name & Unit
-  // - When "ALL" or CLEARED_REF_ID is selected, displays all approved items across all Approved Reference Numbers (never clears/hides previously approved records)
-  // - When a specific Reference No. is selected, automatically loads its corresponding Approved Price List
+  // Filtered Approved Price List for Window 4 based on Quotation Period, Reference No., Drug Code No., Item Name, Company Name & Unit
   const displayedApprovedRateList = useMemo(() => {
     const filterVal = String(selectedApprovedRateRefFilter || 'ALL').trim();
     let baseList = masterApprovedList;
+    if (priceListPeriodFilter && priceListPeriodFilter !== 'ALL') {
+      baseList = baseList.filter((rec) => String(rec.quotePeriod || '').trim() === priceListPeriodFilter);
+    }
     if (filterVal && filterVal !== 'ALL' && filterVal !== CLEARED_REF_ID) {
       const matchedOpt = allReferenceOptions.find(
         (opt) => opt.id === filterVal || normalizeRefKey(opt.referenceNo) === normalizeRefKey(filterVal)
       );
       const targetRefNorm = normalizeRefKey(matchedOpt ? matchedOpt.referenceNo : filterVal);
       if (targetRefNorm) {
-        baseList = masterApprovedList.filter(
+        baseList = baseList.filter(
           (rec) => normalizeRefKey(rec.referenceNo) === targetRefNorm
         );
       }
     }
     const filtered = baseList.filter((rec) => {
+      const codeStr = String(rec.autoDrugCode || rec.drugCode || '').toLowerCase();
+      const tnmscStr = String(rec.tnmscDrugCode || '').toLowerCase();
+      const nameStr = String(rec.itemName || '').toLowerCase();
       const matchCode =
         !priceListDrugCodeFilter.trim() ||
-        String(rec.drugCode || '').toLowerCase().includes(priceListDrugCodeFilter.trim().toLowerCase());
+        codeStr.includes(priceListDrugCodeFilter.trim().toLowerCase()) ||
+        tnmscStr.includes(priceListDrugCodeFilter.trim().toLowerCase());
+      const q = priceListSearchName.trim().toLowerCase();
       const matchName =
-        !priceListSearchName.trim() ||
-        String(rec.itemName || '').toLowerCase().includes(priceListSearchName.trim().toLowerCase()) ||
-        String(rec.drugCode || '').toLowerCase().includes(priceListSearchName.trim().toLowerCase());
+        !q ||
+        nameStr.includes(q) ||
+        codeStr.includes(q) ||
+        tnmscStr.includes(q);
       const matchComp =
         priceListCompanyFilter === 'ALL' || String(rec.companyName || '') === priceListCompanyFilter;
       const matchUnit =
@@ -5413,12 +5550,13 @@ export default function ManualTenderDashboard({
         String(rec.unit || '').toLowerCase().includes(priceListUnitFilter.toLowerCase());
       return matchCode && matchName && matchComp && matchUnit;
     });
-    return filtered.map((item, idx) => ({
+    return sortApprovedPriceListPermanently(filtered).map((item, idx) => ({
       ...item,
       slNo: idx + 1,
     }));
   }, [
     masterApprovedList,
+    priceListPeriodFilter,
     selectedApprovedRateRefFilter,
     allReferenceOptions,
     priceListDrugCodeFilter,
@@ -9771,7 +9909,11 @@ export default function ManualTenderDashboard({
           { id: 'LETTERS', label: '4. Letters (Quotation / CS / Supply Order)' },
           {
             id: 'APPROVED_RATE_LIST',
-            label: `5. Approved Price List (${totalApprovedReferenceCount} Refs • ${masterApprovedList.length} Items)`,
+            label: `5. Live Approved Price List (${totalApprovedReferenceCount} Refs • ${masterApprovedList.length} Items)`,
+          },
+          {
+            id: 'LAPSED_PRICE_LIST',
+            label: `5B. Lapsed Price List (${lapsedApprovedPeriodGroups.length} Periods • ${lapsedApprovedItemsList.length} Items)`,
           },
           { id: 'DATE_SETTINGS', label: '6. Quotation Date Settings' },
           { id: 'AUDIT_HISTORY', label: '7. Audit History' },
@@ -13147,23 +13289,46 @@ export default function ManualTenderDashboard({
         <div style={{ border: '1px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
           <div style={{ backgroundColor: '#0284c7', color: '#ffffff', padding: '0.55rem 1rem', fontWeight: '900', fontSize: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
-              🔍 Search &amp; Auto-Fill Approved Items by Drug Code No. (0001, 0002...) or Item Name
+              🔍 Search &amp; Filter Live Approved Items (Sorted: Quotation Period → Drug Name A–Z → Drug Code)
             </span>
             <span style={{ fontSize: '0.75rem', backgroundColor: 'rgba(255,255,255,0.2)', padding: '2px 10px', borderRadius: '999px' }}>
-              Drug Code No. தேர்வு செய்தால் Item Name, Unit, Approved Rate, Company Name தானாகவே நிரப்பப்படும்
+              🌐 Online IST Date: {serverIstInfo.serverDateIst || 'Loading...'}
             </span>
           </div>
-          <div style={{ padding: '0.85rem 1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
+          <div style={{ padding: '0.85rem 1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '900', marginBottom: '3px', color: '#0369a1' }}>
+                1. Quotation Period (Primary) *
+              </label>
+              <select
+                value={priceListPeriodFilter}
+                onChange={(e) => setPriceListPeriodFilter(e.target.value)}
+                style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #0284c7', fontSize: '0.82rem', fontWeight: '800', backgroundColor: '#f0f9ff', color: '#0c4a6e' }}
+              >
+                <option value="ALL">All Quotation Periods</option>
+                {Array.from(new Set(masterApprovedList.map((it) => it.quotePeriod).filter(Boolean))).map((qp) => {
+                  const sample = masterApprovedList.find((it) => it.quotePeriod === qp);
+                  const rangeLabel = sample?.quotationFromDate && sample?.quotationToDate
+                    ? ` (${sample.quotationFromDate} to ${sample.quotationToDate})`
+                    : '';
+                  return (
+                    <option key={qp} value={qp}>
+                      {qp}{rangeLabel}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
             <div>
               <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '800', marginBottom: '3px', color: '#4c1d95' }}>
-                Drug Code No. (0001, 0002...) *
+                Drug Code No. (D0001, D0002...) *
               </label>
               <select
                 value={priceListDrugCodeFilter}
                 onChange={(e) => setPriceListDrugCodeFilter(e.target.value)}
                 style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #7c3aed', fontSize: '0.82rem', fontWeight: '800', backgroundColor: '#f5f3ff', color: '#3b0764' }}
               >
-                <option value="">-- Select by Drug Code (0001...) --</option>
+                <option value="">-- Select by Drug Code (D0001...) --</option>
                 {Array.from(new Set(masterApprovedList.map((it) => it.drugCode).filter(Boolean))).map((codeVal) => {
                   const sample = masterApprovedList.find((it) => it.drugCode === codeVal);
                   return (
@@ -13175,10 +13340,10 @@ export default function ManualTenderDashboard({
               </select>
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Item Name / Drug Code</label>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '800', marginBottom: '3px', color: '#0f172a' }}>2. Drug Name Search (Any Word)</label>
               <input
                 type="text"
-                placeholder="🔍 Search 0001 or item name..."
+                placeholder="🔍 e.g. BOARD / DCP / PLATE / D0001..."
                 value={priceListSearchName}
                 onChange={(e) => setPriceListSearchName(e.target.value)}
                 style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem', boxSizing: 'border-box' }}
@@ -13218,6 +13383,7 @@ export default function ManualTenderDashboard({
               <button
                 type="button"
                 onClick={() => {
+                  setPriceListPeriodFilter('ALL');
                   setPriceListDrugCodeFilter('');
                   setPriceListSearchName('');
                   setPriceListCompanyFilter('ALL');
@@ -13560,6 +13726,84 @@ export default function ManualTenderDashboard({
           </div>
         </div>
       </div>
+      )}
+
+      {/* ── WINDOW 5B: LAPSED PRICE LIST (CONFIRMED LAPSED QUOTATION PERIODS) ── */}
+      {activeManualWindow === 'LAPSED_PRICE_LIST' && (
+        <div style={{ backgroundColor: '#ffffff', border: '2px solid #b45309', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 4px 16px rgba(180, 83, 9, 0.12)' }}>
+          <div style={{ background: 'linear-gradient(90deg, #78350f 0%, #b45309 100%)', color: '#ffffff', padding: '0.85rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
+            <div>
+              <div style={{ fontWeight: '900', fontSize: '1rem' }}>
+                📦 Lapsed Price List (Confirmed Expired Quotation Periods)
+              </div>
+              <div style={{ fontSize: '0.76rem', color: '#fef3c7', fontWeight: '700', marginTop: '2px' }}>
+                All Original Drug Codes, TNMSC Codes, Approved Rates, Companies &amp; Reference Numbers are permanently preserved.
+              </div>
+            </div>
+            <span style={{ backgroundColor: 'rgba(255,255,255,0.2)', padding: '4px 12px', borderRadius: '999px', fontSize: '0.78rem', fontWeight: '900' }}>
+              🌐 Online IST Date: {serverIstInfo.serverDateIst || '—'} • Total Lapsed Periods: {lapsedApprovedPeriodGroups.length}
+            </span>
+          </div>
+
+          {lapsedApprovedPeriodGroups.length === 0 ? (
+            <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '700', fontSize: '0.88rem' }}>
+              இதுவரை Lapsed என உறுதிப்படுத்தப்பட்ட Quotation Period-கள் எதுவும் இல்லை.
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#fffbeb', color: '#78350f', textAlign: 'left' }}>
+                    <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Sl.No</th>
+                    <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Quotation Reference Number</th>
+                    <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Quotation Period From Date</th>
+                    <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Quotation Period To Date</th>
+                    <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Total Approved Items</th>
+                    <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Total Companies</th>
+                    <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Lapsed Approved Date</th>
+                    <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Lapsed Approved Time</th>
+                    <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Approved By</th>
+                    <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Status</th>
+                    <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>View Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lapsedApprovedPeriodGroups.map((grp, idx) => (
+                    <tr key={grp.key} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fffbeb' }}>
+                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{grp.slNo}</td>
+                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '900' }}>
+                        <button
+                          type="button"
+                          onClick={() => setLapsedViewDetailsGroup(grp)}
+                          style={{ background: 'none', border: 'none', padding: 0, color: '#1d4ed8', fontWeight: '900', textDecoration: 'underline', cursor: 'pointer', fontSize: '0.8rem' }}
+                        >
+                          {grp.referenceNo}
+                        </button>
+                      </td>
+                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{grp.fromDate}</td>
+                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{grp.toDate}</td>
+                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900' }}>{grp.totalItems}</td>
+                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900' }}>{grp.totalCompanies}</td>
+                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{grp.lapsedApprovedDate}</td>
+                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{grp.lapsedApprovedTime}</td>
+                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{grp.lapsedApprovedBy}</td>
+                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#991b1b' }}>{grp.status}</td>
+                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                        <button
+                          type="button"
+                          onClick={() => setLapsedViewDetailsGroup(grp)}
+                          style={{ backgroundColor: '#b45309', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.74rem', fontWeight: '800', cursor: 'pointer' }}
+                        >
+                          👁 View Details
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       )}
 
       {/* ── WINDOW 5: GOVERNMENT HOSPITAL, VIRUDHACHALAM – QUOTATION DATE SETTINGS (Opens Only When 5. Quotation Date Settings is Clicked) ── */}
@@ -14839,6 +15083,298 @@ export default function ManualTenderDashboard({
                   {supplyOrderMetaSaving ? 'Opening...' : 'Continue / Open Supply Order →'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL 1D: AUTOMATIC LAPSED QUOTATION PERIOD ALERT (CENTRE SCREEN) ── */}
+      {lapsedPendingPeriodGroups.length > 0 && !lapsedAlertDismissed && !lapsedConfirmPeriod && !lapsedSuccessModal && (() => {
+        const firstExpired = lapsedPendingPeriodGroups[0];
+        return (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(15, 23, 42, 0.72)',
+              backdropFilter: 'blur(4px)',
+              zIndex: 10060,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '1rem',
+            }}
+          >
+            <div
+              style={{
+                width: '100%',
+                maxWidth: '500px',
+                backgroundColor: '#ffffff',
+                borderRadius: '16px',
+                border: '2.5px solid #d97706',
+                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.4)',
+                overflow: 'hidden',
+              }}
+            >
+              <div style={{ background: 'linear-gradient(135deg, #92400e 0%, #d97706 100%)', color: '#ffffff', padding: '1.1rem 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ fontWeight: '900', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  ⚠️ LAPSED QUOTATION PERIOD ALERT!
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLapsedAlertDismissed(true)}
+                  style={{ backgroundColor: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 'none', borderRadius: '999px', width: '28px', height: '28px', fontWeight: '900', cursor: 'pointer' }}
+                >
+                  ✕
+                </button>
+              </div>
+              <div style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem', color: '#0f172a', fontSize: '0.88rem', fontWeight: '700' }}>
+                <p style={{ margin: 0, lineHeight: 1.55 }}>
+                  The following Quotation Period has expired based on the current online date.
+                </p>
+                <div style={{ backgroundColor: '#fffbeb', border: '1.5px solid #fcd34d', borderRadius: '10px', padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.85rem' }}>
+                  <div><strong>Current Date:</strong> <span style={{ color: '#1d4ed8' }}>{serverIstInfo.serverDateIst}</span> (IST)</div>
+                  <div><strong>Expired Quotation Period:</strong> <span style={{ color: '#b45309' }}>{firstExpired.fromDate} to {firstExpired.toDate}</span> ({firstExpired.quotePeriod})</div>
+                  <div><strong>Status:</strong> <span style={{ color: '#dc2626', fontWeight: '900' }}>LAPSED – PENDING CONFIRMATION</span></div>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.25rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setLapsedAlertDismissed(true)}
+                    style={{ backgroundColor: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.55rem 1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer' }}
+                  >
+                    Later
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLapsedConfirmPeriod(firstExpired)}
+                    style={{ backgroundColor: '#d97706', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.25rem', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer', boxShadow: '0 3px 10px rgba(217, 119, 6, 0.35)' }}
+                  >
+                    VIEW LAPSED PERIOD
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ── MODAL 1E: DETAILED LAPSED PERIOD CONFIRMATION (YES / NO) ── */}
+      {lapsedConfirmPeriod && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.74)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 10070,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: '580px',
+              backgroundColor: '#ffffff',
+              borderRadius: '16px',
+              border: '2.5px solid #991b1b',
+              boxShadow: '0 25px 60px rgba(0, 0, 0, 0.45)',
+              overflow: 'hidden',
+            }}
+          >
+            <div style={{ background: 'linear-gradient(135deg, #7f1d1d 0%, #b91c1c 100%)', color: '#ffffff', padding: '1rem 1.25rem', fontWeight: '900', fontSize: '1.02rem' }}>
+              📋 CONFIRM LAPSED QUOTATION PERIOD
+            </div>
+            <div style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                <tbody>
+                  <tr>
+                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '900', width: '44%' }}>Quotation Reference Number</td>
+                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0b3558' }}>{lapsedConfirmPeriod.referenceNumbers.join(', ') || lapsedConfirmPeriod.quotePeriod}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '900' }}>Quotation Period From</td>
+                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{lapsedConfirmPeriod.fromDate}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '900' }}>Quotation Period To</td>
+                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{lapsedConfirmPeriod.toDate}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '900' }}>Current Online Date (IST)</td>
+                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#1d4ed8' }}>{serverIstInfo.serverDateIst}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '900' }}>Total Approved Items</td>
+                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900' }}>{lapsedConfirmPeriod.totalItems}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '900' }}>Total Companies</td>
+                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900' }}>{lapsedConfirmPeriod.totalCompanies}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '900' }}>Status</td>
+                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#dc2626' }}>LAPSED – PENDING CONFIRMATION</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <div style={{ backgroundColor: '#fef2f2', border: '1.5px solid #fecaca', borderRadius: '10px', padding: '0.85rem 1rem', fontSize: '0.85rem', color: '#7f1d1d', fontWeight: '800', lineHeight: 1.5 }}>
+                <div>CONFIRM LAPSED QUOTATION PERIOD</div>
+                <div style={{ fontWeight: '700', marginTop: '3px' }}>
+                  This Quotation Period has expired. Do you want to move this Quotation Period and its associated Approved Price List records to the LAPSED PRICE LIST?
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+                <button
+                  type="button"
+                  disabled={lapsedConfirmSaving}
+                  onClick={() => {
+                    setLapsedConfirmPeriod(null);
+                    setLapsedAlertDismissed(true);
+                  }}
+                  style={{ backgroundColor: '#f1f5f9', color: '#334155', border: '1.5px solid #94a3b8', borderRadius: '8px', padding: '0.6rem 1.15rem', fontWeight: '900', fontSize: '0.84rem', cursor: 'pointer' }}
+                >
+                  NO – CANCEL
+                </button>
+                <button
+                  type="button"
+                  disabled={lapsedConfirmSaving}
+                  onClick={async () => {
+                    setLapsedConfirmSaving(true);
+                    try {
+                      const res = await confirmLapsedQuotationPeriodInSql({
+                        quotePeriod: lapsedConfirmPeriod.quotePeriod,
+                        fromDate: lapsedConfirmPeriod.fromDate,
+                        toDate: lapsedConfirmPeriod.toDate,
+                        approvedBy: 'Tender Assistant',
+                      });
+                      if (!res || !res.success) {
+                        showToast(`⚠️ Failed to confirm lapsed period: ${res?.error || 'Database error'}`);
+                        return;
+                      }
+                      const refreshed = await fetchApprovedRateMasterFromSql().catch(() => []);
+                      if (Array.isArray(refreshed)) {
+                        const sig = `${refreshed.length}:${refreshed[0]?.id || ''}:${refreshed[refreshed.length - 1]?.id || ''}`;
+                        lastApprovedSigRef.current = sig;
+                        setSqlApprovedRates(refreshed);
+                      }
+                      setLapsedConfirmPeriod(null);
+                      setLapsedSuccessModal({
+                        quotePeriod: lapsedConfirmPeriod.quotePeriod,
+                        lapsedApprovedDate: res.lapsedApprovedDate,
+                        lapsedApprovedTime: res.lapsedApprovedTime,
+                        updatedCount: res.updatedCount,
+                      });
+                    } finally {
+                      setLapsedConfirmSaving(false);
+                    }
+                  }}
+                  style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.6rem 1.3rem', fontWeight: '900', fontSize: '0.84rem', cursor: 'pointer', boxShadow: '0 3px 10px rgba(220, 38, 38, 0.35)' }}
+                >
+                  {lapsedConfirmSaving ? 'Confirming...' : 'YES – CONFIRM LAPSED'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL 1F: LAPSED PERIOD APPROVED SUCCESSFULLY! ── */}
+      {lapsedSuccessModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.72)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 10080,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+          }}
+        >
+          <div style={{ width: '100%', maxWidth: '460px', backgroundColor: '#ffffff', borderRadius: '16px', border: '2px solid #16a34a', boxShadow: '0 24px 60px rgba(0, 0, 0, 0.38)', overflow: 'hidden', textAlign: 'center' }}>
+            <div style={{ background: 'linear-gradient(135deg, #065f46 0%, #059669 100%)', color: '#ffffff', padding: '1.25rem' }}>
+              <div style={{ fontSize: '1.25rem', fontWeight: '900' }}>✓ LAPSED PERIOD APPROVED SUCCESSFULLY!</div>
+            </div>
+            <div style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: '700', color: '#14532d' }}>
+                The selected Quotation Period has been successfully moved to the Lapsed Price List.
+              </p>
+              <div style={{ backgroundColor: '#f0fdf4', border: '1px solid #86efac', borderRadius: '8px', padding: '0.6rem', fontSize: '0.8rem', fontWeight: '800', color: '#166534' }}>
+                {lapsedSuccessModal.quotePeriod} • {lapsedSuccessModal.updatedCount} Items • {lapsedSuccessModal.lapsedApprovedDate} {lapsedSuccessModal.lapsedApprovedTime}
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setLapsedSuccessModal(null)}
+                  style={{ backgroundColor: '#059669', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.75rem', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer' }}
+                >
+                  OK
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL 1G: LAPSED PERIOD VIEW DETAILS MODAL ── */}
+      {lapsedViewDetailsGroup && (
+        <div
+          onClick={() => setLapsedViewDetailsGroup(null)}
+          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.72)', zIndex: 10085, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: '100%', maxWidth: '960px', maxHeight: '88vh', backgroundColor: '#ffffff', borderRadius: '14px', border: '2px solid #b45309', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+          >
+            <div style={{ background: 'linear-gradient(90deg, #78350f 0%, #b45309 100%)', color: '#ffffff', padding: '0.85rem 1.2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ fontWeight: '900', fontSize: '0.95rem' }}>
+                📦 Lapsed Price List Details — {lapsedViewDetailsGroup.referenceNo} ({lapsedViewDetailsGroup.fromDate} to {lapsedViewDetailsGroup.toDate})
+              </div>
+              <button
+                type="button"
+                onClick={() => setLapsedViewDetailsGroup(null)}
+                style={{ backgroundColor: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontWeight: '900', cursor: 'pointer' }}
+              >
+                ✕ Close
+              </button>
+            </div>
+            <div style={{ overflow: 'auto', padding: '1rem' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#fffbeb', color: '#78350f', textAlign: 'left' }}>
+                    <th style={{ padding: '7px 9px', border: '1px solid #cbd5e1' }}>Sl.No</th>
+                    <th style={{ padding: '7px 9px', border: '1px solid #cbd5e1' }}>Drug Code</th>
+                    <th style={{ padding: '7px 9px', border: '1px solid #cbd5e1' }}>TNMSC Code</th>
+                    <th style={{ padding: '7px 9px', border: '1px solid #cbd5e1' }}>Item Name</th>
+                    <th style={{ padding: '7px 9px', border: '1px solid #cbd5e1' }}>Unit</th>
+                    <th style={{ padding: '7px 9px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Approved Rate (₹)</th>
+                    <th style={{ padding: '7px 9px', border: '1px solid #cbd5e1' }}>Company Name</th>
+                    <th style={{ padding: '7px 9px', border: '1px solid #cbd5e1' }}>Reference No.</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lapsedViewDetailsGroup.items.map((it, i) => (
+                    <tr key={it.id || i} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                      <td style={{ padding: '6px 9px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{i + 1}</td>
+                      <td style={{ padding: '6px 9px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#4c1d95' }}>{it.autoDrugCode || it.drugCode}</td>
+                      <td style={{ padding: '6px 9px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{it.tnmscDrugCode || '—'}</td>
+                      <td style={{ padding: '6px 9px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{it.itemName}</td>
+                      <td style={{ padding: '6px 9px', border: '1px solid #cbd5e1' }}>{it.unit}</td>
+                      <td style={{ padding: '6px 9px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>₹{Number(it.approvedRate || 0).toFixed(2)}</td>
+                      <td style={{ padding: '6px 9px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{it.companyName}</td>
+                      <td style={{ padding: '6px 9px', border: '1px solid #cbd5e1' }}>{it.referenceNo}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>

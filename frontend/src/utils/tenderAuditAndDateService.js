@@ -1689,6 +1689,52 @@ export async function syncApprovedRateMasterToSql(items = [], referenceNo = '') 
   return items;
 }
 
+export async function fetchServerTimeIst() {
+  try {
+    const resp = await fetchTenderApi(`/api/tenders/server-time`);
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && data.serverDateIst) return data;
+    }
+  } catch {}
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+  const get = (t) => parts.find((p) => p.type === t)?.value || '';
+  return {
+    serverDateIst: `${get('day')}/${get('month')}/${get('year')}`,
+    serverDateIso: `${get('year')}-${get('month')}-${get('day')}`,
+    serverTimeIst: `${get('hour')}:${get('minute')}:${get('second')}`,
+    timezone: 'Asia/Kolkata',
+    fallbackLocal: true,
+  };
+}
+
+export async function confirmLapsedQuotationPeriodInSql(payload = {}) {
+  try {
+    const resp = await fetchTenderApi(`/api/tenders/workflow/confirm-lapsed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || data?.success === false) {
+      return { success: false, error: data?.error || `HTTP ${resp.status}` };
+    }
+    return { success: true, ...data };
+  } catch (err) {
+    return { success: false, error: err?.message || 'Network error' };
+  }
+}
+
 // ─── 10. GLOBAL SERIAL NUMBER GENERATOR & DUPLICATE PREVENTION SERVICE ───
 
 export const GLOBAL_SERIAL_COUNTER_STORAGE_KEY = 'ghvdm_etender_global_serial_v1';

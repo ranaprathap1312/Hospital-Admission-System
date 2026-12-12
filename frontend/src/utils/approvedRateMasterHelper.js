@@ -26,6 +26,62 @@ export function formatDrugCode4Digit(num) {
   return String(n).padStart(4, '0');
 }
 
+export function parseDateToSortInt(dateStr) {
+  const s = String(dateStr || '').trim();
+  const dmy = s.match(/^(\d{2})[-/.](\d{2})[-/.](\d{4})$/);
+  if (dmy) return Number(`${dmy[3]}${dmy[2]}${dmy[1]}`);
+  const ymd = s.match(/^(\d{4})[-/.](\d{2})[-/.](\d{2})$/);
+  if (ymd) return Number(`${ymd[1]}${ymd[2]}${ymd[3]}`);
+  return 0;
+}
+
+export function deriveQuotationPeriodFromTo(quotePeriod, fromStr = '', toStr = '') {
+  const fClean = String(fromStr || '').trim().replace(/-/g, '/');
+  const tClean = String(toStr || '').trim().replace(/-/g, '/');
+  if (parseDateToSortInt(fClean) > 0 && parseDateToSortInt(tClean) > 0) {
+    return { fromDate: fClean, toDate: tClean };
+  }
+  const qp = String(quotePeriod || '').toLowerCase();
+  if (qp.includes('q1') || qp.includes('april to june')) return { fromDate: '01/04/2026', toDate: '30/06/2026' };
+  if (qp.includes('q2') || qp.includes('july to september')) return { fromDate: '01/07/2026', toDate: '30/09/2026' };
+  if (qp.includes('q3') || qp.includes('october to december')) return { fromDate: '01/10/2026', toDate: '31/12/2026' };
+  if (qp.includes('q4') || qp.includes('january to march')) return { fromDate: '01/01/2027', toDate: '31/03/2027' };
+  if (qp.includes('h1') || qp.includes('april to september')) return { fromDate: '01/04/2026', toDate: '30/09/2026' };
+  if (qp.includes('h2') || qp.includes('october to march')) return { fromDate: '01/10/2026', toDate: '31/03/2027' };
+  return { fromDate: fClean || '01/04/2026', toDate: tClean || '31/03/2027' };
+}
+
+export function computePeriodStatusByIstDate(fromDate, toDate, currentDateIst, dbStatus = '') {
+  const normalizedDb = String(dbStatus || '').trim().toUpperCase();
+  if (normalizedDb === 'LAPSED_APPROVED') return 'LAPSED_APPROVED';
+  const curNum = parseDateToSortInt(currentDateIst);
+  const fromNum = parseDateToSortInt(fromDate);
+  const toNum = parseDateToSortInt(toDate);
+  if (curNum > 0 && fromNum > 0 && curNum < fromNum) return 'UPCOMING';
+  if (curNum > 0 && toNum > 0 && curNum > toNum) return 'LAPSED_PENDING';
+  return 'LIVE';
+}
+
+/**
+ * Permanent Display Sorting Order:
+ * 1. Quotation Period – From Date (Ascending)
+ * 2. Drug Name / Item Name (A–Z)
+ * 3. Drug Code (Auto Number D0001, D0002... Ascending)
+ */
+export function sortApprovedPriceListPermanently(list = []) {
+  return [...(list || [])].sort((a, b) => {
+    const aDates = deriveQuotationPeriodFromTo(a?.quotePeriod, a?.quotationFromDate, a?.quotationToDate);
+    const bDates = deriveQuotationPeriodFromTo(b?.quotePeriod, b?.quotationFromDate, b?.quotationToDate);
+    const diffDate = parseDateToSortInt(aDates.fromDate) - parseDateToSortInt(bDates.fromDate);
+    if (diffDate !== 0) return diffDate;
+    const diffName = String(a?.itemName || '').localeCompare(String(b?.itemName || ''), 'en', { sensitivity: 'base' });
+    if (diffName !== 0) return diffName;
+    const aCode = parseInt(String(a?.autoDrugCode || a?.drugCode || '0').replace(/\D/g, ''), 10) || 0;
+    const bCode = parseInt(String(b?.autoDrugCode || b?.drugCode || '0').replace(/\D/g, ''), 10) || 0;
+    return aCode - bCode;
+  });
+}
+
 /**
  * Expands any archived rateHistory records from different Reference Numbers into active rows
  * so previously approved Reference Numbers that were overwritten in earlier versions are restored.
@@ -652,22 +708,42 @@ export function synchronizeAllApprovedRatesAndReferences({
     // When PostgreSQL approved_rate_master rows are loaded, PostgreSQL is the SINGLE SOURCE OF TRUTH:
     // never let stale browser localStorage ghost rows (e.g. deleted R.No:069/Quotation/DU/2026) reappear.
     if (Array.isArray(sqlApprovedRates) && sqlApprovedRates.length > 0) {
-      const sqlRowsClean = expandRateHistoryRecords(
-        sqlApprovedRates
-          .filter((row) => row && row.itemName && Number(row.approvedRate ?? row.lowestRate ?? 0) > 0)
-          .map((row, idx) => ({
-            id: row.id || `sql-arm-${idx + 1}`,
-            drugCode: row.drugCode,
-            itemName: String(row.itemName).trim(),
-            unit: String(row.unit || 'Nos').trim(),
-            approvedRate: Number(row.approvedRate ?? row.lowestRate ?? 0),
-            companyName: String(row.companyName || row.approvedCompany || '').trim(),
-            quotePeriod: String(row.quotePeriod || 'Quote 1 (Jan – Mar)').trim(),
-            referenceNo: cleanReferenceNo(row.referenceNo),
-            category: String(row.category || 'MEDICINES').trim(),
-            tenderMode: String(row.tenderMode || 'Manual Tender').trim(),
-          }))
-      );
+      const sqlRowsClean = sortApprovedPriceListPermanently(
+        expandRateHistoryRecords(
+          sqlApprovedRates
+            .filter((row) => row && row.itemName && Number(row.approvedRate ?? row.lowestRate ?? 0) > 0)
+            .map((row, idx) => {
+              const { fromDate, toDate } = deriveQuotationPeriodFromTo(
+                row.quotePeriod,
+                row.quotationFromDate,
+                row.quotationToDate
+              );
+              const autoCode = String(row.autoDrugCode || row.drugCode || '').trim() || `D${String(idx + 1).padStart(4, '0')}`;
+              return {
+                id: row.id || `sql-arm-${idx + 1}`,
+                autoDrugCode: autoCode,
+                tnmscDrugCode: row.tnmscDrugCode || row.drugCode || '',
+                drugCode: autoCode,
+                itemName: String(row.itemName).trim(),
+                unit: String(row.unit || 'Nos').trim(),
+                approvedRate: Number(row.approvedRate ?? row.lowestRate ?? 0),
+                companyName: String(row.companyName || row.approvedCompany || '').trim(),
+                quotePeriod: String(row.quotePeriod || 'Quote 1 (Jan – Mar)').trim(),
+                quotationFromDate: fromDate,
+                quotationToDate: toDate,
+                quotationStatus: row.quotationStatus || 'LIVE',
+                lapsedApprovedBy: row.lapsedApprovedBy || '',
+                lapsedApprovedAt: row.lapsedApprovedAt || null,
+                lapsedApprovedDate: row.lapsedApprovedDate || '',
+                lapsedApprovedTime: row.lapsedApprovedTime || '',
+                serverDateIst: row.serverDateIst || '',
+                referenceNo: cleanReferenceNo(row.referenceNo),
+                category: String(row.category || 'MEDICINES').trim(),
+                tenderMode: String(row.tenderMode || 'Manual Tender').trim(),
+              };
+            })
+        )
+      ).map((item, idx) => ({ ...item, slNo: idx + 1 }));
       saveApprovedRateMasterList(sqlRowsClean);
       const uniqueSqlRefSet = new Set();
       const sqlApprovedRefNumbers = [];

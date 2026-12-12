@@ -877,6 +877,226 @@ export default async function handler(req, res) {
     const route = String(req.query?.route || '').trim();
     const body = typeof req.body === 'string' ? safeJsonParse(req.body, {}) : req.body || {};
 
+    // 0. Server Online Current Date/Time in IST (Asia/Kolkata)
+    const getIstServerDateInfo = () => {
+      const now = new Date();
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      }).formatToParts(now);
+      const get = (t) => parts.find((p) => p.type === t)?.value || '';
+      const dd = get('day');
+      const mm = get('month');
+      const yyyy = get('year');
+      const hh = get('hour');
+      const min = get('minute');
+      const ss = get('second');
+      return {
+        serverDateIst: `${dd}/${mm}/${yyyy}`,
+        serverDateDashIst: `${dd}-${mm}-${yyyy}`,
+        serverDateIso: `${yyyy}-${mm}-${dd}`,
+        serverTimeIst: `${hh}:${min}:${ss}`,
+        timezone: 'Asia/Kolkata',
+        timestampIso: now.toISOString(),
+      };
+    };
+
+    const parseDmyToSortNum = (dateStr) => {
+      const s = String(dateStr || '').trim();
+      const dmy = s.match(/^(\d{2})[-/.](\d{2})[-/.](\d{4})$/);
+      if (dmy) return Number(`${dmy[3]}${dmy[2]}${dmy[1]}`);
+      const ymd = s.match(/^(\d{4})[-/.](\d{2})[-/.](\d{2})$/);
+      if (ymd) return Number(`${ymd[1]}${ymd[2]}${ymd[3]}`);
+      return 0;
+    };
+
+    const derivePeriodFromToDates = (quotePeriod, fromStr = '', toStr = '') => {
+      const fClean = String(fromStr || '').trim().replace(/-/g, '/');
+      const tClean = String(toStr || '').trim().replace(/-/g, '/');
+      if (parseDmyToSortNum(fClean) > 0 && parseDmyToSortNum(tClean) > 0) {
+        return { fromDate: fClean, toDate: tClean };
+      }
+      const qp = String(quotePeriod || '').toLowerCase();
+      if (qp.includes('q1') || qp.includes('april to june')) return { fromDate: '01/04/2026', toDate: '30/06/2026' };
+      if (qp.includes('q2') || qp.includes('july to september')) return { fromDate: '01/07/2026', toDate: '30/09/2026' };
+      if (qp.includes('q3') || qp.includes('october to december')) return { fromDate: '01/10/2026', toDate: '31/12/2026' };
+      if (qp.includes('q4') || qp.includes('january to march')) return { fromDate: '01/01/2027', toDate: '31/03/2027' };
+      if (qp.includes('h1') || qp.includes('april to september')) return { fromDate: '01/04/2026', toDate: '30/09/2026' };
+      if (qp.includes('h2') || qp.includes('october to march')) return { fromDate: '01/10/2026', toDate: '31/03/2027' };
+      return { fromDate: fClean || '01/04/2026', toDate: tClean || '31/03/2027' };
+    };
+
+    const computeQuotationStatusByDate = (fromDate, toDate, currentIso, dbStatus = '') => {
+      const normalizedDb = String(dbStatus || '').trim().toUpperCase();
+      if (normalizedDb === 'LAPSED_APPROVED') return 'LAPSED_APPROVED';
+      const curNum = parseDmyToSortNum(currentIso);
+      const fromNum = parseDmyToSortNum(fromDate);
+      const toNum = parseDmyToSortNum(toDate);
+      if (curNum > 0 && fromNum > 0 && curNum < fromNum) return 'UPCOMING';
+      if (curNum > 0 && toNum > 0 && curNum > toNum) return 'LAPSED_PENDING';
+      return 'LIVE';
+    };
+
+    if (route === 'server-time') {
+      return res.status(200).json(getIstServerDateInfo());
+    }
+
+    // 0b. Atomic Lapsed Quotation Period Confirmation (`POST /api/tenders/workflow/confirm-lapsed`)
+    if (route === 'confirm-lapsed' && req.method === 'POST') {
+      const targetQuotePeriod = String(body.quotePeriod || body.quotationPeriod || '').trim();
+      const targetRefNo = String(body.referenceNo || '').split(/\s+Dated:/i)[0].trim();
+      const approvedBy = String(body.approvedBy || body.userName || 'Tender Assistant').trim();
+      const ist = getIstServerDateInfo();
+
+      if (!targetQuotePeriod && !targetRefNo) {
+        return res.status(400).json({ success: false, error: 'quotePeriod or referenceNo is required' });
+      }
+
+      const txClient = await db.connect();
+      try {
+        await txClient.query('BEGIN');
+        await safeExec(txClient, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS quotation_status VARCHAR(32) DEFAULT 'LIVE'`);
+        await safeExec(txClient, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS quotation_from_date VARCHAR(20)`);
+        await safeExec(txClient, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS quotation_to_date VARCHAR(20)`);
+        await safeExec(txClient, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS lapsed_approved_by VARCHAR(120)`);
+        await safeExec(txClient, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS lapsed_approved_at TIMESTAMPTZ`);
+        await safeExec(txClient, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS lapsed_approved_date VARCHAR(20)`);
+        await safeExec(txClient, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS lapsed_approved_time VARCHAR(20)`);
+
+        const { fromDate, toDate } = derivePeriodFromToDates(targetQuotePeriod, body.fromDate, body.toDate);
+        const updRes = targetRefNo
+          ? await txClient.query(
+              `UPDATE approved_rate_master
+               SET quotation_status = 'LAPSED_APPROVED',
+                   quotation_from_date = COALESCE(NULLIF(quotation_from_date, ''), $2),
+                   quotation_to_date = COALESCE(NULLIF(quotation_to_date, ''), $3),
+                   lapsed_approved_by = $4,
+                   lapsed_approved_at = NOW(),
+                   lapsed_approved_date = $5,
+                   lapsed_approved_time = $6,
+                   updated_at = NOW()
+               WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)
+               RETURNING id`,
+              [targetRefNo, fromDate, toDate, approvedBy, ist.serverDateIst, ist.serverTimeIst]
+            )
+          : await txClient.query(
+              `UPDATE approved_rate_master
+               SET quotation_status = 'LAPSED_APPROVED',
+                   quotation_from_date = COALESCE(NULLIF(quotation_from_date, ''), $2),
+                   quotation_to_date = COALESCE(NULLIF(quotation_to_date, ''), $3),
+                   lapsed_approved_by = $4,
+                   lapsed_approved_at = NOW(),
+                   lapsed_approved_date = $5,
+                   lapsed_approved_time = $6,
+                   updated_at = NOW()
+               WHERE LOWER(TRIM(COALESCE(quote_period, ''))) = LOWER(TRIM($1))
+               RETURNING id`,
+              [targetQuotePeriod, fromDate, toDate, approvedBy, ist.serverDateIst, ist.serverTimeIst]
+            );
+
+        await appendAuditRecord(txClient, {
+          referenceNo: targetRefNo || targetQuotePeriod,
+          userName: approvedBy,
+          userRole: 'Tender Assistant',
+          actionType: 'LAPSED_PERIOD_CONFIRMED',
+          previousData: `Quotation Period: ${targetQuotePeriod} (LAPSED_PENDING)`,
+          updatedData: `Status: LAPSED_APPROVED | Items Moved: ${updRes.rowCount} | Approved On: ${ist.serverDateIst} ${ist.serverTimeIst}`,
+          remarks: `Tender Assistant confirmed YES to move expired Quotation Period (${fromDate} to ${toDate}) to Lapsed Price List`,
+          status: 'LAPSED_APPROVED',
+        });
+
+        await txClient.query('COMMIT');
+        return res.status(200).json({
+          success: true,
+          status: 'LAPSED_APPROVED',
+          updatedCount: updRes.rowCount,
+          lapsedApprovedBy: approvedBy,
+          lapsedApprovedDate: ist.serverDateIst,
+          lapsedApprovedTime: ist.serverTimeIst,
+        });
+      } catch (err) {
+        await txClient.query('ROLLBACK').catch(() => {});
+        return res.status(500).json({ success: false, error: err.message || 'Failed to confirm lapsed period' });
+      } finally {
+        txClient.release();
+      }
+    }
+
+    // 0c. One-Time Backup + Re-Sort + Sequential Auto Drug Code Assignment (D0001, D0002...)
+    if (route === 'resort-approved-rates' && req.method === 'POST') {
+      const txClient = await db.connect();
+      try {
+        await txClient.query('BEGIN');
+        await safeExec(txClient, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS auto_drug_code VARCHAR(32)`);
+        await safeExec(txClient, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS tnmsc_drug_code VARCHAR(64)`);
+        await safeExec(txClient, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS quotation_from_date VARCHAR(20)`);
+        await safeExec(txClient, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS quotation_to_date VARCHAR(20)`);
+
+        await txClient.query(`CREATE TABLE IF NOT EXISTS approved_rate_master_backup_20261212 AS TABLE approved_rate_master`);
+
+        const dsQ = await txClient.query(`SELECT reference_no, quotation_period, period_from_date, period_to_date FROM quotation_date_settings`);
+        const dsMap = new Map();
+        for (const ds of dsQ.rows || []) {
+          const rk = String(ds.reference_no || '').split(/\s+Dated:/i)[0].trim().toLowerCase();
+          if (rk) dsMap.set(rk, derivePeriodFromToDates(ds.quotation_period, ds.period_from_date, ds.period_to_date));
+        }
+
+        const allRowsQ = await txClient.query(`SELECT * FROM approved_rate_master ORDER BY id ASC`);
+        const sortedRows = [...allRowsQ.rows].sort((a, b) => {
+          const aDs = dsMap.get(String(a.reference_no || '').toLowerCase()) || derivePeriodFromToDates(a.quote_period, a.quotation_from_date, a.quotation_to_date);
+          const bDs = dsMap.get(String(b.reference_no || '').toLowerCase()) || derivePeriodFromToDates(b.quote_period, b.quotation_from_date, b.quotation_to_date);
+          const diffDate = parseDmyToSortNum(aDs.fromDate) - parseDmyToSortNum(bDs.fromDate);
+          if (diffDate !== 0) return diffDate;
+          const diffName = String(a.item_name || '').localeCompare(String(b.item_name || ''), 'en', { sensitivity: 'base' });
+          if (diffName !== 0) return diffName;
+          const aTnmsc = String(a.tnmsc_drug_code || a.drug_code || '');
+          const bTnmsc = String(b.tnmsc_drug_code || b.drug_code || '');
+          const diffTnmsc = aTnmsc.localeCompare(bTnmsc, 'en', { numeric: true, sensitivity: 'base' });
+          if (diffTnmsc !== 0) return diffTnmsc;
+          const diffComp = String(a.company_name || '').localeCompare(String(b.company_name || ''), 'en', { sensitivity: 'base' });
+          if (diffComp !== 0) return diffComp;
+          return String(a.reference_no || '').localeCompare(String(b.reference_no || ''), 'en', { sensitivity: 'base' });
+        });
+
+        for (let i = 0; i < sortedRows.length; i += 1) {
+          const row = sortedRows[i];
+          const newAutoCode = `D${String(i + 1).padStart(4, '0')}`;
+          const preservedTnmsc = String(row.tnmsc_drug_code || '').trim() || String(row.drug_code || '').trim() || String(i + 1).padStart(4, '0');
+          const ds = dsMap.get(String(row.reference_no || '').toLowerCase()) || derivePeriodFromToDates(row.quote_period, row.quotation_from_date, row.quotation_to_date);
+          await txClient.query(
+            `UPDATE approved_rate_master
+             SET auto_drug_code = $1,
+                 tnmsc_drug_code = $2,
+                 quotation_from_date = COALESCE(NULLIF(quotation_from_date, ''), $3),
+                 quotation_to_date = COALESCE(NULLIF(quotation_to_date, ''), $4),
+                 updated_at = NOW()
+             WHERE id = $5`,
+            [newAutoCode, preservedTnmsc, ds.fromDate, ds.toDate, row.id]
+          );
+        }
+
+        await txClient.query('COMMIT');
+        return res.status(200).json({
+          success: true,
+          backupTable: 'approved_rate_master_backup_20261212',
+          totalResorted: sortedRows.length,
+          firstCode: sortedRows.length > 0 ? 'D0001' : null,
+          lastCode: sortedRows.length > 0 ? `D${String(sortedRows.length).padStart(4, '0')}` : null,
+        });
+      } catch (err) {
+        await txClient.query('ROLLBACK').catch(() => {});
+        return res.status(500).json({ success: false, error: err.message || 'Resort failed' });
+      } finally {
+        txClient.release();
+      }
+    }
+
     // 1. Audit History (Append-Only Immutable SQL Table `tender_audit_history`)
     if (route === 'audit-history') {
       if (req.method === 'GET') {
@@ -1942,24 +2162,75 @@ export default async function handler(req, res) {
 
     // 8. Approved Rate Master Database (`approved_rate_master`)
     if (route === 'approved-rates') {
-      // Ensure separate permanent columns for Hospital Auto Drug Code (D0001+) & Original TNMSC Drug Code
+      // Ensure separate permanent columns for Hospital Auto Drug Code (D0001+), Original TNMSC Drug Code & Lapsed Period Tracking
       await safeExec(db, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS auto_drug_code VARCHAR(32)`);
       await safeExec(db, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS tnmsc_drug_code VARCHAR(64)`);
+      await safeExec(db, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS quotation_status VARCHAR(32) DEFAULT 'LIVE'`);
+      await safeExec(db, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS quotation_from_date VARCHAR(20)`);
+      await safeExec(db, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS quotation_to_date VARCHAR(20)`);
+      await safeExec(db, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS lapsed_approved_by VARCHAR(120)`);
+      await safeExec(db, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS lapsed_approved_at TIMESTAMPTZ`);
+      await safeExec(db, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS lapsed_approved_date VARCHAR(20)`);
+      await safeExec(db, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS lapsed_approved_time VARCHAR(20)`);
+
+      const istNow = getIstServerDateInfo();
+      const dateSettingsQ = await db
+        .query(`SELECT reference_no, quotation_period, period_from_date, period_to_date FROM quotation_date_settings`)
+        .catch(() => ({ rows: [] }));
+      const refPeriodDatesMap = new Map();
+      for (const ds of dateSettingsQ.rows || []) {
+        const refK = String(ds.reference_no || '').split(/\s+Dated:/i)[0].trim().toLowerCase();
+        if (refK) {
+          refPeriodDatesMap.set(refK, derivePeriodFromToDates(ds.quotation_period, ds.period_from_date, ds.period_to_date));
+        }
+      }
+
+      const sortApprovedMasterRows = (rows) => {
+        return [...rows].sort((a, b) => {
+          const aDates = refPeriodDatesMap.get(String(a.referenceNo || '').toLowerCase()) ||
+            derivePeriodFromToDates(a.quotePeriod, a.quotationFromDate, a.quotationToDate);
+          const bDates = refPeriodDatesMap.get(String(b.referenceNo || '').toLowerCase()) ||
+            derivePeriodFromToDates(b.quotePeriod, b.quotationFromDate, b.quotationToDate);
+          const diffDate = parseDmyToSortNum(aDates.fromDate) - parseDmyToSortNum(bDates.fromDate);
+          if (diffDate !== 0) return diffDate;
+          const diffName = String(a.itemName || '').localeCompare(String(b.itemName || ''), 'en', { sensitivity: 'base' });
+          if (diffName !== 0) return diffName;
+          const aCode = parseInt(String(a.autoDrugCode || a.drugCode || '0').replace(/\D/g, ''), 10) || 0;
+          const bCode = parseInt(String(b.autoDrugCode || b.drugCode || '0').replace(/\D/g, ''), 10) || 0;
+          return aCode - bCode;
+        });
+      };
 
       const formatApprovedRateRow = (r, idx) => {
         const autoCode = String(r.auto_drug_code || '').trim() || `D${String(idx + 1).padStart(4, '0')}`;
         const rawTnmsc = String(r.tnmsc_drug_code || '').trim() || String(r.drug_code || '').trim() || String(idx + 1).padStart(4, '0');
+        const refK = String(r.reference_no || '').split(/\s+Dated:/i)[0].trim().toLowerCase();
+        const dsDates = refPeriodDatesMap.get(refK);
+        const { fromDate, toDate } = derivePeriodFromToDates(
+          r.quote_period,
+          r.quotation_from_date || dsDates?.fromDate,
+          r.quotation_to_date || dsDates?.toDate
+        );
+        const computedStatus = computeQuotationStatusByDate(fromDate, toDate, istNow.serverDateIso, r.quotation_status);
         return {
           id: r.id,
           slNo: idx + 1,
           autoDrugCode: autoCode,
           tnmscDrugCode: rawTnmsc,
-          drugCode: rawTnmsc,
+          drugCode: autoCode,
           itemName: r.item_name,
           unit: r.unit || 'No',
           approvedRate: Number(r.approved_rate),
           companyName: r.company_name,
           quotePeriod: r.quote_period,
+          quotationFromDate: fromDate,
+          quotationToDate: toDate,
+          quotationStatus: computedStatus,
+          lapsedApprovedBy: r.lapsed_approved_by || '',
+          lapsedApprovedAt: r.lapsed_approved_at || null,
+          lapsedApprovedDate: r.lapsed_approved_date || '',
+          lapsedApprovedTime: r.lapsed_approved_time || '',
+          serverDateIst: istNow.serverDateIst,
           referenceNo: r.reference_no,
           category: r.category || 'MEDICINES',
           tenderMode: r.tender_mode || 'Manual Tender',
@@ -2012,7 +2283,11 @@ export default async function handler(req, res) {
                )
                ORDER BY id ASC`
             );
-        return res.status(200).json(q.rows.map(formatApprovedRateRow));
+        const formatted = sortApprovedMasterRows(q.rows.map(formatApprovedRateRow)).map((row, idx) => ({
+          ...row,
+          slNo: idx + 1,
+        }));
+        return res.status(200).json(formatted);
       }
 
       if (req.method === 'POST') {

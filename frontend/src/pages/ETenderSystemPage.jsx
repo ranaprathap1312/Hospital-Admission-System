@@ -82,6 +82,7 @@ import {
   upsertItemsToApprovedRateMaster,
   removeApprovedRateItemsByReferenceNo,
   expandRateHistoryRecords,
+  sortApprovedPriceListPermanently,
 } from '../utils/approvedRateMasterHelper';
 import { WARD_MASTER_14_DETAILS } from '../utils/activePatientsHelper';
 import {
@@ -15645,17 +15646,27 @@ export default function ETenderSystemPage() {
                   autoCompletedToSync.length > 0
                     ? upsertItemsToApprovedRateMaster(autoCompletedToSync)
                     : loadApprovedRateMasterList();
-                const masterRecords = expandRateHistoryRecords([
-                  ...(Array.isArray(approvedRateMasterList) ? approvedRateMasterList : []),
-                  ...(Array.isArray(baseMasterRecords) ? baseMasterRecords : []),
-                ]);
+                const masterRecords = sortApprovedPriceListPermanently(
+                  expandRateHistoryRecords([
+                    ...(Array.isArray(approvedRateMasterList) ? approvedRateMasterList : []),
+                    ...(Array.isArray(baseMasterRecords) ? baseMasterRecords : []),
+                  ]).filter((rec) => {
+                    const st = String(rec?.quotationStatus || 'LIVE').trim().toUpperCase();
+                    return st !== 'LAPSED_APPROVED' && st !== 'UPCOMING';
+                  })
+                );
 
                 return masterRecords.map((rec, idx) => ({
-                  id: rec.id || `cat-master-${rec.drugCode || idx}`,
-                  drugCode: rec.drugCode || String(idx + 1).padStart(4, '0'),
+                  id: rec.id || `cat-master-${rec.autoDrugCode || rec.drugCode || idx}`,
+                  drugCode: rec.autoDrugCode || rec.drugCode || `D${String(idx + 1).padStart(4, '0')}`,
+                  autoDrugCode: rec.autoDrugCode || rec.drugCode || `D${String(idx + 1).padStart(4, '0')}`,
+                  tnmscDrugCode: rec.tnmscDrugCode || '',
                   tenderCode: rec.referenceNo || '001',
                   referenceNo: rec.referenceNo || 'R.No.001/Quotation/2026',
                   quotePeriod: rec.quotePeriod || 'Quote 1 (Jan – Mar)',
+                  quotationFromDate: rec.quotationFromDate || '',
+                  quotationToDate: rec.quotationToDate || '',
+                  quotationStatus: rec.quotationStatus || 'LIVE',
                   itemCategory: rec.category || 'MEDICINES',
                   itemName: rec.itemName,
                   unit: rec.unit || 'Nos',
