@@ -17295,6 +17295,7 @@ export default function ETenderSystemPage() {
                                     {indentSearchName && (
                                       <button
                                         type="button"
+                                        tabIndex={-1}
                                         onClick={() => {
                                           setIndentSearchName('');
                                           setIndentSearchDropdownOpen(false);
