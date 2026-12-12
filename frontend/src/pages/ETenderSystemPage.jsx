@@ -15971,7 +15971,7 @@ export default function ETenderSystemPage() {
                                   <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
                                   <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900', color: '#4c1d95' }}>{it.drugCode || it.autoDrugCode || String(idx + 1).padStart(4, '0')}</td>
                                   <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a' }}>{it.itemName}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{getCleanUnitOnly(it)}</td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{String(it?.unit || 'No').trim()}</td>
                                   <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900', color: '#b91c1c' }}>{it.requiredQty || it.itemQty || 1}</td>
                                   <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>₹{Number(it.approvedRate || it.tnmscRate || 0).toFixed(2)}</td>
                                   <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#334155' }}>{it.remarks || it.workDetails || 'For ward use'}</td>
