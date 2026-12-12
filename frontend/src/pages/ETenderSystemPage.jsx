@@ -2374,6 +2374,7 @@ export default function ETenderSystemPage() {
       return 'INDENT_PREP';
     }
   });
+  const [cpActiveTab, setCpActiveTab] = useState('RECEIVED_LETTERS'); // 'RECEIVED_LETTERS' | 'SENT_HISTORY' | 'AUDIT_HISTORY'
   useEffect(() => {
     try {
       localStorage.setItem('ghvdm_wmo_active_window_v1', wmoActiveWindow);
@@ -4879,6 +4880,14 @@ export default function ETenderSystemPage() {
     const buildWardRequisitionPageBoxHtml = () => {
       const cleanRNo = String(indentRefHeader || '').replace(/^R\.?\s*No\.?[:.\s]*/i, '').trim() || indentRefHeader;
       const wardRefDetails = `${wardLine} • ${cleanRNo} (${currentAutoQuarterKey} – ${getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)})`;
+      const customFrom = customTender?.fromAddressLines || customTender?.documents?.fromAddressLines || null;
+      const resolvedFromLine1 = String(customFrom?.line1 ?? wmoFromAddressLines?.line1 ?? '').trim() || doctorLine;
+      const resolvedFromLine2 = String(customFrom?.line2 ?? wmoFromAddressLines?.line2 ?? '').trim() || wardLine;
+      const resolvedFromLine3 = String(customFrom?.line3 ?? wmoFromAddressLines?.line3 ?? '').trim() || 'Government Hospital, Virudhachalam.';
+      const customTo = customTender?.toAddressLines || customTender?.documents?.toAddressLines || null;
+      const resolvedToLine1 = String(customTo?.line1 ?? wmoToAddressLines?.line1 ?? '').trim() || 'The Chief Civil Surgeon Medical Officer,';
+      const resolvedToLine2 = String(customTo?.line2 ?? wmoToAddressLines?.line2 ?? '').trim() || 'Government Hospital,';
+      const resolvedToLine3 = String(customTo?.line3 ?? wmoToAddressLines?.line3 ?? '').trim() || 'Virudhachalam.';
       return `
   <div class="page-box" style="border:2.5px solid #1d4ed8; padding:22px 26px;">
     <div style="text-align:center; padding-bottom:12px; border-bottom:3px solid #1d4ed8;">
@@ -4894,19 +4903,19 @@ export default function ETenderSystemPage() {
 
     <div style="margin-bottom:12px;">
       <div style="display:inline-block; background:#0b235a; color:#ffffff; padding:3px 20px; border-radius:8px 8px 0 0; font-size:14px; font-weight:900;">From :</div>
-      <div style="background:#eff6ff; border:1.5px solid #93c5fd; border-radius:0 10px 10px 10px; padding:12px 16px; font-size:14.5px; font-weight:800; color:#0f172a; line-height:2.1;">
-        <div>______________________________________________,</div>
-        <div>______________________________________________,</div>
-        <div>Government Hospital, Virudhachalam.</div>
+      <div style="background:#eff6ff; border:1.5px solid #93c5fd; border-radius:0 10px 10px 10px; padding:12px 16px; font-size:14.5px; font-weight:800; color:#0f172a; line-height:1.75;">
+        <div>${escHtml(resolvedFromLine1)}</div>
+        <div>${escHtml(resolvedFromLine2)}</div>
+        <div>${escHtml(resolvedFromLine3)}</div>
       </div>
     </div>
 
     <div style="margin-bottom:14px;">
       <div style="display:inline-block; background:#4c1d95; color:#ffffff; padding:3px 20px; border-radius:8px 8px 0 0; font-size:14px; font-weight:900;">To :</div>
       <div style="background:#f5f3ff; border:1.5px solid #c4b5fd; border-radius:0 10px 10px 10px; padding:10px 16px; font-size:14.5px; font-weight:800; color:#0f172a; line-height:1.6;">
-        <div>The Chief Civil Surgeon Medical Officer,</div>
-        <div>Government Hospital,</div>
-        <div>Virudhachalam.</div>
+        <div>${escHtml(resolvedToLine1)}</div>
+        <div>${escHtml(resolvedToLine2)}</div>
+        <div>${escHtml(resolvedToLine3)}</div>
       </div>
     </div>
 
@@ -4957,11 +4966,10 @@ export default function ETenderSystemPage() {
       <div style="border-right:1.8px dashed #1d4ed8; padding:18px 20px; display:flex; align-items:center; font-size:15.5px; font-weight:900; color:#0b235a;">
         Chief Pharmacist
       </div>
-      <div style="padding:16px 20px; text-align:center; font-size:14.5px; font-weight:900; color:#0f172a; line-height:1.8;">
-        <div>____________________________________,</div>
-        <div>____________________________________,</div>
-        <div style="margin-top:4px;">Government Hospital,</div>
-        <div>Virudhachalam.</div>
+      <div style="padding:16px 20px; text-align:center; font-size:14.5px; font-weight:900; color:#0f172a; line-height:1.6;">
+        <div>${escHtml(resolvedFromLine1)}</div>
+        <div>${escHtml(resolvedFromLine2)}</div>
+        <div style="margin-top:2px;">${escHtml(resolvedFromLine3)}</div>
       </div>
     </div>
   </div>`;
@@ -4995,27 +5003,10 @@ export default function ETenderSystemPage() {
 </html>`,
     };
 
-    const allGeneratedLetters = [wardRequisitionLetter, ...companyLetters];
-
-    const combinedPagesHtml =
-      allGeneratedLetters.length > 0
-        ? allGeneratedLetters.map((l) => l.pageBoxHtml).join('\n')
-        : `<div class="page-box"><div style="text-align:center; padding:40px; font-weight:800; color:#64748b;">No approved items selected for requisition letter generation.</div></div>`;
-
-    const htmlContent = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <title>Ward & Company-Wise Requisition Letters - ${escHtml(indentRefHeader)}</title>
-  <style>${letterCssStyles}</style>
-</head>
-<body>
-  <div class="action-bar">
-    <button class="btn-print" onclick="window.print()">Print All Letters</button>
-  </div>
-  ${combinedPagesHtml}
-</body>
-</html>`;
+    // WMO / Chief Pharmacist single-letter PDF contains ONLY the Ward Requisition / Indent Letter.
+    // Supplier-wise Purchase Order / Supply Order letters (`supplierSupplyLetters`) are strictly reserved for Tender Assistant Dashboard.
+    const allGeneratedLetters = [wardRequisitionLetter];
+    const singleIndentPdfHtml = wardRequisitionLetter.printableHtml;
 
     return {
       referenceNo: normalizeWmoRefKey(indentRefHeader),
@@ -5023,13 +5014,16 @@ export default function ETenderSystemPage() {
       requirementType: 'Indent Preparation',
       wardName: wardLine,
       doctorName: doctorLine,
+      fromAddressLines: { ...wmoFromAddressLines },
+      toAddressLines: { ...wmoToAddressLines },
       category: (customTender && customTender.category) || 'Indent Preparation (Approved Items Local Purchase)',
       letterDate: displayDateSlash,
       subject: subjectStr,
       items: activeItems,
       wardRequisitionLetter,
+      supplierSupplyLetters: companyLetters,
       companyLetters: allGeneratedLetters,
-      pdfHtml: htmlContent,
+      pdfHtml: singleIndentPdfHtml,
     };
   };
 
@@ -6166,24 +6160,17 @@ export default function ETenderSystemPage() {
     }
   };
 
-  // Automatic Company-Wise Requisition Letter Generation (Opens Preview / Download / Print Modal)
+  // Single-Letter Ward Requisition / Indent PDF Generation (WMO & Chief Pharmacist — NO Supplier Supply Orders)
   const handleDownloadIndentLocalPurchaseLetter = (customItems = null, customTender = null) => {
     const built = buildIndentLetterHtmlAndMeta(customItems, customTender);
-    if (!built.companyLetters || built.companyLetters.length === 0) {
-      showToast('⚠️ Please add at least one approved item before generating company-wise letters.');
+    if (!built.wardRequisitionLetter || !built.items || built.items.length === 0) {
+      showToast('⚠️ Please add at least one item before generating the Ward Indent Requisition Letter.');
       return;
     }
-    saveWmoCompletedPdfLetterToDb(built, true);
-    setCompanyWiseLettersModalData({
-      referenceNo: built.referenceNo,
-      letterDate: built.letterDate,
-      wardName: built.wardName,
-      companyLetters: built.companyLetters,
-      combinedHtml: built.pdfHtml,
-      activeIdx: 0,
-    });
+    const savedRec = saveWmoCompletedPdfLetterToDb(built, true);
+    setWmoViewingPdfLetter(savedRec || built);
     showToast(
-      `✓ Generated ${built.companyLetters.length} Company-Wise Requisition Letter(s) for ${built.referenceNo}!`
+      `✓ Generated Ward Requisition / Indent Letter PDF (${built.referenceNo})`
     );
   };
 
@@ -17557,7 +17544,17 @@ export default function ETenderSystemPage() {
                             originalRefNo: formattedRef,
                             title: `${fullWardName} (${wardCode}) – Local Purchase Indent Requisition`,
                             wardName: fullWardName,
-                            doctorName: wmoDoctorName.trim() || 'Dr. R. Karthikeyan, MBBS, MD',
+                            doctorName:
+                              String(wmoFromAddressLines?.line1 || '').trim() ||
+                              wmoDoctorName.trim() ||
+                              'Dr. R. Karthikeyan, MBBS, MD',
+                            fromAddressLines: { ...wmoFromAddressLines },
+                            toAddressLines: { ...wmoToAddressLines },
+                            sentToPharmacistAt: isForward ? getBritishDateTimeNow() : '',
+                            sentByName:
+                              String(wmoFromAddressLines?.line1 || '').trim() ||
+                              wmoDoctorName.trim() ||
+                              'Ward Medical Officer',
                             requirementDate: dateStr.replace(/-/g, '/'),
                             category: effectiveIndentCategory,
                             status: isForward ? 'PENDING_PHARMACIST' : 'WARD_PENDING',
@@ -17735,6 +17732,90 @@ export default function ETenderSystemPage() {
                               <span>✕ Cancel</span>
                               <span style={{ fontSize: '0.7rem', fontWeight: '700', opacity: 0.92 }}>(Discard Unsaved Draft)</span>
                             </button>
+                          </div>
+                        );
+                      })()}
+
+                      {/* WMO Indent Letter Tracking (Reference No, Sent Date, Sent By, Current Status & Single-Letter PDF View/Download) */}
+                      {(() => {
+                        const trackedIndents = allNonDeletedTenders
+                          .filter((t) => isIndentRecord(t))
+                          .slice(0, 25);
+                        if (trackedIndents.length === 0) return null;
+                        return (
+                          <div style={{ border: '1.5px solid #93c5fd', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff', marginTop: '0.35rem' }}>
+                            <div style={{ backgroundColor: '#eff6ff', padding: '0.6rem 0.95rem', borderBottom: '1px solid #bfdbfe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                              <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#1e3a8a' }}>
+                                📋 WMO Indent Letter Tracking (Reference No., Sent Date, Sent By &amp; Current Status)
+                              </span>
+                              <span style={{ fontSize: '0.74rem', fontWeight: '800', color: '#1d4ed8', backgroundColor: '#ffffff', padding: '2px 10px', borderRadius: '999px', border: '1px solid #93c5fd' }}>
+                                Total Indents: {trackedIndents.length}
+                              </span>
+                            </div>
+                            <div style={{ overflowX: 'auto' }}>
+                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.79rem' }}>
+                                <thead>
+                                  <tr style={{ backgroundColor: '#f1f5f9', color: '#0f172a', textAlign: 'left' }}>
+                                    <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Sl.No</th>
+                                    <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Reference No.</th>
+                                    <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Sent / Created Date</th>
+                                    <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Sent By (From)</th>
+                                    <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Forwarded To</th>
+                                    <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Current Status</th>
+                                    <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Indent Letter (PDF)</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {trackedIndents.map((tRec, idx) => {
+                                    const refTxt = String(tRec.indentRefNo || tRec.originalRefNo || tRec.tenderFileNo || '').split(/\s+Dated:/i)[0];
+                                    const stage = getCentralWorkflowStage(tRec);
+                                    const statusLabel =
+                                      stage >= 5 || tRec.jaoApproved
+                                        ? 'Approved / Supply Order Issued'
+                                        : tRec.chiefPharmacistForwarded || stage >= 3
+                                        ? 'Forwarded to Tender Assistant'
+                                        : tRec.forwardedToPharmacist || stage === 2
+                                        ? 'Pending Chief Pharmacist Verification'
+                                        : tRec.isLocked
+                                        ? 'Locked (Ready to Forward)'
+                                        : 'Draft';
+                                    const statusColor =
+                                      tRec.chiefPharmacistForwarded || stage >= 3
+                                        ? '#15803d'
+                                        : tRec.forwardedToPharmacist || stage === 2
+                                        ? '#b45309'
+                                        : '#1d4ed8';
+                                    return (
+                                      <tr key={tRec.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                        <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{idx + 1}</td>
+                                        <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0b3558' }}>{refTxt}</td>
+                                        <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
+                                          {tRec.sentToPharmacistAt || tRec.requisitionDate || tRec.requirementDate || '—'}
+                                        </td>
+                                        <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
+                                          {tRec.sentByName || tRec.fromAddressLines?.line1 || tRec.doctorName || 'Ward Medical Officer'}
+                                        </td>
+                                        <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#4c1d95' }}>
+                                          {tRec.forwardedToPharmacist || stage >= 2 ? 'Chief Pharmacist' : 'Not Forwarded'}
+                                        </td>
+                                        <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: statusColor }}>
+                                          {statusLabel}
+                                        </td>
+                                        <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDownloadIndentLocalPurchaseLetter(tRec.items, tRec)}
+                                            style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.73rem', fontWeight: '800', cursor: 'pointer' }}
+                                          >
+                                            📄 View / PDF
+                                          </button>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
                           </div>
                         );
                       })()}
@@ -21474,6 +21555,58 @@ export default function ETenderSystemPage() {
                   setApprovedRateMasterList(loadApprovedRateMasterList());
                   setApprovedRateMasterVersion((v) => v + 1);
                   syncGlobalApprovedPriceListWithPostgreSql();
+                }}
+                onViewIndentLetter={(tenderObj) => {
+                  if (!tenderObj) return;
+                  const isInd = Boolean(tenderObj.isIndentRequisition) || /\/indent\//i.test(String(tenderObj.originalRefNo || tenderObj.tenderFileNo || ''));
+                  const built = isInd
+                    ? buildIndentLetterHtmlAndMeta(tenderObj.items, tenderObj)
+                    : buildQuotationLetterHtmlAndMeta(tenderObj);
+                  if (built && built.pdfHtml) {
+                    const savedRec = saveWmoCompletedPdfLetterToDb(built, false);
+                    setWmoViewingPdfLetter(savedRec || built);
+                  } else {
+                    showToast('⚠️ Letter details not available.');
+                  }
+                }}
+                onDownloadIndentLetter={(tenderObj) => {
+                  if (!tenderObj) return;
+                  const isInd = Boolean(tenderObj.isIndentRequisition) || /\/indent\//i.test(String(tenderObj.originalRefNo || tenderObj.tenderFileNo || ''));
+                  const built = isInd
+                    ? buildIndentLetterHtmlAndMeta(tenderObj.items, tenderObj)
+                    : buildQuotationLetterHtmlAndMeta(tenderObj);
+                  if (isInd && built?.wardRequisitionLetter) {
+                    const cleanRef = String(built.referenceNo || 'Indent').replace(/[^a-zA-Z0-9_-]/g, '_');
+                    downloadCompanyWiseIndentPdf([built.wardRequisitionLetter], `Received_Indent_Letter_${cleanRef}.pdf`);
+                  } else if (built && built.pdfHtml) {
+                    const savedRec = saveWmoCompletedPdfLetterToDb(built, false);
+                    setWmoViewingPdfLetter(savedRec || built);
+                  }
+                }}
+                onGenerateSupplierOrders={(tenderObj) => {
+                  if (!tenderObj) return;
+                  const built = buildIndentLetterHtmlAndMeta(tenderObj.items, tenderObj);
+                  const supplyLetters = built?.supplierSupplyLetters || [];
+                  if (supplyLetters.length === 0) {
+                    showToast('⚠️ No approved supplier items found for this Indent Reference Number.');
+                    return;
+                  }
+                  const combinedSupplyHtml = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><title>Supplier Supply Orders - ${built.referenceNo}</title></head><body>${supplyLetters.map((l) => l.pageBoxHtml).join('\n')}</body></html>`;
+                  setCompanyWiseLettersModalData({
+                    referenceNo: built.referenceNo,
+                    letterDate: built.letterDate,
+                    wardName: built.wardName,
+                    companyLetters: supplyLetters,
+                    combinedHtml: combinedSupplyHtml,
+                    activeIdx: 0,
+                  });
+                  appendIndentAuditLog(
+                    'TA_SUPPLIER_SUPPLY_ORDERS_GENERATED',
+                    built.referenceNo,
+                    'Tender Assistant',
+                    `Generated ${supplyLetters.length} Supplier-wise Supply Order Letter(s) in Tender Assistant Dashboard.`
+                  );
+                  showToast(`✓ Generated ${supplyLetters.length} Supplier-wise Supply Order Letter(s) for ${built.referenceNo}`);
                 }}
                 showToast={showToast}
               />
@@ -28544,7 +28677,302 @@ export default function ETenderSystemPage() {
             })()}
 
             {/* 4B. CHIEF PHARMACIST DASHBOARD (STAGE 2: WARD MEDICAL OFFICER -> CHIEF PHARMACIST -> TENDER ASSISTANT) */}
-            {activeView === 'PHARMACIST' && !activeTender && (
+            {activeView === 'PHARMACIST' && (() => {
+              const cpAllRecords = (tenders || []).filter(
+                (t) =>
+                  t &&
+                  !t.isDeleted &&
+                  !t.isCancelled &&
+                  !t.isPlaceholderTender &&
+                  (t.forwardedToPharmacist || getCentralWorkflowStage(t) >= 2)
+              );
+              const cpPendingList = cpAllRecords.filter(
+                (t) => !t.chiefPharmacistForwarded && getCentralWorkflowStage(t) <= 2
+              );
+              const cpSentList = cpAllRecords.filter(
+                (t) => Boolean(t.chiefPharmacistForwarded) || getCentralWorkflowStage(t) >= 3
+              );
+              const openCpSingleIndentLetter = (rec, autoDownload = false) => {
+                if (!rec) return;
+                const isInd = Boolean(rec.isIndentRequisition) || /\/indent\//i.test(String(rec.originalRefNo || rec.tenderFileNo || ''));
+                const built = isInd
+                  ? buildIndentLetterHtmlAndMeta(rec.items, rec)
+                  : buildQuotationLetterHtmlAndMeta(rec);
+                if (!built || !built.pdfHtml) {
+                  showToast('⚠️ Letter details not available.');
+                  return;
+                }
+                const savedRec = saveWmoCompletedPdfLetterToDb(built, false);
+                if (autoDownload) {
+                  if (isInd && built.wardRequisitionLetter) {
+                    const cleanRef = String(built.referenceNo || 'Indent').replace(/[^a-zA-Z0-9_-]/g, '_');
+                    downloadCompanyWiseIndentPdf([built.wardRequisitionLetter], `Ward_Indent_Letter_${cleanRef}.pdf`);
+                  } else {
+                    setWmoViewingPdfLetter(savedRec || built);
+                  }
+                } else {
+                  setWmoViewingPdfLetter(savedRec || built);
+                }
+              };
+
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '0.75rem' }}>
+                  {/* Chief Pharmacist Sub-Navigation: Received Letters | Sent Letters History | Audit History */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', backgroundColor: '#fff7ed', border: '1.5px solid #fdba74', borderRadius: '12px', padding: '0.65rem 0.9rem', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      {[
+                        { id: 'RECEIVED_LETTERS', label: `📥 Received Letters (${cpAllRecords.length})` },
+                        { id: 'SENT_HISTORY', label: `📤 Sent Letters History (${cpSentList.length})` },
+                        { id: 'AUDIT_HISTORY', label: `📜 Audit History (${cpAllRecords.length})` },
+                      ].map((tab) => {
+                        const isAct = cpActiveTab === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setCpActiveTab(tab.id)}
+                            style={{
+                              backgroundColor: isAct ? '#c2410c' : '#ffffff',
+                              color: isAct ? '#ffffff' : '#9a3412',
+                              border: `1.5px solid ${isAct ? '#9a3412' : '#fdba74'}`,
+                              borderRadius: '8px',
+                              padding: '0.45rem 0.95rem',
+                              fontWeight: '900',
+                              fontSize: '0.82rem',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {tab.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <span style={{ fontSize: '0.74rem', fontWeight: '800', color: '#7c2d12', backgroundColor: '#ffedd5', padding: '4px 10px', borderRadius: '999px', border: '1px solid #fed7aa' }}>
+                      🔒 Verification &amp; Forwarding Only (Supply Orders disabled in CP)
+                    </span>
+                  </div>
+
+                  {/* Permanent Received Letters History Table */}
+                  {cpActiveTab === 'RECEIVED_LETTERS' && (
+                    <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #cbd5e1', borderRadius: '12px', overflow: 'hidden' }}>
+                      <div style={{ backgroundColor: '#eff6ff', padding: '0.65rem 1rem', borderBottom: '1px solid #bfdbfe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                        <span style={{ fontWeight: '900', fontSize: '0.88rem', color: '#1e3a8a' }}>
+                          📥 Received Indent / Requirement Letters from Ward Medical Officer (Pending: {cpPendingList.length} | Total Received: {cpAllRecords.length})
+                        </span>
+                      </div>
+                      {cpAllRecords.length === 0 ? (
+                        <div style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontWeight: '700', fontSize: '0.84rem' }}>
+                          இதுவரை Ward Medical Officer-லிருந்து எந்தக் கடிதமும் பெறப்படவில்லை.
+                        </div>
+                      ) : (
+                        <div style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#f1f5f9', color: '#0f172a', textAlign: 'left' }}>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Sl.No</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Reference Number</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Ward / From</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Received Date &amp; Time</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Items</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Current Status</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {cpAllRecords.map((rec, idx) => {
+                                const refTxt = String(rec.indentRefNo || rec.originalRefNo || rec.tenderFileNo || '').split(/\s+Dated:/i)[0];
+                                const isFwd = Boolean(rec.chiefPharmacistForwarded) || getCentralWorkflowStage(rec) >= 3;
+                                return (
+                                  <tr key={rec.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{idx + 1}</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0b3558' }}>{refTxt}</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
+                                      {rec.fullWardName || rec.wardName || '—'} ({rec.sentByName || rec.doctorName || 'WMO'})
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
+                                      {rec.sentToPharmacistAt || rec.wmoLockedAt || rec.requisitionDate || rec.requirementDate || '—'}
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900' }}>
+                                      {(rec.items || []).length}
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: isFwd ? '#15803d' : '#b45309' }}>
+                                      {isFwd ? '✓ Forwarded to Tender Assistant' : '⏳ Pending Chief Pharmacist Verification'}
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                      <div style={{ display: 'inline-flex', gap: '5px', flexWrap: 'wrap' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => openCpSingleIndentLetter(rec, false)}
+                                          style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 9px', fontSize: '0.73rem', fontWeight: '800', cursor: 'pointer' }}
+                                        >
+                                          👁 View Letter
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => openCpSingleIndentLetter(rec, true)}
+                                          style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 9px', fontSize: '0.73rem', fontWeight: '800', cursor: 'pointer' }}
+                                        >
+                                          ⬇ PDF
+                                        </button>
+                                        {!isFwd && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setSelectedTenderId(rec.id)}
+                                            style={{ backgroundColor: '#ea580c', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 9px', fontSize: '0.73rem', fontWeight: '800', cursor: 'pointer' }}
+                                          >
+                                            ✓ Verify
+                                          </button>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Sent Letters History Table */}
+                  {cpActiveTab === 'SENT_HISTORY' && (
+                    <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #86efac', borderRadius: '12px', overflow: 'hidden' }}>
+                      <div style={{ backgroundColor: '#dcfce7', padding: '0.65rem 1rem', borderBottom: '1px solid #86efac', fontWeight: '900', fontSize: '0.88rem', color: '#14532d' }}>
+                        📤 Chief Pharmacist – Sent Letters History (Forwarded to Tender Assistant)
+                      </div>
+                      {cpSentList.length === 0 ? (
+                        <div style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontWeight: '700', fontSize: '0.84rem' }}>
+                          இதுவரை Tender Assistant-க்கு எந்தக் கடிதமும் Forward செய்யப்படவில்லை.
+                        </div>
+                      ) : (
+                        <div style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#f0fdf4', color: '#14532d', textAlign: 'left' }}>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Sl.No</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Reference Number</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Ward / Category</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Forwarded Date &amp; Time</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Forwarded To</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Recommendation / Note</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Letter (PDF)</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {cpSentList.map((rec, idx) => {
+                                const refTxt = String(rec.indentRefNo || rec.originalRefNo || rec.tenderFileNo || '').split(/\s+Dated:/i)[0];
+                                return (
+                                  <tr key={rec.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{idx + 1}</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0b3558' }}>{refTxt}</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{rec.fullWardName || rec.wardName || '—'}</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
+                                      {rec.chiefPharmacistForwardedAt || rec.pharmacistVerifiedAt || rec.requisitionDate || '—'}
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#15803d' }}>Tender Assistant</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontSize: '0.76rem' }}>
+                                      {rec.pharmacistNote || rec.remarks || 'Verified & Recommended'}
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                      <div style={{ display: 'inline-flex', gap: '5px' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => openCpSingleIndentLetter(rec, false)}
+                                          style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 9px', fontSize: '0.73rem', fontWeight: '800', cursor: 'pointer' }}
+                                        >
+                                          👁 View
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => openCpSingleIndentLetter(rec, true)}
+                                          style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 9px', fontSize: '0.73rem', fontWeight: '800', cursor: 'pointer' }}
+                                        >
+                                          ⬇ PDF
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Dedicated Chief Pharmacist Audit History Table */}
+                  {cpActiveTab === 'AUDIT_HISTORY' && (
+                    <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #c4b5fd', borderRadius: '12px', overflow: 'hidden' }}>
+                      <div style={{ backgroundColor: '#f5f3ff', padding: '0.65rem 1rem', borderBottom: '1px solid #c4b5fd', fontWeight: '900', fontSize: '0.88rem', color: '#4c1d95' }}>
+                        📜 Chief Pharmacist – Permanent Audit History (Received / Verified / Forwarded Trail)
+                      </div>
+                      <div style={{ overflowX: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.79rem' }}>
+                          <thead>
+                            <tr style={{ backgroundColor: '#ede9fe', color: '#3b0764', textAlign: 'left' }}>
+                              <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Received Letter</th>
+                              <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Received Date &amp; Time</th>
+                              <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Reference Number</th>
+                              <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Forwarded Letter</th>
+                              <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Forwarded Date &amp; Time</th>
+                              <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Forwarded To</th>
+                              <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Current Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {cpAllRecords.length === 0 ? (
+                              <tr>
+                                <td colSpan={7} style={{ padding: '1.25rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
+                                  Audit History பதிவுகள் இல்லை.
+                                </td>
+                              </tr>
+                            ) : (
+                              cpAllRecords.map((rec, idx) => {
+                                const refTxt = String(rec.indentRefNo || rec.originalRefNo || rec.tenderFileNo || '').split(/\s+Dated:/i)[0];
+                                const isFwd = Boolean(rec.chiefPharmacistForwarded) || getCentralWorkflowStage(rec) >= 3;
+                                const stage = getCentralWorkflowStage(rec);
+                                const statusLabel =
+                                  stage >= 5 || rec.jaoApproved
+                                    ? 'Approved / Supply Order Issued'
+                                    : isFwd
+                                    ? 'Forwarded to Tender Assistant'
+                                    : 'Pending Chief Pharmacist Verification';
+                                return (
+                                  <tr key={rec.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
+                                      Ward Indent Requisition ({(rec.items || []).length} Items) — {rec.fullWardName || rec.wardName}
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
+                                      {rec.sentToPharmacistAt || rec.wmoLockedAt || rec.requisitionDate || '—'}
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0b3558' }}>{refTxt}</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
+                                      {isFwd ? `Verified Indent Letter (${refTxt})` : 'Not Yet Forwarded'}
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
+                                      {isFwd ? (rec.chiefPharmacistForwardedAt || rec.pharmacistVerifiedAt || 'Forwarded') : '—'}
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#4c1d95' }}>
+                                      {isFwd ? 'Tender Assistant' : '—'}
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: isFwd ? '#15803d' : '#b45309' }}>
+                                      {statusLabel}
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+            {activeView === 'PHARMACIST' && cpActiveTab === 'RECEIVED_LETTERS' && !activeTender && (
               <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '2rem', textAlign: 'center' }}>
                 <h3 style={{ margin: '0 0 0.5rem', color: '#0b3558', fontWeight: '800' }}>
                   தற்போது Chief Pharmacist சரிபார்ப்புக்கு எந்தப் பதிவும் நிலுவையில் இல்லை.
@@ -28570,7 +28998,7 @@ export default function ETenderSystemPage() {
                 </button>
               </div>
             )}
-            {activeView === 'PHARMACIST' && activeTender && (() => {
+            {activeView === 'PHARMACIST' && cpActiveTab === 'RECEIVED_LETTERS' && activeTender && (() => {
               const wmoLetter = getOfficialLetterDetails(activeTender.category, activeTender.items);
               const refNumberDisplay = activeTender.originalRefNo || activeTender.tenderFileNo;
               const isPharmacistStageLocked =

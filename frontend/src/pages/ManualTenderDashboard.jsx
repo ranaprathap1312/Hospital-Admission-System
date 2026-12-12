@@ -137,6 +137,9 @@ export default function ManualTenderDashboard({
   onOpenApprovedRateModal,
   onOpenRequestLetter,
   onSyncApprovedMaster,
+  onViewIndentLetter,
+  onDownloadIndentLetter,
+  onGenerateSupplierOrders,
   showToast = (msg) => alert(msg),
 }) {
   const [liveStorageTick, setLiveStorageTick] = useState(0);
@@ -871,6 +874,13 @@ export default function ManualTenderDashboard({
 
   // Active Particular Window state (Top-Left Corner Window Selector Buttons)
   const [activeManualWindow, setActiveManualWindow] = useState('TENDER_CALL_DETAILS');
+  const [tenderRegisterRNo, setTenderRegisterRNo] = useState('');
+  const [tenderRegisterDateIso, setTenderRegisterDateIso] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [tenderRegisterEditingRef, setTenderRegisterEditingRef] = useState('');
+  const [tenderRegisterSaving, setTenderRegisterSaving] = useState(false);
 
   // Refresh live PostgreSQL Approved Price List whenever Tab 5 is opened
   useEffect(() => {
@@ -9735,6 +9745,7 @@ export default function ManualTenderDashboard({
         }}
       >
         {[
+          { id: 'RECEIVED_LETTERS', label: `📩 Received Letters (${(forwardedTendersList || []).length})` },
           { id: 'TENDER_CALL_DETAILS', label: '1. Tender Call for Details' },
           { id: 'ADD_COMPANY', label: '2. Add Company' },
           { id: 'COMPARATIVE_STATEMENT', label: '3. Comparative Statement' },
@@ -9775,6 +9786,106 @@ export default function ManualTenderDashboard({
         })}
       </div>
 
+      {/* ── WINDOW 0: RECEIVED INDENT LETTERS (Forwarded from Chief Pharmacist -> Tender Assistant) ── */}
+      {activeManualWindow === 'RECEIVED_LETTERS' && (() => {
+        const receivedIndents = (forwardedTendersList || []).filter(
+          (t) => t && !t.isDeleted && !t.isCancelled && !t.isPlaceholderTender
+        );
+        return (
+          <div style={{ backgroundColor: '#ffffff', border: '2px solid #1d4ed8', borderRadius: '14px', overflow: 'hidden', boxShadow: '0 4px 16px rgba(29, 78, 216, 0.12)' }}>
+            <div style={{ background: 'linear-gradient(90deg, #0b3558 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.85rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
+              <div>
+                <div style={{ fontWeight: '900', fontSize: '1rem' }}>
+                  📩 Received Letters from Chief Pharmacist (Tender Assistant Dashboard)
+                </div>
+                <div style={{ fontSize: '0.76rem', color: '#dbeafe', fontWeight: '700', marginTop: '2px' }}>
+                  View / Download Received Indent Letters (PDF) &amp; Generate Supplier-wise Supply Order / Purchase Order Letters
+                </div>
+              </div>
+              <span style={{ backgroundColor: 'rgba(255,255,255,0.2)', padding: '4px 12px', borderRadius: '999px', fontSize: '0.78rem', fontWeight: '900' }}>
+                Total Received: {receivedIndents.length}
+              </span>
+            </div>
+
+            {receivedIndents.length === 0 ? (
+              <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '700', fontSize: '0.88rem' }}>
+                Chief Pharmacist-லிருந்து Forward செய்யப்பட்ட Indent / Requirement கடிதங்கள் எதுவும் தற்போது இல்லை.
+              </div>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.81rem' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#eff6ff', color: '#0b3558', textAlign: 'left' }}>
+                      <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Sl.No</th>
+                      <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Reference Number</th>
+                      <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Ward / Category</th>
+                      <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Received Date &amp; Time</th>
+                      <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Items</th>
+                      <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Chief Pharmacist Note</th>
+                      <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Indent Letter (PDF) &amp; Supplier Supply Orders</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {receivedIndents.map((tRec, idx) => {
+                      const refTxt = String(tRec.indentRefNo || tRec.originalRefNo || tRec.tenderFileNo || '').split(/\s+Dated:/i)[0];
+                      const itemsArr = Array.isArray(tRec.items) ? tRec.items.filter((it) => !it?.removedByPharmacist) : [];
+                      const isIndent = Boolean(tRec.isIndentRequisition) || /\/indent\//i.test(refTxt);
+                      const supplierCount = new Set(
+                        itemsArr.map((it) => String(it.approvedCompany || it.companyName || it.lowestCompany || '').trim()).filter(Boolean)
+                      ).size;
+                      return (
+                        <tr key={tRec.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                          <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{idx + 1}</td>
+                          <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0b3558' }}>{refTxt}</td>
+                          <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
+                            {tRec.fullWardName || tRec.wardName || '—'}
+                            <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{tRec.category || 'MEDICINES'}</div>
+                          </td>
+                          <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
+                            {tRec.chiefPharmacistForwardedAt || tRec.pharmacistVerifiedAt || tRec.requisitionDate || tRec.requirementDate || '—'}
+                          </td>
+                          <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900' }}>{itemsArr.length}</td>
+                          <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontSize: '0.75rem', maxWidth: '240px' }}>
+                            {tRec.pharmacistNote || tRec.remarks || 'Verified & Forwarded by Chief Pharmacist'}
+                          </td>
+                          <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'inline-flex', gap: '5px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                              <button
+                                type="button"
+                                onClick={() => typeof onViewIndentLetter === 'function' && onViewIndentLetter(tRec)}
+                                style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '5px 10px', fontSize: '0.74rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              >
+                                <Eye size={13} /> View
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => typeof onDownloadIndentLetter === 'function' && onDownloadIndentLetter(tRec)}
+                                style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '5px 10px', fontSize: '0.74rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              >
+                                <Download size={13} /> Download
+                              </button>
+                              {isIndent && (
+                                <button
+                                  type="button"
+                                  onClick={() => typeof onGenerateSupplierOrders === 'function' && onGenerateSupplierOrders(tRec)}
+                                  style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '5px 10px', fontSize: '0.74rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                >
+                                  <FileText size={13} /> Supply Orders ({supplierCount || 1})
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* ── WINDOW 1: 1. TENDER CALL FOR DETAILS (All Quotation Period & 4 Tender Dates Registered Here Only) ── */}
       {activeManualWindow === 'TENDER_CALL_DETAILS' && (() => {
         const toIsoForDateInput = (val) => {
@@ -9812,6 +9923,160 @@ export default function ManualTenderDashboard({
           isEverythingSavedUnchanged;
 
         return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            {/* ── TENDER REGISTER: MANUAL R.NO. & OFFICIAL RECORD DATE ENTRY ── */}
+            <div style={{ backgroundColor: '#ffffff', border: '2px solid #0f766e', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 3px 12px rgba(15, 118, 110, 0.12)' }}>
+              <div style={{ background: 'linear-gradient(90deg, #134e4a 0%, #0f766e 100%)', color: '#ffffff', padding: '0.7rem 1.15rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <div style={{ fontWeight: '900', fontSize: '0.92rem' }}>
+                  📋 Tender Register – Manual R.No. &amp; Official Record Date Entry
+                </div>
+                <span style={{ fontSize: '0.74rem', fontWeight: '800', backgroundColor: 'rgba(255,255,255,0.18)', padding: '3px 10px', borderRadius: '999px' }}>
+                  Saved to Database • Reflected in PDFs &amp; Audit History
+                </span>
+              </div>
+              <div style={{ padding: '0.9rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '900', color: '#0f172a', marginBottom: '4px' }}>
+                      New R.No. (Manual Entry) *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. R.No:070/Quotation/M1/2026"
+                      value={tenderRegisterRNo}
+                      onChange={(e) => setTenderRegisterRNo(e.target.value)}
+                      style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '7px', border: '1.5px solid #0f766e', fontWeight: '800', fontSize: '0.84rem', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '900', color: '#0f172a', marginBottom: '4px' }}>
+                      Official Record Date (Calendar) *
+                    </label>
+                    <input
+                      type="date"
+                      value={tenderRegisterDateIso}
+                      onChange={(e) => setTenderRegisterDateIso(e.target.value)}
+                      style={{ width: '100%', padding: '0.48rem 0.75rem', borderRadius: '7px', border: '1.5px solid #0f766e', fontWeight: '800', fontSize: '0.84rem', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      disabled={tenderRegisterSaving}
+                      onClick={async () => {
+                        const cleanNewRNo = extractCleanRefNo(tenderRegisterRNo);
+                        if (!cleanNewRNo || !tenderRegisterDateIso) {
+                          showToast('⚠️ தயவுசெய்து R.No. மற்றும் Date இரண்டையும் உள்ளிடவும்.');
+                          return;
+                        }
+                        const dmyDate = fromIsoToDmy(tenderRegisterDateIso);
+                        setTenderRegisterSaving(true);
+                        try {
+                          const fy = deriveFinancialYearFromRefOrDate(cleanNewRNo, dmyDate);
+                          const period = currentManualRecord.quotationPeriod || 'Q1 – April to June';
+                          await saveQuotationDateSettingToSql({
+                            referenceNo: cleanNewRNo,
+                            wardName: currentManualRecord.wardName || 'General Ward',
+                            financialYear: fy,
+                            quotationPeriod: period,
+                            periodFromDate: currentManualRecord.periodFromDate || '',
+                            periodToDate: currentManualRecord.periodToDate || '',
+                            quotationCallDate: dmyDate,
+                            lastDateForReceipt: currentManualRecord.lastDateForReceipt || dmyDate,
+                            comparativeStatementDate: dmyDate,
+                            tenderOpenDate: dmyDate,
+                            savedBy: 'Tender Assistant',
+                            userRole: 'Tender Assistant',
+                            action: tenderRegisterEditingRef ? 'Tender Register R.No. & Date Edited' : 'Tender Register R.No. & Date Created',
+                            remarks: `Tender Register ${tenderRegisterEditingRef ? 'Edited' : 'Recorded'}: ${cleanNewRNo} | Official Record Date: ${dmyDate}`,
+                          });
+                          updateCurrentManualRecord({
+                            referenceNo: cleanNewRNo,
+                            uniqueNo: cleanNewRNo,
+                            permanentNo: cleanNewRNo,
+                            primaryNo: cleanNewRNo,
+                            quotationDate: dmyDate,
+                            comparativeDate: dmyDate,
+                            tenderOpenDate: dmyDate,
+                          });
+                          recordTenderAuditEvent({
+                            referenceNo: cleanNewRNo,
+                            userName: 'Tender Assistant',
+                            userRole: 'Tender Assistant',
+                            action: tenderRegisterEditingRef ? 'Tender Register Updated' : 'Tender Register Created',
+                            previousData: tenderRegisterEditingRef ? `Ref: ${tenderRegisterEditingRef}` : 'New Tender Register Entry',
+                            updatedData: `R.No: ${cleanNewRNo} | Record Date: ${dmyDate}`,
+                            remarks: `Recorded by Tender Assistant in Tender Register`,
+                          });
+                          setQuotationDateSettingsList(loadLocalQuotationDateSettings());
+                          setTenderRegisterEditingRef('');
+                          setTenderRegisterRNo('');
+                          showToast(`✓ Tender Register Saved: ${cleanNewRNo} (Record Date: ${dmyDate})`);
+                        } finally {
+                          setTenderRegisterSaving(false);
+                        }
+                      }}
+                      style={{ backgroundColor: '#0f766e', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.52rem 1.15rem', fontWeight: '900', fontSize: '0.82rem', cursor: 'pointer' }}
+                    >
+                      {tenderRegisterSaving ? 'Saving...' : tenderRegisterEditingRef ? '✓ Update Register Entry' : '💾 Save R.No. & Record Date'}
+                    </button>
+                    {tenderRegisterEditingRef && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTenderRegisterEditingRef('');
+                          setTenderRegisterRNo('');
+                        }}
+                        style={{ backgroundColor: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.52rem 0.9rem', fontWeight: '800', fontSize: '0.8rem', cursor: 'pointer' }}
+                      >
+                        Cancel Edit
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {Array.isArray(quotationDateSettingsList) && quotationDateSettingsList.length > 0 && (
+                  <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '8px' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#f0fdfa', color: '#134e4a', textAlign: 'left' }}>
+                          <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1' }}>Sl.No</th>
+                          <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1' }}>Registered R.No.</th>
+                          <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1' }}>Official Record Date</th>
+                          <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1' }}>Ward</th>
+                          <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>View / Edit</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {quotationDateSettingsList.slice(0, 12).map((row, idx) => (
+                          <tr key={`${row.referenceNo}-${idx}`} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                            <td style={{ padding: '5px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{idx + 1}</td>
+                            <td style={{ padding: '5px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0f766e' }}>{row.referenceNo}</td>
+                            <td style={{ padding: '5px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{row.quotationCallDate || row.comparativeStatementDate || '—'}</td>
+                            <td style={{ padding: '5px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{row.wardName || '—'}</td>
+                            <td style={{ padding: '5px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTenderRegisterEditingRef(row.referenceNo);
+                                  setTenderRegisterRNo(row.referenceNo);
+                                  const iso = toIsoForDateInput(row.quotationCallDate || row.comparativeStatementDate || '');
+                                  if (iso) setTenderRegisterDateIso(iso);
+                                }}
+                                style={{ backgroundColor: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', borderRadius: '6px', padding: '3px 10px', fontSize: '0.73rem', fontWeight: '800', cursor: 'pointer' }}
+                              >
+                                ✏ Edit
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+
           <div
             style={{
               backgroundColor: '#ffffff',
@@ -10249,6 +10514,7 @@ export default function ManualTenderDashboard({
                 </div>
               )}
             </div>
+          </div>
           </div>
         );
       })()}
