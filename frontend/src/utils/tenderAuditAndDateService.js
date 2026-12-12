@@ -1691,7 +1691,7 @@ export async function syncApprovedRateMasterToSql(items = [], referenceNo = '') 
 
 export async function fetchServerTimeIst() {
   try {
-    const resp = await fetchTenderApi(`/api/tenders/server-time`);
+    const resp = await fetchTenderApi(`/api/tenders-sql?route=server-time`);
     if (resp.ok) {
       const data = await resp.json();
       if (data && data.serverDateIst) return data;
@@ -1720,7 +1720,7 @@ export async function fetchServerTimeIst() {
 
 export async function confirmLapsedQuotationPeriodInSql(payload = {}) {
   try {
-    const resp = await fetchTenderApi(`/api/tenders/workflow/confirm-lapsed`, {
+    const resp = await fetchTenderApi(`/api/tenders-sql?route=confirm-lapsed`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
