@@ -289,6 +289,7 @@ const RecordRoomDashboard = () => {
   const [tempReturnTarget, setTempReturnTarget] = useState(null);
   const [tempLetterModalTx, setTempLetterModalTx] = useState(null);
   const [tempSuccessModal, setTempSuccessModal] = useState(null);
+  const [tempModalError, setTempModalError] = useState('');
   const [tempSaving, setTempSaving] = useState(false);
 
   const getTodayIso = () => {
@@ -400,28 +401,42 @@ const RecordRoomDashboard = () => {
       issuedByDesignation: localStorage.getItem('recordRoomRole') || 'Record Clerk',
       issuedByOffice: 'Record Room, Government Hospital, Virudhachalam',
     });
+    setTempModalError('');
     setTempIssueModalOpen(true);
   };
 
   const handleSubmitTempIssue = async (e) => {
     e.preventDefault();
+    setTempModalError('');
     const refClean = String(tempIssueForm.referenceNo || '').trim();
-    if (!refClean || !tempIssueForm.registerName.trim() || !tempIssueForm.receiverName.trim() || !tempIssueForm.issuedBy.trim()) {
-      showToast('error', 'தயவுசெய்து Receiver Name, Register Name, Reference Number மற்றும் Issued By விவரங்களை உள்ளிடவும்.');
+    if (!tempIssueForm.receiverName.trim() || !tempIssueForm.receiverDesignation.trim() || !tempIssueForm.receiverAddress.trim() || !tempIssueForm.receiverInstitution.trim() || !tempIssueForm.phoneNumber.trim()) {
+      const msg = 'தயவுசெய்து A. Receiver Details பகுதியில் Name, Designation, Full Address, Institution Address மற்றும் Phone Number விவரங்களை உள்ளிடவும்.';
+      setTempModalError(msg);
+      showToast('error', msg);
+      return;
+    }
+    if (!refClean || !tempIssueForm.registerName.trim() || !tempIssueForm.issuedBy.trim()) {
+      const msg = 'தயவுசெய்து Register Name, Reference Number மற்றும் Issued By விவரங்களை உள்ளிடவும்.';
+      setTempModalError(msg);
+      showToast('error', msg);
       return;
     }
     const alreadyOut = tempTransactions.find(
       (tx) => String(tx.status || '').toLowerCase() !== 'returned' && String(tx.referenceNo || '').trim().toLowerCase() === refClean.toLowerCase()
     );
     if (alreadyOut) {
-      showToast('error', `Register ${refClean} ஏற்கனவே தற்காலிகமாக வழங்கப்பட்டுள்ளது (${alreadyOut.receiverName}). திரும்பப் பெற்ற பிறகே மீண்டும் வழங்க முடியும்.`);
+      const msg = `Register ${refClean} ஏற்கனவே தற்காலிகமாக வழங்கப்பட்டுள்ளது (${alreadyOut.receiverName}). திரும்பப் பெற்ற பிறகே மீண்டும் வழங்க முடியும்.`;
+      setTempModalError(msg);
+      showToast('error', msg);
       return;
     }
     const d1 = new Date(tempIssueForm.issueDate);
     const d2 = new Date(tempIssueForm.expectedReturnDate);
     const diffDays = Math.round((d2 - d1) / (1000 * 60 * 60 * 24));
     if (isNaN(diffDays) || diffDays < 0 || diffDays > 2) {
-      showToast('error', 'அதிகபட்ச தற்காலிக காலம் 2 நாட்கள் மட்டுமே (Maximum Temporary Period: 2 Days).');
+      const msg = 'அதிகபட்ச தற்காலிக காலம் 2 நாட்கள் மட்டுமே (Maximum Temporary Period: 2 Days).';
+      setTempModalError(msg);
+      showToast('error', msg);
       return;
     }
     const txId = `TMP-${Date.now()}`;
@@ -445,7 +460,9 @@ const RecordRoomDashboard = () => {
         });
         if (res.status === 409) {
           const errData = await res.json();
-          showToast('error', errData.error || 'Register already issued out.');
+          const msg = errData.error || 'Register already issued out.';
+          setTempModalError(msg);
+          showToast('error', msg);
           setTempSaving(false);
           return;
         }
@@ -2464,7 +2481,7 @@ const RecordRoomDashboard = () => {
               {/* MODAL 1: TEMPORARY RECEIVED & ISSUED ENTRY FORM */}
               {tempIssueModalOpen && (
                 <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, zIndex: 100030, backgroundColor: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-                  <form onSubmit={handleSubmitTempIssue} style={{ width: '100%', maxWidth: '760px', backgroundColor: '#ffffff', borderRadius: '0.9rem', border: '2px solid #b45309', overflow: 'hidden', boxShadow: '0 24px 55px rgba(15,23,42,0.35)' }}>
+                  <form noValidate onSubmit={handleSubmitTempIssue} style={{ width: '100%', maxWidth: '760px', backgroundColor: '#ffffff', borderRadius: '0.9rem', border: '2px solid #b45309', overflow: 'hidden', boxShadow: '0 24px 55px rgba(15,23,42,0.35)' }}>
                     <div style={{ background: 'linear-gradient(135deg, #78350f 0%, #b45309 100%)', color: '#ffffff', padding: '0.85rem 1.2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <span style={{ fontWeight: 900, fontSize: '1rem' }}>Temporary Register Received &amp; Issued Entry Form (Max 2 Days)</span>
                       <button type="button" onClick={() => setTempIssueModalOpen(false)} style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: '#fff', borderRadius: '0.35rem', padding: '0.25rem 0.5rem', cursor: 'pointer' }}><X size={18} /></button>
@@ -2600,6 +2617,12 @@ const RecordRoomDashboard = () => {
                         </div>
                       </div>
                     </div>
+                    {tempModalError && (
+                      <div style={{ margin: '0 1.2rem 0.65rem', padding: '0.55rem 0.85rem', borderRadius: '0.45rem', backgroundColor: '#fef2f2', border: '1.5px solid #ef4444', color: '#991b1b', fontWeight: 800, fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                        <AlertTriangle size={16} style={{ flexShrink: 0 }} />
+                        <span>{tempModalError}</span>
+                      </div>
+                    )}
                     <div style={{ padding: '0.75rem 1.2rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
                       <button type="button" onClick={() => setTempIssueModalOpen(false)} style={{ padding: '0.5rem 1.1rem', borderRadius: '0.45rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, cursor: 'pointer' }}>Cancel</button>
                       <button type="submit" disabled={tempSaving} style={{ padding: '0.5rem 1.25rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#b45309', color: '#ffffff', fontWeight: 900, cursor: 'pointer' }}>
@@ -2807,6 +2830,12 @@ const RecordRoomDashboard = () => {
                         <span>Issued By Signature: _______________</span>
                       </div>
                     </div>
+                    {tempModalError && (
+                      <div style={{ margin: '0 1.2rem 0.65rem', padding: '0.55rem 0.85rem', borderRadius: '0.45rem', backgroundColor: '#fef2f2', border: '1.5px solid #ef4444', color: '#991b1b', fontWeight: 800, fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                        <AlertTriangle size={16} style={{ flexShrink: 0 }} />
+                        <span>{tempModalError}</span>
+                      </div>
+                    )}
                     <div style={{ padding: '0.75rem 1.2rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
                       <button type="button" onClick={() => setTempLetterModalTx(null)} style={{ padding: '0.48rem 1rem', borderRadius: '0.45rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, cursor: 'pointer' }}>Close</button>
                       <button type="button" onClick={() => printTempIssueLetter(tempLetterModalTx)} style={{ padding: '0.48rem 1.2rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
