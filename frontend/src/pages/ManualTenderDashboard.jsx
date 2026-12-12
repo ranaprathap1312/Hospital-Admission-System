@@ -458,25 +458,6 @@ export default function ManualTenderDashboard({
     };
   }, []);
 
-  // Refresh live PostgreSQL Approved Price List whenever Tab 5 is opened
-  useEffect(() => {
-    if (activeManualWindow !== 'APPROVED_RATE_LIST') return;
-    let active = true;
-    fetchApprovedRateMasterFromSql()
-      .then((rows) => {
-        if (!active || !Array.isArray(rows)) return;
-        const sig = `${rows.length}:${rows[0]?.id || ''}:${rows[rows.length - 1]?.id || ''}`;
-        if (sig !== lastApprovedSigRef.current) {
-          lastApprovedSigRef.current = sig;
-          setSqlApprovedRates(rows);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [activeManualWindow]);
-
   // Synchronize all Approved Rate items & Reference Numbers across Local + SQL Database sources
   const syncedApprovedState = useMemo(() => {
     return synchronizeAllApprovedRatesAndReferences({
@@ -890,6 +871,25 @@ export default function ManualTenderDashboard({
 
   // Active Particular Window state (Top-Left Corner Window Selector Buttons)
   const [activeManualWindow, setActiveManualWindow] = useState('TENDER_CALL_DETAILS');
+
+  // Refresh live PostgreSQL Approved Price List whenever Tab 5 is opened
+  useEffect(() => {
+    if (activeManualWindow !== 'APPROVED_RATE_LIST') return;
+    let active = true;
+    fetchApprovedRateMasterFromSql()
+      .then((rows) => {
+        if (!active || !Array.isArray(rows)) return;
+        const sig = `${rows.length}:${rows[0]?.id || ''}:${rows[rows.length - 1]?.id || ''}`;
+        if (sig !== lastApprovedSigRef.current) {
+          lastApprovedSigRef.current = sig;
+          setSqlApprovedRates(rows);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeManualWindow]);
 
   // Synchronised Reference Number selection handler across Add Company, Comparative Statement, Approved Rate List & Parent Mode
   const handleSelectReferenceNo = (nextId) => {
