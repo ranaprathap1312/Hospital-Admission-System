@@ -13552,6 +13552,106 @@ export default function ManualTenderDashboard({
                 </select>
               </div>
 
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  backgroundColor: '#ffffff',
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  border: '1px solid #86efac',
+                }}
+              >
+                <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                  Quotation Period
+                </span>
+                <span style={{ fontWeight: '900', color: '#0f172a' }}>:</span>
+                <select
+                  value={priceListPeriodFilter}
+                  onChange={(e) => setPriceListPeriodFilter(e.target.value)}
+                  style={{
+                    minWidth: '200px',
+                    padding: '4px 8px',
+                    borderRadius: '5px',
+                    border: '1.5px solid #0284c7',
+                    fontWeight: '800',
+                    fontSize: '0.82rem',
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <option value="ALL">-- Select Quotation Period --</option>
+                  {Array.from(new Set(masterApprovedList.map((it) => it.quotePeriod).filter(Boolean))).map((qp) => {
+                    const sample = masterApprovedList.find((it) => it.quotePeriod === qp);
+                    const rangeLabel =
+                      sample?.quotationFromDate && sample?.quotationToDate
+                        ? ` (${sample.quotationFromDate} to ${sample.quotationToDate})`
+                        : '';
+                    return (
+                      <option key={qp} value={qp}>
+                        {qp}{rangeLabel}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const hasRef = selectedApprovedRateRefFilter && selectedApprovedRateRefFilter !== 'ALL' && selectedApprovedRateRefFilter !== CLEARED_REF_ID;
+                  const hasPeriod = priceListPeriodFilter && priceListPeriodFilter !== 'ALL';
+                  if (!hasRef && !hasPeriod) {
+                    showToast('⚠️ தயவுசெய்து Lapsed ஆக மாற்ற Reference No. அல்லது Quotation Period-ஐத் தேர்வு செய்யவும்.');
+                    return;
+                  }
+                  const targetItems = displayedApprovedRateList;
+                  if (!targetItems || targetItems.length === 0) {
+                    showToast('⚠️ தேர்வு செய்யப்பட்ட Reference No. / Period-ல் Approved Items எதுவும் இல்லை.');
+                    return;
+                  }
+                  const sample = targetItems[0];
+                  const matchedOpt = hasRef
+                    ? allReferenceOptions.find(
+                        (o) =>
+                          o.id === selectedApprovedRateRefFilter ||
+                          normalizeRefKey(o.referenceNo) === normalizeRefKey(selectedApprovedRateRefFilter)
+                      )
+                    : null;
+                  const targetRefStr = matchedOpt ? matchedOpt.referenceNo : hasRef ? selectedApprovedRateRefFilter : '';
+                  const uniqueRefs = Array.from(new Set(targetItems.map((it) => it.referenceNo).filter(Boolean)));
+                  const uniqueComps = new Set(targetItems.map((it) => it.companyName).filter(Boolean));
+                  setLapsedConfirmPeriod({
+                    key: `${targetRefStr || ''}::${hasPeriod ? priceListPeriodFilter : sample.quotePeriod}`,
+                    targetReferenceNo: targetRefStr,
+                    quotePeriod: hasPeriod ? priceListPeriodFilter : sample.quotePeriod || '—',
+                    fromDate: sample.quotationFromDate || '—',
+                    toDate: sample.quotationToDate || '—',
+                    referenceNumbers: uniqueRefs,
+                    totalItems: targetItems.length,
+                    totalCompanies: uniqueComps.size,
+                  });
+                }}
+                style={{
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  border: '1.5px solid #991b1b',
+                  borderRadius: '7px',
+                  padding: '6px 14px',
+                  fontWeight: '900',
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  boxShadow: '0 2px 8px rgba(220, 38, 38, 0.28)',
+                }}
+              >
+                <span>⏰ Mark as Lapsed</span>
+              </button>
+
               {selectedApprovedRateRefFilter && selectedApprovedRateRefFilter !== 'ALL' && (
                 <button
                   type="button"
@@ -15248,10 +15348,11 @@ export default function ManualTenderDashboard({
                     setLapsedConfirmSaving(true);
                     try {
                       const res = await confirmLapsedQuotationPeriodInSql({
+                        referenceNo: lapsedConfirmPeriod.targetReferenceNo || '',
                         quotePeriod: lapsedConfirmPeriod.quotePeriod,
                         fromDate: lapsedConfirmPeriod.fromDate,
                         toDate: lapsedConfirmPeriod.toDate,
-                        approvedBy: 'Tender Assistant',
+                        approvedBy: 'Tender Assistant (rajaji.gh@gmail.com)',
                       });
                       if (!res || !res.success) {
                         showToast(`⚠️ Failed to confirm lapsed period: ${res?.error || 'Database error'}`);
@@ -15265,10 +15366,17 @@ export default function ManualTenderDashboard({
                       }
                       setLapsedConfirmPeriod(null);
                       setLapsedSuccessModal({
+                        referenceNumber:
+                          lapsedConfirmPeriod.targetReferenceNo ||
+                          lapsedConfirmPeriod.referenceNumbers.join(', ') ||
+                          lapsedConfirmPeriod.quotePeriod,
                         quotePeriod: lapsedConfirmPeriod.quotePeriod,
+                        fromDate: lapsedConfirmPeriod.fromDate,
+                        toDate: lapsedConfirmPeriod.toDate,
                         lapsedApprovedDate: res.lapsedApprovedDate,
                         lapsedApprovedTime: res.lapsedApprovedTime,
-                        updatedCount: res.updatedCount,
+                        approvedBy: res.lapsedApprovedBy || 'Tender Assistant (rajaji.gh@gmail.com)',
+                        updatedCount: res.updatedCount || lapsedConfirmPeriod.totalItems,
                       });
                     } finally {
                       setLapsedConfirmSaving(false);
@@ -15284,7 +15392,7 @@ export default function ManualTenderDashboard({
         </div>
       )}
 
-      {/* ── MODAL 1F: LAPSED PERIOD APPROVED SUCCESSFULLY! ── */}
+      {/* ── MODAL 1F: LAPSED QUOTATION APPROVED SUCCESSFULLY! ── */}
       {lapsedSuccessModal && (
         <div
           style={{
@@ -15299,24 +15407,121 @@ export default function ManualTenderDashboard({
             padding: '1rem',
           }}
         >
-          <div style={{ width: '100%', maxWidth: '460px', backgroundColor: '#ffffff', borderRadius: '16px', border: '2px solid #16a34a', boxShadow: '0 24px 60px rgba(0, 0, 0, 0.38)', overflow: 'hidden', textAlign: 'center' }}>
-            <div style={{ background: 'linear-gradient(135deg, #065f46 0%, #059669 100%)', color: '#ffffff', padding: '1.25rem' }}>
-              <div style={{ fontSize: '1.25rem', fontWeight: '900' }}>✓ LAPSED PERIOD APPROVED SUCCESSFULLY!</div>
+          <div
+            style={{
+              width: '100%',
+              maxWidth: '540px',
+              backgroundColor: '#ffffff',
+              borderRadius: '18px',
+              border: '3px solid #22c55e',
+              boxShadow: '0 24px 60px rgba(6, 78, 59, 0.42)',
+              overflow: 'visible',
+              position: 'relative',
+              marginTop: '28px',
+            }}
+          >
+            {/* Glowing Green Checkmark Ribbon Badge */}
+            <div
+              style={{
+                width: '68px',
+                height: '68px',
+                borderRadius: '999px',
+                background: 'linear-gradient(135deg, #16a34a 0%, #22c55e 100%)',
+                color: '#ffffff',
+                border: '4px solid #ffffff',
+                boxShadow: '0 0 0 4px #facc15, 0 8px 20px rgba(22, 163, 74, 0.45)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                position: 'absolute',
+                top: '-34px',
+                left: '50%',
+                transform: 'translateX(-50%)',
+                zIndex: 2,
+              }}
+            >
+              <CheckCircle2 size={38} strokeWidth={2.7} />
             </div>
-            <div style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: '700', color: '#14532d' }}>
-                The selected Quotation Period has been successfully moved to the Lapsed Price List.
-              </p>
-              <div style={{ backgroundColor: '#f0fdf4', border: '1px solid #86efac', borderRadius: '8px', padding: '0.6rem', fontSize: '0.8rem', fontWeight: '800', color: '#166534' }}>
-                {lapsedSuccessModal.quotePeriod} • {lapsedSuccessModal.updatedCount} Items • {lapsedSuccessModal.lapsedApprovedDate} {lapsedSuccessModal.lapsedApprovedTime}
+
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #065f46 0%, #059669 100%)',
+                color: '#ffffff',
+                padding: '2.5rem 1.25rem 0.9rem',
+                borderRadius: '14px 14px 0 0',
+                textAlign: 'center',
+              }}
+            >
+              <div style={{ fontSize: '1.22rem', fontWeight: '900', letterSpacing: '0.02em' }}>
+                LAPSED QUOTATION APPROVED SUCCESSFULLY!
               </div>
-              <div>
+            </div>
+
+            <div style={{ padding: '1.15rem 1.35rem 1.35rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              <div
+                style={{
+                  backgroundColor: '#dcfce7',
+                  border: '1.5px solid #86efac',
+                  borderRadius: '10px',
+                  padding: '0.75rem 1rem',
+                  fontSize: '0.88rem',
+                  fontWeight: '800',
+                  color: '#065f46',
+                  lineHeight: 1.45,
+                  textAlign: 'left',
+                }}
+              >
+                The selected Reference Number and all associated Approved Items have been successfully transferred to the Lapsed Price List.
+              </div>
+
+              <div style={{ border: '1.5px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden', fontSize: '0.84rem' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <tbody>
+                    <tr style={{ backgroundColor: '#ffffff' }}>
+                      <td style={{ padding: '7px 12px', borderBottom: '1px solid #e2e8f0', fontWeight: '900', color: '#0f172a', width: '44%' }}>🏷 Reference Number</td>
+                      <td style={{ padding: '7px 12px', borderBottom: '1px solid #e2e8f0', fontWeight: '900', color: '#0b3558' }}>: {lapsedSuccessModal.referenceNumber}</td>
+                    </tr>
+                    <tr style={{ backgroundColor: '#f8fafc' }}>
+                      <td style={{ padding: '7px 12px', borderBottom: '1px solid #e2e8f0', fontWeight: '900', color: '#0f172a' }}>📅 Quotation Period</td>
+                      <td style={{ padding: '7px 12px', borderBottom: '1px solid #e2e8f0', fontWeight: '800', color: '#0f172a' }}>: {lapsedSuccessModal.fromDate} to {lapsedSuccessModal.toDate}</td>
+                    </tr>
+                    <tr style={{ backgroundColor: '#ffffff' }}>
+                      <td style={{ padding: '7px 12px', borderBottom: '1px solid #e2e8f0', fontWeight: '900', color: '#0f172a' }}>📦 Total Approved Items</td>
+                      <td style={{ padding: '7px 12px', borderBottom: '1px solid #e2e8f0', fontWeight: '900', color: '#15803d' }}>: {lapsedSuccessModal.updatedCount}</td>
+                    </tr>
+                    <tr style={{ backgroundColor: '#f8fafc' }}>
+                      <td style={{ padding: '7px 12px', borderBottom: '1px solid #e2e8f0', fontWeight: '900', color: '#0f172a' }}>📆 Lapsed Approved Date</td>
+                      <td style={{ padding: '7px 12px', borderBottom: '1px solid #e2e8f0', fontWeight: '800', color: '#0f172a' }}>: {lapsedSuccessModal.lapsedApprovedDate}</td>
+                    </tr>
+                    <tr style={{ backgroundColor: '#ffffff' }}>
+                      <td style={{ padding: '7px 12px', borderBottom: '1px solid #e2e8f0', fontWeight: '900', color: '#0f172a' }}>🕒 Lapsed Approved Time</td>
+                      <td style={{ padding: '7px 12px', borderBottom: '1px solid #e2e8f0', fontWeight: '800', color: '#0f172a' }}>: {lapsedSuccessModal.lapsedApprovedTime}</td>
+                    </tr>
+                    <tr style={{ backgroundColor: '#f8fafc' }}>
+                      <td style={{ padding: '7px 12px', fontWeight: '900', color: '#0f172a' }}>👤 Approved By</td>
+                      <td style={{ padding: '7px 12px', fontWeight: '800', color: '#1e3a8a' }}>: {lapsedSuccessModal.approvedBy}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div style={{ textAlign: 'center', paddingTop: '0.2rem' }}>
                 <button
                   type="button"
                   onClick={() => setLapsedSuccessModal(null)}
-                  style={{ backgroundColor: '#059669', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.75rem', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer' }}
+                  style={{
+                    background: 'linear-gradient(135deg, #15803d 0%, #16a34a 100%)',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '10px',
+                    padding: '0.6rem 2.4rem',
+                    fontWeight: '900',
+                    fontSize: '0.95rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 4px 12px rgba(21, 128, 61, 0.35)',
+                  }}
                 >
-                  OK
+                  ✓ OK
                 </button>
               </div>
             </div>
@@ -15824,6 +16029,106 @@ export default function ManualTenderDashboard({
                   <option value="DELETED">Delete Quotation Reference from Active List</option>
                 </select>
               </div>
+
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  backgroundColor: '#ffffff',
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  border: '1px solid #86efac',
+                }}
+              >
+                <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                  Quotation Period
+                </span>
+                <span style={{ fontWeight: '900', color: '#0f172a' }}>:</span>
+                <select
+                  value={priceListPeriodFilter}
+                  onChange={(e) => setPriceListPeriodFilter(e.target.value)}
+                  style={{
+                    minWidth: '200px',
+                    padding: '4px 8px',
+                    borderRadius: '5px',
+                    border: '1.5px solid #0284c7',
+                    fontWeight: '800',
+                    fontSize: '0.82rem',
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <option value="ALL">-- Select Quotation Period --</option>
+                  {Array.from(new Set(masterApprovedList.map((it) => it.quotePeriod).filter(Boolean))).map((qp) => {
+                    const sample = masterApprovedList.find((it) => it.quotePeriod === qp);
+                    const rangeLabel =
+                      sample?.quotationFromDate && sample?.quotationToDate
+                        ? ` (${sample.quotationFromDate} to ${sample.quotationToDate})`
+                        : '';
+                    return (
+                      <option key={qp} value={qp}>
+                        {qp}{rangeLabel}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const hasRef = selectedApprovedRateRefFilter && selectedApprovedRateRefFilter !== 'ALL' && selectedApprovedRateRefFilter !== CLEARED_REF_ID;
+                  const hasPeriod = priceListPeriodFilter && priceListPeriodFilter !== 'ALL';
+                  if (!hasRef && !hasPeriod) {
+                    showToast('⚠️ தயவுசெய்து Lapsed ஆக மாற்ற Reference No. அல்லது Quotation Period-ஐத் தேர்வு செய்யவும்.');
+                    return;
+                  }
+                  const targetItems = displayedApprovedRateList;
+                  if (!targetItems || targetItems.length === 0) {
+                    showToast('⚠️ தேர்வு செய்யப்பட்ட Reference No. / Period-ல் Approved Items எதுவும் இல்லை.');
+                    return;
+                  }
+                  const sample = targetItems[0];
+                  const matchedOpt = hasRef
+                    ? allReferenceOptions.find(
+                        (o) =>
+                          o.id === selectedApprovedRateRefFilter ||
+                          normalizeRefKey(o.referenceNo) === normalizeRefKey(selectedApprovedRateRefFilter)
+                      )
+                    : null;
+                  const targetRefStr = matchedOpt ? matchedOpt.referenceNo : hasRef ? selectedApprovedRateRefFilter : '';
+                  const uniqueRefs = Array.from(new Set(targetItems.map((it) => it.referenceNo).filter(Boolean)));
+                  const uniqueComps = new Set(targetItems.map((it) => it.companyName).filter(Boolean));
+                  setLapsedConfirmPeriod({
+                    key: `${targetRefStr || ''}::${hasPeriod ? priceListPeriodFilter : sample.quotePeriod}`,
+                    targetReferenceNo: targetRefStr,
+                    quotePeriod: hasPeriod ? priceListPeriodFilter : sample.quotePeriod || '—',
+                    fromDate: sample.quotationFromDate || '—',
+                    toDate: sample.quotationToDate || '—',
+                    referenceNumbers: uniqueRefs,
+                    totalItems: targetItems.length,
+                    totalCompanies: uniqueComps.size,
+                  });
+                }}
+                style={{
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  border: '1.5px solid #991b1b',
+                  borderRadius: '7px',
+                  padding: '6px 14px',
+                  fontWeight: '900',
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  boxShadow: '0 2px 8px rgba(220, 38, 38, 0.28)',
+                }}
+              >
+                <span>⏰ Mark as Lapsed</span>
+              </button>
 
               <div>
                 <label
