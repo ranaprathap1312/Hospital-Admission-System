@@ -178,6 +178,7 @@ const RecordRoomDashboard = () => {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [backupPage, setBackupPage] = useState(1);
   const pageSize = 10;
 
   const [toast, setToast] = useState({ type: '', text: '' });
@@ -1121,6 +1122,39 @@ const RecordRoomDashboard = () => {
     a.click();
     URL.revokeObjectURL(url);
     logAudit('BACKUP_JSON', `Downloaded 17-field JSON backup (${normalized17.length} records)`);
+  };
+
+  const handleDownloadBackupExcel = () => {
+    const normalized17 = entries.map((r, i) => normalize17Entry(r, i));
+    if (normalized17.length === 0) {
+      showToast('error', 'Download செய்ய DP Database பதிவுகள் இல்லை.');
+      return;
+    }
+    const excelRows = normalized17.map((r, idx) => ({
+      'Sl. No.': idx + 1,
+      'Ref. No.': r.refNo || '',
+      'Type': r.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise',
+      'Department / Ward': r.department || r.departmentOrWard || '',
+      'Register Name': r.registerName || '',
+      'From Date': formatDateDMY(r.periodFrom),
+      'To Date': formatDateDMY(r.periodTo),
+      'Total Pages': Number(r.totalPages) || 0,
+      'Size': r.bookSize || 'A4 Size Book',
+      'Register Maintained Allowed (Auto) No.': r.autoNo || `REG-${String(idx + 1).padStart(6, '0')}`,
+      'Employee Name': r.employeeName || r.submittedBy || '',
+      'Designation': r.designation || '',
+      'Register Maintained Allowed Date': formatDateDMY(r.maintainedAllowedDate || r.receivedDate || r.createdAt),
+      'Rack No.': r.rackNo || '',
+      'Shelf No.': r.shelfNo || '',
+      'Retention Period (Years)': r.retentionPeriod || '5 Years',
+      'Received Date': formatDateDMY(r.receivedDate || r.createdAt),
+    }));
+    const ws = XLSX.utils.json_to_sheet(excelRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'DP Database Backup');
+    XLSX.writeFile(wb, `GHVDM_RecordRoom_Database_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    logAudit('BACKUP_EXCEL', `Downloaded 17-field Excel backup (${excelRows.length} records)`);
+    showToast('success', `✓ Excel Downloaded (${excelRows.length} DP Database records).`);
   };
 
   const handleRestoreJsonBackup = (e) => {
@@ -3102,28 +3136,146 @@ const RecordRoomDashboard = () => {
             </div>
           )}
 
-          {/* BACKUP & RESTORE */}
-          {activeTab === 'BACKUP' && (
-            <div style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #60a5fa', padding: '1.35rem' }}>
-              <h2 style={{ margin: '0 0 0.45rem', fontSize: '1.15rem', fontWeight: 900, color: '#0f294a' }}>Backup &amp; Restore</h2>
-              <p style={{ margin: '0 0 1.1rem', fontSize: '0.86rem', color: '#475569', fontWeight: 600 }}>
-                அனைத்து Record Room பதிவேடுகள் மற்றும் Master விவரங்களை JSON கோப்பாக Backup / Restore செய்யவும்.
-              </p>
-              <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                <button
-                  type="button"
-                  onClick={handleDownloadJsonBackup}
-                  style={{ padding: '0.65rem 1.35rem', borderRadius: '0.5rem', border: 'none', backgroundColor: '#0284c7', color: '#ffffff', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
-                >
-                  <Database size={16} /> Download Backup (.json)
-                </button>
-                <label style={{ padding: '0.65rem 1.35rem', borderRadius: '0.5rem', border: '1.5px solid #15803d', backgroundColor: '#f0fdf4', color: '#15803d', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                  <RefreshCw size={16} /> Restore Backup (.json)
-                  <input type="file" accept=".json" onChange={handleRestoreJsonBackup} style={{ display: 'none' }} />
-                </label>
+          {/* BACKUP & RESTORE (Full Page + DP Database Table + Download Excel + Pagination) */}
+          {activeTab === 'BACKUP' && (() => {
+            const BACKUP_PAGE_SIZE = 10;
+            const totalBackupPages = Math.max(1, Math.ceil(entries.length / BACKUP_PAGE_SIZE));
+            const safeBackupPage = Math.min(backupPage, totalBackupPages);
+            const pagedBackupRows = entries.slice((safeBackupPage - 1) * BACKUP_PAGE_SIZE, safeBackupPage * BACKUP_PAGE_SIZE);
+            return (
+              <div style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #2563eb', overflow: 'hidden', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.16)' }}>
+                <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.75rem 1.2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: 900, fontSize: '1.05rem' }}>
+                    <Database size={18} />
+                    <span>Backup &amp; Restore (காப்புப்பிரதி மற்றும் மீட்டமைப்பு)</span>
+                  </div>
+                  <span style={{ backgroundColor: 'rgba(255,255,255,0.2)', padding: '0.25rem 0.85rem', borderRadius: '999px', fontSize: '0.78rem', fontWeight: 800 }}>
+                    Total DP Records: {entries.length}
+                  </span>
+                </div>
+
+                <div style={{ padding: '1rem 1.2rem' }}>
+                  <p style={{ margin: '0 0 1rem', fontSize: '0.85rem', color: '#475569', fontWeight: 700 }}>
+                    Record Room Register Database-ஐ பாதுகாப்பாக காப்புப்பிரதி எடுத்து (Backup) வைத்தலும், தேவையின் போது மீட்டமைத்தலும் (Restore) இங்கு செய்யலாம்.
+                  </p>
+                  <div style={{ display: 'flex', gap: '0.85rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem' }}>
+                    <button
+                      type="button"
+                      onClick={handleDownloadJsonBackup}
+                      style={{ padding: '0.58rem 1.25rem', borderRadius: '0.5rem', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 800, fontSize: '0.85rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 2px 8px rgba(29,78,216,0.28)' }}
+                    >
+                      <Database size={16} /> Download Backup (JSON)
+                    </button>
+                    <label style={{ padding: '0.58rem 1.25rem', borderRadius: '0.5rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 800, fontSize: '0.85rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 2px 8px rgba(21,128,61,0.28)' }}>
+                      <RefreshCw size={16} /> Restore Backup (JSON)
+                      <input type="file" accept=".json" onChange={handleRestoreJsonBackup} style={{ display: 'none' }} />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleDownloadBackupExcel}
+                      style={{ padding: '0.56rem 1.25rem', borderRadius: '0.5rem', border: '2px solid #dc2626', backgroundColor: '#ffffff', color: '#14532d', fontWeight: 900, fontSize: '0.85rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
+                    >
+                      <FileSpreadsheet size={16} style={{ color: '#15803d' }} /> Download Excel
+                    </button>
+                  </div>
+
+                  <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '0.55rem' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', minWidth: '1350px' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#0f294a', color: '#ffffff', textAlign: 'left' }}>
+                          {[
+                            'Sl. No.',
+                            'Ref. No.',
+                            'Type',
+                            'Department / Ward',
+                            'Register Name',
+                            'From Date',
+                            'To Date',
+                            'Total Pages',
+                            'Size',
+                            'Register Maintained Allowed (Auto) No.',
+                            'Employee Name',
+                            'Designation',
+                            'Rack No.',
+                            'Shelf No.',
+                            'Retention Period',
+                            'Received Date',
+                          ].map((h) => (
+                            <th key={h} style={{ padding: '0.55rem 0.65rem', border: '1px solid #1e3a5f', fontWeight: 800, whiteSpace: 'nowrap' }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pagedBackupRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={16} style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                              No DP Database records found.
+                            </td>
+                          </tr>
+                        ) : (
+                          pagedBackupRows.map((row, idx) => {
+                            const sl = (safeBackupPage - 1) * BACKUP_PAGE_SIZE + idx + 1;
+                            const displayAuto = row.autoNo || `REG-${String(sl).padStart(6, '0')}`;
+                            return (
+                              <tr key={row.id || sl} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 800 }}>{sl}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 900, color: '#1d4ed8', whiteSpace: 'nowrap' }}>{row.refNo}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{row.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 800 }}>{row.department || row.departmentOrWard}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 800 }}>{row.registerName}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDateDMY(row.periodFrom)}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDateDMY(row.periodTo)}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{Number(row.totalPages) || 0}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{row.bookSize || 'A4 Size Book'}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 800, color: '#1e3a8a', whiteSpace: 'nowrap' }}>{displayAuto}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{row.employeeName || row.submittedBy}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{row.designation}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{row.rackNo || '—'}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{row.shelfNo || '—'}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700 }}>{row.retentionPeriod || '5 Years'}</td>
+                                <td style={{ padding: '0.48rem 0.65rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDateDMY(row.receivedDate || row.createdAt)}</td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Pagination */}
+                  <div style={{ padding: '0.75rem 0.25rem 0.1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem', fontSize: '0.8rem', fontWeight: 700, color: '#334155' }}>
+                    <span>
+                      Showing {entries.length === 0 ? 0 : (safeBackupPage - 1) * BACKUP_PAGE_SIZE + 1} to {Math.min(safeBackupPage * BACKUP_PAGE_SIZE, entries.length)} of {entries.length} entries
+                    </span>
+                    <div style={{ display: 'flex', gap: '0.3rem', alignItems: 'center' }}>
+                      <button type="button" disabled={safeBackupPage === 1} onClick={() => setBackupPage(1)} style={{ padding: '0.28rem 0.55rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', cursor: safeBackupPage === 1 ? 'not-allowed' : 'pointer', fontWeight: 700 }}>«</button>
+                      <button type="button" disabled={safeBackupPage === 1} onClick={() => setBackupPage((p) => Math.max(1, p - 1))} style={{ padding: '0.28rem 0.55rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', cursor: safeBackupPage === 1 ? 'not-allowed' : 'pointer', fontWeight: 700 }}>‹</button>
+                      {Array.from({ length: totalBackupPages }, (_, i) => i + 1).slice(Math.max(0, safeBackupPage - 3), safeBackupPage + 2).map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setBackupPage(p)}
+                          style={{
+                            padding: '0.28rem 0.65rem',
+                            borderRadius: '0.3rem',
+                            border: '1px solid #cbd5e1',
+                            backgroundColor: safeBackupPage === p ? '#1d4ed8' : '#ffffff',
+                            color: safeBackupPage === p ? '#ffffff' : '#0f172a',
+                            cursor: 'pointer',
+                            fontWeight: 800,
+                          }}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                      <button type="button" disabled={safeBackupPage === totalBackupPages} onClick={() => setBackupPage((p) => Math.min(totalBackupPages, p + 1))} style={{ padding: '0.28rem 0.55rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', cursor: safeBackupPage === totalBackupPages ? 'not-allowed' : 'pointer', fontWeight: 700 }}>›</button>
+                      <button type="button" disabled={safeBackupPage === totalBackupPages} onClick={() => setBackupPage(totalBackupPages)} style={{ padding: '0.28rem 0.55rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', cursor: safeBackupPage === totalBackupPages ? 'not-allowed' : 'pointer', fontWeight: 700 }}>»</button>
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ADMIN-ONLY DEFAULT PASSWORD SETTINGS */}
           {activeTab === 'PASSWORD_SETTINGS' && isRecordRoomAdmin && (
