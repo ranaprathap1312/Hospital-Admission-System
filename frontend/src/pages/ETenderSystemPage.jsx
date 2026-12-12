@@ -2428,11 +2428,13 @@ export default function ETenderSystemPage() {
     } catch {}
   }, [wmoActiveWindow]);
 
-  // Separate "Approved Price List" Window Toggle across All Dashboards
+  // Separate "Approved Price List" Window Toggle across All Dashboards + Chief Pharmacist 3-Window State
   const [dashboardApprovedPriceWindowOpen, setDashboardApprovedPriceWindowOpen] = useState(false);
+  const [cpActiveWindow, setCpActiveWindow] = useState('REF_NUM'); // 'REF_NUM' | 'APPROVED_PRICE_LIST' | 'REQUIREMENT_LETTER'
   const [approvedPriceListRefFilter, setApprovedPriceListRefFilter] = useState('ALL');
   useEffect(() => {
     setDashboardApprovedPriceWindowOpen(false);
+    setCpActiveWindow('REF_NUM');
   }, [activeView, tenderModeType]);
 
   // Synchronise Approved Price List directly from central PostgreSQL database on mount, view/window change, and focus
@@ -2446,7 +2448,7 @@ export default function ETenderSystemPage() {
       window.removeEventListener('focus', handleFocusSync);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeView, wmoActiveWindow, dashboardApprovedPriceWindowOpen, showApprovedItemModal]);
+  }, [activeView, wmoActiveWindow, dashboardApprovedPriceWindowOpen, cpActiveWindow, showApprovedItemModal]);
 
   // Permanent Completed PDF Letters Storage State (Keyed by clean Reference Number)
   const [wmoPdfLettersMap, setWmoPdfLettersMap] = useState(() => {
@@ -15698,61 +15700,293 @@ export default function ETenderSystemPage() {
                   marginBottom: '1.15rem',
                 }}
               >
-                <button
-                  type="button"
-                  onClick={() => setDashboardApprovedPriceWindowOpen(false)}
-                  style={{
-                    backgroundColor: !dashboardApprovedPriceWindowOpen ? '#1d4ed8' : '#ffffff',
-                    color: !dashboardApprovedPriceWindowOpen ? '#ffffff' : '#0f172a',
-                    border: `2px solid ${!dashboardApprovedPriceWindowOpen ? '#1d4ed8' : '#cbd5e1'}`,
-                    borderRadius: '8px',
-                    padding: '0.45rem 0.95rem',
-                    fontSize: '0.82rem',
-                    fontWeight: '900',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.45rem',
-                  }}
-                >
-                  <FileSpreadsheet size={15} />
-                  <span>
-                    1.{' '}
-                    {activeView === 'PHARMACIST'
-                      ? 'Chief Pharmacist Verification Window'
-                      : activeView === 'VENDOR_PORTAL'
-                      ? 'Company Vendor Portal Window'
-                      : activeView === 'HIGHER_OFFICIAL'
-                      ? 'Higher Official (CCSMO) Window'
-                      : 'Company Management Window'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDashboardApprovedPriceWindowOpen(true)}
-                  style={{
-                    backgroundColor: dashboardApprovedPriceWindowOpen ? '#15803d' : '#dcfce7',
-                    color: dashboardApprovedPriceWindowOpen ? '#ffffff' : '#14532d',
-                    border: `2px solid ${dashboardApprovedPriceWindowOpen ? '#15803d' : '#86efac'}`,
-                    borderRadius: '8px',
-                    padding: '0.45rem 0.95rem',
-                    fontSize: '0.82rem',
-                    fontWeight: '900',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.45rem',
-                  }}
-                >
-                  <ClipboardCheck size={15} />
-                  <span>2. Approved Price List ({globalApprovedCatalogItems.length})</span>
-                </button>
+                {activeView === 'PHARMACIST' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setCpActiveWindow('REF_NUM')}
+                      style={{
+                        backgroundColor: cpActiveWindow === 'REF_NUM' ? '#1d4ed8' : '#ffffff',
+                        color: cpActiveWindow === 'REF_NUM' ? '#ffffff' : '#0f172a',
+                        border: `2px solid ${cpActiveWindow === 'REF_NUM' ? '#1d4ed8' : '#cbd5e1'}`,
+                        borderRadius: '8px',
+                        padding: '0.45rem 0.95rem',
+                        fontSize: '0.82rem',
+                        fontWeight: '900',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.45rem',
+                      }}
+                    >
+                      <FileSpreadsheet size={15} />
+                      <span>1. Indent Preparation Reference Number</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCpActiveWindow('APPROVED_PRICE_LIST')}
+                      style={{
+                        backgroundColor: cpActiveWindow === 'APPROVED_PRICE_LIST' ? '#15803d' : '#dcfce7',
+                        color: cpActiveWindow === 'APPROVED_PRICE_LIST' ? '#ffffff' : '#14532d',
+                        border: `2px solid ${cpActiveWindow === 'APPROVED_PRICE_LIST' ? '#15803d' : '#86efac'}`,
+                        borderRadius: '8px',
+                        padding: '0.45rem 0.95rem',
+                        fontSize: '0.82rem',
+                        fontWeight: '900',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.45rem',
+                      }}
+                    >
+                      <ClipboardCheck size={15} />
+                      <span>2. Approved Price List ({globalApprovedCatalogItems.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCpActiveWindow('REQUIREMENT_LETTER')}
+                      style={{
+                        backgroundColor: cpActiveWindow === 'REQUIREMENT_LETTER' ? '#6d28d9' : '#f5f3ff',
+                        color: cpActiveWindow === 'REQUIREMENT_LETTER' ? '#ffffff' : '#4c1d95',
+                        border: `2px solid ${cpActiveWindow === 'REQUIREMENT_LETTER' ? '#6d28d9' : '#c4b5fd'}`,
+                        borderRadius: '8px',
+                        padding: '0.45rem 0.95rem',
+                        fontSize: '0.82rem',
+                        fontWeight: '900',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.45rem',
+                      }}
+                    >
+                      <FileText size={15} />
+                      <span>3. Requirement Letter</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setDashboardApprovedPriceWindowOpen(false)}
+                      style={{
+                        backgroundColor: !dashboardApprovedPriceWindowOpen ? '#1d4ed8' : '#ffffff',
+                        color: !dashboardApprovedPriceWindowOpen ? '#ffffff' : '#0f172a',
+                        border: `2px solid ${!dashboardApprovedPriceWindowOpen ? '#1d4ed8' : '#cbd5e1'}`,
+                        borderRadius: '8px',
+                        padding: '0.45rem 0.95rem',
+                        fontSize: '0.82rem',
+                        fontWeight: '900',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.45rem',
+                      }}
+                    >
+                      <FileSpreadsheet size={15} />
+                      <span>
+                        1.{' '}
+                        {activeView === 'VENDOR_PORTAL'
+                          ? 'Company Vendor Portal Window'
+                          : activeView === 'HIGHER_OFFICIAL'
+                          ? 'Higher Official (CCSMO) Window'
+                          : 'Company Management Window'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDashboardApprovedPriceWindowOpen(true)}
+                      style={{
+                        backgroundColor: dashboardApprovedPriceWindowOpen ? '#15803d' : '#dcfce7',
+                        color: dashboardApprovedPriceWindowOpen ? '#ffffff' : '#14532d',
+                        border: `2px solid ${dashboardApprovedPriceWindowOpen ? '#15803d' : '#86efac'}`,
+                        borderRadius: '8px',
+                        padding: '0.45rem 0.95rem',
+                        fontSize: '0.82rem',
+                        fontWeight: '900',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.45rem',
+                      }}
+                    >
+                      <ClipboardCheck size={15} />
+                      <span>2. Approved Price List ({globalApprovedCatalogItems.length})</span>
+                    </button>
+                  </>
+                )}
               </div>
             )}
 
-            {/* When "Approved Price List" Window is active in this Dashboard, render ONLY the Approved Price List Window */}
-            {dashboardApprovedPriceWindowOpen &&
-            !(activeView === 'WARD_MO' || activeView === 'TENDER_ASST') ? (
+            {/* Chief Pharmacist Window 2 (APPROVED PRICE LIST) & Window 3 (REQUIREMENT LETTER) */}
+            {activeView === 'PHARMACIST' && cpActiveWindow === 'APPROVED_PRICE_LIST' ? (
+              renderApprovedPriceListWindow({ showSelectedCart: false })
+            ) : activeView === 'PHARMACIST' && cpActiveWindow === 'REQUIREMENT_LETTER' ? (
+              (() => {
+                const cpSelTender = activeTender && !activeTender.isPlaceholderTender ? activeTender : null;
+                if (!cpSelTender) {
+                  return (
+                    <div
+                      style={{
+                        backgroundColor: '#ffffff',
+                        border: '2px solid #c4b5fd',
+                        borderRadius: '12px',
+                        padding: '2rem',
+                        textAlign: 'center',
+                        color: '#1e293b',
+                      }}
+                    >
+                      <div style={{ fontSize: '1.05rem', fontWeight: '900', color: '#4c1d95', marginBottom: '0.5rem' }}>
+                        REQUIREMENT LETTER
+                      </div>
+                      <p style={{ margin: '0 0 1rem', fontSize: '0.86rem', color: '#475569', fontWeight: '700' }}>
+                        தயவுசெய்து Window 1 (Indent Preparation Reference Number)-ல் ஒரு Reference Number-ஐத் தேர்வு செய்யவும்.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setCpActiveWindow('REF_NUM')}
+                        style={{
+                          backgroundColor: '#1d4ed8',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '0.55rem 1.25rem',
+                          fontWeight: '800',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Go to Window 1 – Indent Preparation Reference Number
+                      </button>
+                    </div>
+                  );
+                }
+                const cpReqIsIndent =
+                  Boolean(cpSelTender.isIndentRequisition) ||
+                  /\/indent\//i.test(String(cpSelTender.originalRefNo || cpSelTender.indentRefNo || cpSelTender.tenderFileNo || ''));
+                const cpReqRefRaw = String(cpSelTender.indentRefNo || cpSelTender.originalRefNo || cpSelTender.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
+                const cpReqDate = cpSelTender.requisitionDate || cpSelTender.requirementDate || getBritishDateNow();
+                const cpReqWard = resolveFullWardName(cpSelTender.fullWardName || cpSelTender.wardName || cpSelTender.wardCode || 'General Ward');
+                const cpReqFrom = cpSelTender.fromAddressLines || {
+                  line1: cpSelTender.sentByName || cpSelTender.doctorName || 'Ward Medical Officer',
+                  line2: cpReqWard,
+                  line3: 'அரசு மருத்துவமனை, விருத்தாசலம்.',
+                };
+                const cpReqTo = cpSelTender.toAddressLines || DEFAULT_WMO_TO_LINES;
+                const cpReqItems = (cpSelTender.items || []).filter((it) => !it.removedByPharmacist);
+                const cpReqSubject = cpReqIsIndent
+                  ? 'Requisition of Medicines / Materials for Ward Use – Reg.'
+                  : getOfficialLetterDetails(cpSelTender.category, cpReqItems).subject;
+
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                    <div
+                      style={{
+                        backgroundColor: '#ffffff',
+                        border: '2px solid #7c3aed',
+                        borderRadius: '12px',
+                        overflow: 'hidden',
+                        boxShadow: '0 4px 16px rgba(109, 40, 217, 0.1)',
+                      }}
+                    >
+                      <div
+                        style={{
+                          background: 'linear-gradient(90deg, #4c1d95 0%, #6d28d9 100%)',
+                          color: '#ffffff',
+                          padding: '0.8rem 1.15rem',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: '0.6rem',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: '1.02rem', fontWeight: '900', letterSpacing: '0.03em' }}>
+                            REQUIREMENT LETTER
+                          </div>
+                          <div style={{ fontSize: '0.78rem', opacity: 0.92, fontWeight: '700' }}>
+                            Selected Reference Number: {cpReqRefRaw} • Date: {cpReqDate} • Ward: {cpReqWard}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            cpReqIsIndent
+                              ? handleDownloadIndentLocalPurchaseLetter(cpReqItems, cpSelTender)
+                              : handleDownloadLetter(cpSelTender)
+                          }
+                          style={{
+                            backgroundColor: '#ffffff',
+                            color: '#4c1d95',
+                            border: '2px solid #ddd6fe',
+                            borderRadius: '8px',
+                            padding: '0.5rem 1rem',
+                            fontSize: '0.82rem',
+                            fontWeight: '900',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem',
+                          }}
+                        >
+                          <Download size={15} /> Download / Print Requirement Letter
+                        </button>
+                      </div>
+
+                      <div style={{ padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.85rem' }}>
+                          <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '9px', padding: '0.75rem 0.95rem', fontSize: '0.82rem', fontWeight: '800', color: '#0f172a', lineHeight: 1.65 }}>
+                            <div style={{ fontSize: '0.74rem', fontWeight: '900', color: '#1e3a8a', marginBottom: '4px', textTransform: 'uppercase' }}>From Address</div>
+                            <div>{cpReqFrom.line1 || 'Ward Medical Officer'}</div>
+                            <div>{cpReqFrom.line2 || cpReqWard}</div>
+                            <div>{cpReqFrom.line3 || 'அரசு மருத்துவமனை, விருத்தாசலம்.'}</div>
+                          </div>
+                          <div style={{ backgroundColor: '#f5f3ff', border: '1.5px solid #c4b5fd', borderRadius: '9px', padding: '0.75rem 0.95rem', fontSize: '0.82rem', fontWeight: '800', color: '#0f172a', lineHeight: 1.65 }}>
+                            <div style={{ fontSize: '0.74rem', fontWeight: '900', color: '#4c1d95', marginBottom: '4px', textTransform: 'uppercase' }}>To Address</div>
+                            <div>{cpReqTo.line1}</div>
+                            <div>{cpReqTo.line2}</div>
+                            <div>{cpReqTo.line3}</div>
+                          </div>
+                        </div>
+
+                        <div style={{ backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '0.55rem 0.9rem', fontSize: '0.83rem', fontWeight: '800', color: '#7f1d1d' }}>
+                          <strong>Subject:</strong> {cpReqSubject}
+                        </div>
+
+                        <div style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#0b3b8c', color: '#ffffff' }}>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '50px' }}>Sl.No</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '115px' }}>Drug Code</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Item Name</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '80px' }}>Unit</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '90px' }}>Quantity</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '115px' }}>Approved Rate (₹)</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Required Supply Details</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {cpReqItems.map((it, idx) => (
+                                <tr key={it.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900', color: '#4c1d95' }}>{it.drugCode || it.autoDrugCode || String(idx + 1).padStart(4, '0')}</td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a' }}>{it.itemName}</td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{getCleanUnitOnly(it)}</td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900', color: '#b91c1c' }}>{it.requiredQty || it.itemQty || 1}</td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>₹{Number(it.approvedRate || it.tnmscRate || 0).toFixed(2)}</td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#334155' }}>{it.remarks || it.workDetails || 'For ward use'}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()
+            ) : dashboardApprovedPriceWindowOpen &&
+            !(activeView === 'WARD_MO' || activeView === 'TENDER_ASST' || activeView === 'PHARMACIST') ? (
               renderApprovedPriceListWindow({ showSelectedCart: true })
             ) : (
               <>
@@ -29491,7 +29725,7 @@ export default function ETenderSystemPage() {
                         }}
                       >
                         {isIndentRecord
-                          ? '📋 Indian / Indent Preparation Reference Number (Immutable):'
+                          ? '📋 Indent Preparation Reference Number (Immutable) — தேவைப்பட்டியல் தயாரிப்பு குறிப்பு எண்:'
                           : '➕ Quotation Side Reference Number (Immutable):'}
                       </span>
                       <span
