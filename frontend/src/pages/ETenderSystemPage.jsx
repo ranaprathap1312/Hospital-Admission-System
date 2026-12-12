@@ -4329,9 +4329,18 @@ export default function ETenderSystemPage() {
       : (wmoWardName || indentSelectedWard);
     const wardLine = resolveFullWardName(rawWard);
 
-    // Resolve From Address (3 lines) and To Address (3 lines)
-    const srcFrom = (isCustom && customTender.fromAddressLines) || wmoFromAddressLines || DEFAULT_WMO_FROM_LINES;
-    const srcTo = (isCustom && customTender.toAddressLines) || wmoToAddressLines || DEFAULT_WMO_TO_LINES;
+    // Resolve From Address (3 lines) and To Address (3 lines) — strictly isolated per record when customTender is passed
+    const srcFrom = isCustom
+      ? (customTender.fromAddressLines ||
+          customTender.documents?.fromAddressLines || {
+            line1: String(customTender.sentByName || customTender.doctorName || '').trim(),
+            line2: wardLine,
+            line3: 'அரசு மருத்துவமனை, விருத்தாசலம்.',
+          })
+      : (wmoFromAddressLines || DEFAULT_WMO_FROM_LINES);
+    const srcTo = isCustom
+      ? (customTender.toAddressLines || customTender.documents?.toAddressLines || DEFAULT_WMO_TO_LINES)
+      : (wmoToAddressLines || DEFAULT_WMO_TO_LINES);
 
     const fromLine1 = String(srcFrom?.line1 ?? '').trim();
     const fromLine2 = String(srcFrom?.line2 ?? '').trim();
@@ -4656,11 +4665,9 @@ export default function ETenderSystemPage() {
         return '';
       }
     })();
-    const doctorLine =
-      (customTender && customTender.doctorName ? customTender.doctorName.trim() : '') ||
-      wmoDoctorName.trim() ||
-      latestStoredDoctor.trim() ||
-      'Dr. R. Karthikeyan, MBBS, MD';
+    const doctorLine = customTender
+      ? String(customTender.sentByName || customTender.doctorName || customTender.fromAddressLines?.line1 || '').trim() || 'Ward Medical Officer'
+      : (String(wmoFromAddressLines?.line1 || '').trim() || wmoDoctorName.trim() || latestStoredDoctor.trim() || 'Dr. R. Karthikeyan, MBBS, MD');
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
@@ -4928,17 +4935,46 @@ export default function ETenderSystemPage() {
       };
     });
 
+    const resolvedIndentFromLines = (() => {
+      if (customTender) {
+        const customFrom = customTender.fromAddressLines || customTender.documents?.fromAddressLines || null;
+        return {
+          line1: String(customFrom?.line1 || customTender.sentByName || customTender.doctorName || '').trim() || doctorLine,
+          line2: String(customFrom?.line2 || '').trim() || wardLine,
+          line3: String(customFrom?.line3 || '').trim() || 'அரசு மருத்துவமனை, விருத்தாசலம்.',
+        };
+      }
+      return {
+        line1: String(wmoFromAddressLines?.line1 ?? '').trim() || doctorLine,
+        line2: String(wmoFromAddressLines?.line2 ?? '').trim() || wardLine,
+        line3: String(wmoFromAddressLines?.line3 ?? '').trim() || 'அரசு மருத்துவமனை, விருத்தாசலம்.',
+      };
+    })();
+    const resolvedIndentToLines = (() => {
+      if (customTender) {
+        const customTo = customTender.toAddressLines || customTender.documents?.toAddressLines || null;
+        return {
+          line1: String(customTo?.line1 || DEFAULT_WMO_TO_LINES.line1).trim(),
+          line2: String(customTo?.line2 || DEFAULT_WMO_TO_LINES.line2).trim(),
+          line3: String(customTo?.line3 || DEFAULT_WMO_TO_LINES.line3).trim(),
+        };
+      }
+      return {
+        line1: String(wmoToAddressLines?.line1 ?? DEFAULT_WMO_TO_LINES.line1).trim() || DEFAULT_WMO_TO_LINES.line1,
+        line2: String(wmoToAddressLines?.line2 ?? DEFAULT_WMO_TO_LINES.line2).trim() || DEFAULT_WMO_TO_LINES.line2,
+        line3: String(wmoToAddressLines?.line3 ?? DEFAULT_WMO_TO_LINES.line3).trim() || DEFAULT_WMO_TO_LINES.line3,
+      };
+    })();
+
     const buildWardRequisitionPageBoxHtml = () => {
       const cleanRNo = String(indentRefHeader || '').replace(/^R\.?\s*No\.?[:.\s]*/i, '').trim() || indentRefHeader;
       const wardRefDetails = `${wardLine} • ${cleanRNo} (${currentAutoQuarterKey} – ${getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)})`;
-      const customFrom = customTender?.fromAddressLines || customTender?.documents?.fromAddressLines || null;
-      const resolvedFromLine1 = String(customFrom?.line1 ?? wmoFromAddressLines?.line1 ?? '').trim() || doctorLine;
-      const resolvedFromLine2 = String(customFrom?.line2 ?? wmoFromAddressLines?.line2 ?? '').trim() || wardLine;
-      const resolvedFromLine3 = String(customFrom?.line3 ?? wmoFromAddressLines?.line3 ?? '').trim() || 'Government Hospital, Virudhachalam.';
-      const customTo = customTender?.toAddressLines || customTender?.documents?.toAddressLines || null;
-      const resolvedToLine1 = String(customTo?.line1 ?? wmoToAddressLines?.line1 ?? '').trim() || 'The Chief Civil Surgeon Medical Officer,';
-      const resolvedToLine2 = String(customTo?.line2 ?? wmoToAddressLines?.line2 ?? '').trim() || 'Government Hospital,';
-      const resolvedToLine3 = String(customTo?.line3 ?? wmoToAddressLines?.line3 ?? '').trim() || 'Virudhachalam.';
+      const resolvedFromLine1 = resolvedIndentFromLines.line1;
+      const resolvedFromLine2 = resolvedIndentFromLines.line2;
+      const resolvedFromLine3 = resolvedIndentFromLines.line3;
+      const resolvedToLine1 = resolvedIndentToLines.line1;
+      const resolvedToLine2 = resolvedIndentToLines.line2;
+      const resolvedToLine3 = resolvedIndentToLines.line3;
       return `
   <div class="page-box" style="border:2.5px solid #1d4ed8; padding:22px 26px;">
     <div style="text-align:center; padding-bottom:12px; border-bottom:3px solid #1d4ed8;">
@@ -5064,9 +5100,9 @@ export default function ETenderSystemPage() {
       fullReferenceLine: `${indentRefHeader} ${indentDateHeader}`,
       requirementType: 'Indent Preparation',
       wardName: wardLine,
-      doctorName: doctorLine,
-      fromAddressLines: { ...wmoFromAddressLines },
-      toAddressLines: { ...wmoToAddressLines },
+      doctorName: resolvedIndentFromLines.line1 || doctorLine,
+      fromAddressLines: resolvedIndentFromLines,
+      toAddressLines: resolvedIndentToLines,
       category: (customTender && customTender.category) || 'Indent Preparation (Approved Items Local Purchase)',
       letterDate: displayDateSlash,
       subject: subjectStr,
@@ -5091,6 +5127,8 @@ export default function ETenderSystemPage() {
         (/\/indent\//i.test(cleanRef) ? 'Indent Preparation' : 'Quotation Preparation'),
       wardName: letterObj.wardName || 'General Ward',
       doctorName: letterObj.doctorName || 'Ward Medical Officer',
+      fromAddressLines: letterObj.fromAddressLines || null,
+      toAddressLines: letterObj.toAddressLines || null,
       category: letterObj.category || 'Medicine Procurement',
       letterDate: letterObj.letterDate || getBritishDateNow(),
       subject: letterObj.subject || '',
@@ -16090,6 +16128,10 @@ export default function ETenderSystemPage() {
                                     setIndentFormLocked(false);
                                     setIndentManualRefCore('');
                                     setIndentManualDateStr(getBritishDateNow());
+                                    setWmoFromAddressLines({ ...DEFAULT_WMO_FROM_LINES });
+                                    try {
+                                      localStorage.removeItem('ghvdm_wmo_from_address_v1');
+                                    } catch {}
                                     showCenterNotice(
                                       'New Indent Entry ready.\nதயவுசெய்து 1. R.No பெட்டியில் எண்ணை Manual-ஆக Type செய்யவும்.',
                                       'info',
@@ -16911,6 +16953,26 @@ export default function ETenderSystemPage() {
                           const extractedCore = cleanRef.replace(/^R\.?\s*No\.?[:.\s]*/i, '').split('/')[0] || rec.refCode || '';
                           setIndentManualRefCore(extractedCore);
                           setIndentManualDateStr(rec.requisitionDate || getBritishDateNow());
+                          if (rec.fromAddressLines && typeof rec.fromAddressLines === 'object') {
+                            setWmoFromAddressLines({
+                              line1: rec.fromAddressLines.line1 || '',
+                              line2: rec.fromAddressLines.line2 || '',
+                              line3: rec.fromAddressLines.line3 || 'அரசு மருத்துவமனை, விருத்தாசலம்.',
+                            });
+                          } else {
+                            setWmoFromAddressLines({
+                              line1: rec.sentByName || rec.doctorName || '',
+                              line2: rec.wardName || '',
+                              line3: 'அரசு மருத்துவமனை, விருத்தாசலம்.',
+                            });
+                          }
+                          if (rec.toAddressLines && typeof rec.toAddressLines === 'object') {
+                            setWmoToAddressLines({
+                              line1: rec.toAddressLines.line1 || DEFAULT_WMO_TO_LINES.line1,
+                              line2: rec.toAddressLines.line2 || DEFAULT_WMO_TO_LINES.line2,
+                              line3: rec.toAddressLines.line3 || DEFAULT_WMO_TO_LINES.line3,
+                            });
+                          }
                           setWmoLockedIndentRef({
                             seqNum: extractedCore || '001',
                             refNo: cleanRef,
@@ -17819,8 +17881,25 @@ export default function ETenderSystemPage() {
 
                           const isForward = mode === 'FORWARD';
                           const isLock = mode === 'LOCK';
+                          const existingRec = existingIndentIdx !== -1 ? tenders[existingIndentIdx] : null;
+                          const preserveSnapshot = Boolean(existingRec && (existingRec.isLocked || existingRec.forwardedToPharmacist) && existingRec.fromAddressLines?.line1);
+                          const snapshotFromLines = preserveSnapshot
+                            ? { ...existingRec.fromAddressLines }
+                            : {
+                                line1: String(wmoFromAddressLines?.line1 || '').trim(),
+                                line2: String(wmoFromAddressLines?.line2 || '').trim(),
+                                line3: String(wmoFromAddressLines?.line3 || '').trim() || 'அரசு மருத்துவமனை, விருத்தாசலம்.',
+                              };
+                          const snapshotToLines = preserveSnapshot && existingRec.toAddressLines
+                            ? { ...existingRec.toAddressLines }
+                            : { ...wmoToAddressLines };
+                          const resolvedSenderName =
+                            (preserveSnapshot ? (existingRec.sentByName || existingRec.doctorName || existingRec.fromAddressLines?.line1) : '') ||
+                            snapshotFromLines.line1 ||
+                            wmoDoctorName.trim() ||
+                            'Ward Medical Officer';
                           const newTender = {
-                            ...(existingIndentIdx !== -1 ? tenders[existingIndentIdx] : {}),
+                            ...(existingRec || {}),
                             id: resolvedIndentId,
                             refCode: typedCore,
                             isIndentRequisition: true,
@@ -17832,17 +17911,11 @@ export default function ETenderSystemPage() {
                             originalRefNo: formattedRef,
                             title: `${fullWardName} (${wardCode}) – Local Purchase Indent Requisition`,
                             wardName: fullWardName,
-                            doctorName:
-                              String(wmoFromAddressLines?.line1 || '').trim() ||
-                              wmoDoctorName.trim() ||
-                              'Dr. R. Karthikeyan, MBBS, MD',
-                            fromAddressLines: { ...wmoFromAddressLines },
-                            toAddressLines: { ...wmoToAddressLines },
-                            sentToPharmacistAt: isForward ? getBritishDateTimeNow() : '',
-                            sentByName:
-                              String(wmoFromAddressLines?.line1 || '').trim() ||
-                              wmoDoctorName.trim() ||
-                              'Ward Medical Officer',
+                            doctorName: resolvedSenderName,
+                            fromAddressLines: snapshotFromLines,
+                            toAddressLines: snapshotToLines,
+                            sentToPharmacistAt: isForward ? (existingRec?.sentToPharmacistAt || getBritishDateTimeNow()) : (existingRec?.sentToPharmacistAt || ''),
+                            sentByName: resolvedSenderName,
                             requirementDate: dateStr.replace(/-/g, '/'),
                             category: effectiveIndentCategory,
                             status: isForward ? 'PENDING_PHARMACIST' : 'WARD_PENDING',
@@ -18026,9 +18099,22 @@ export default function ETenderSystemPage() {
 
                       {/* WMO Indent Letter Tracking (Reference No, Sent Date, Sent By, Current Status & Single-Letter PDF View/Download) */}
                       {(() => {
-                        const trackedIndents = allNonDeletedTenders
-                          .filter((t) => isIndentRecord(t))
-                          .slice(0, 25);
+                        const rawIndents = allNonDeletedTenders.filter((t) => isIndentRecord(t));
+                        const uniqueMap = new Map();
+                        rawIndents.forEach((t) => {
+                          const refKey = normalizeWmoRefKey(t.indentRefNo || t.originalRefNo || t.tenderFileNo || t.id);
+                          const existing = uniqueMap.get(refKey);
+                          if (!existing) {
+                            uniqueMap.set(refKey, t);
+                          } else {
+                            const existingStage = getCentralWorkflowStage(existing);
+                            const nextStage = getCentralWorkflowStage(t);
+                            if (nextStage > existingStage || (nextStage === existingStage && (t.items?.length || 0) >= (existing.items?.length || 0))) {
+                              uniqueMap.set(refKey, t);
+                            }
+                          }
+                        });
+                        const trackedIndents = Array.from(uniqueMap.values()).slice(0, 25);
                         if (trackedIndents.length === 0) return null;
                         return (
                           <div style={{ border: '1.5px solid #93c5fd', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff', marginTop: '0.35rem' }}>
