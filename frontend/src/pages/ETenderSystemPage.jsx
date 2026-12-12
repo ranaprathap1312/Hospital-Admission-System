@@ -1104,6 +1104,29 @@ export default function ETenderSystemPage() {
   const [indentSearchName, setIndentSearchName] = useState('');
   const [indentSearchBy, setIndentSearchBy] = useState('ITEM_NAME'); // 'DRUG_CODE' | 'ITEM_CODE' | 'ITEM_NAME'
   const [indentSearchDropdownOpen, setIndentSearchDropdownOpen] = useState(false);
+  const [indentDropdownHighlightIdx, setIndentDropdownHighlightIdx] = useState(0);
+  const [wmoPriceListMode, setWmoPriceListMode] = useState('LIVE'); // 'LIVE' | 'LAPSED'
+  const [wmoQuotePeriodFilter, setWmoQuotePeriodFilter] = useState('ALL');
+  const [wmoAugmentPeriodFilter, setWmoAugmentPeriodFilter] = useState('ALL');
+  const [wmoMentionPeriodFilter, setWmoMentionPeriodFilter] = useState('ALL');
+  const [wmoQuickDrugCodeInput, setWmoQuickDrugCodeInput] = useState('');
+  const wmoQuickDrugCodeRef = useRef(null);
+
+  // Global F3 Keyboard Shortcut: Activate Drug Code input immediately in Requirement Entry
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'F3' && activeView === 'WARD_MO') {
+        e.preventDefault();
+        setIndentSearchBy('DRUG_CODE');
+        if (wmoQuickDrugCodeRef.current) {
+          wmoQuickDrugCodeRef.current.focus();
+          wmoQuickDrugCodeRef.current.select();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeView]);
   const [indentSelectedPreviewItem, setIndentSelectedPreviewItem] = useState(null);
   const [indentPreviewQty, setIndentPreviewQty] = useState(100);
   const [indentPreviewRemarks, setIndentPreviewRemarks] = useState('For ward use');
@@ -13647,6 +13670,75 @@ export default function ETenderSystemPage() {
           </div>
         </div>
 
+        {/* 2B. PRICE LIST – LAPSED TABLE (Historical Approved Rates) */}
+        {(() => {
+          const lapsedTableRows = (approvedRateMasterList || [])
+            .filter((r) => r && String(r.quotationStatus || '').trim().toUpperCase() === 'LAPSED_APPROVED')
+            .map((r, idx) => ({
+              ...r,
+              slNo: idx + 1,
+              autoDrugCode: r.autoDrugCode || r.drugCode || `D${String(idx + 1).padStart(4, '0')}`,
+              tnmscDrugCode: r.tnmscDrugCode || r.drugCode || '—',
+              approvedCompany: r.companyName || r.approvedCompany || '—',
+            }));
+          return (
+            <div style={{ border: '1.5px solid #fca5a5', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+              <div style={{ backgroundColor: '#fee2e2', padding: '0.65rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <span style={{ fontWeight: '900', fontSize: '0.94rem', color: '#991b1b' }}>
+                  📚 PRICE LIST – LAPSED TABLE (Historical Approved Rates)
+                </span>
+                <span style={{ backgroundColor: '#ffffff', color: '#991b1b', border: '1.5px solid #fca5a5', borderRadius: '999px', padding: '3px 14px', fontSize: '0.8rem', fontWeight: '900' }}>
+                  Total Items: {lapsedTableRows.length}
+                </span>
+              </div>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#f8fafc', color: '#0f172a' }}>
+                      <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '50px' }}>Sl.No</th>
+                      <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '115px', backgroundColor: '#f3e8ff', color: '#4c1d95' }}>Drug Code No.</th>
+                      <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '115px', backgroundColor: '#e0e7ff', color: '#1e3a8a' }}>TNMSC Drug Code</th>
+                      <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Item Name</th>
+                      <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '85px', backgroundColor: '#fef9c3', color: '#713f12' }}>Per Unit</th>
+                      <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#dcfce7', color: '#14532d', width: '120px' }}>Approved Rate (₹)</th>
+                      <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#eff6ff', color: '#1e3a8a', width: '150px' }}>Company Name</th>
+                      <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '140px' }}>Quote Period</th>
+                      <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '165px' }}>Reference No.</th>
+                      <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#fee2e2', color: '#991b1b', width: '145px' }}>Lapsed Date &amp; Time</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lapsedTableRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={10} style={{ padding: '1.15rem', textAlign: 'center', color: '#64748b', fontWeight: '700', backgroundColor: '#f8fafc' }}>
+                          Lapsed Price List காலியாக உள்ளது. Tender Assistant Dashboard-ல் Lapsed என உறுதிப்படுத்தப்பட்ட பதிவுகள் இங்கே தோன்றும்.
+                        </td>
+                      </tr>
+                    ) : (
+                      lapsedTableRows.map((item, idx) => (
+                        <tr key={`lapsed-${item.autoDrugCode}-${idx}`} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fff5f5' }}>
+                          <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                          <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900', color: '#4c1d95', backgroundColor: '#f5f3ff' }}>{item.autoDrugCode}</td>
+                          <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a' }}>{item.tnmscDrugCode}</td>
+                          <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{item.itemName}</td>
+                          <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{item.unit}</td>
+                          <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#15803d', backgroundColor: '#f0fdf4' }}>₹{Number(item.approvedRate || 0).toFixed(2)}</td>
+                          <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#1e3a8a' }}>{item.approvedCompany}</td>
+                          <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{item.quotePeriod || '—'}</td>
+                          <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{item.referenceNo || '—'}</td>
+                          <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#991b1b', backgroundColor: '#fef2f2' }}>
+                            {item.lapsedApprovedDate || '—'} {item.lapsedApprovedTime || ''}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* 3. Selected Items for Requisition Summary Bar */}
         <div style={{ border: '1.5px solid #fde68a', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
           <div style={{ backgroundColor: '#fef3c7', padding: '0.65rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
@@ -13726,19 +13818,53 @@ export default function ETenderSystemPage() {
               <ArrowLeft size={16} />
               {activeView === 'HUB' ? 'Main Portal' : 'E-Tender Hub'}
             </button>
-            <img
-              src="/new_logo.jpg"
-              alt="Tamil Nadu Govt Logo"
-              style={{
-                width: '72px',
-                height: '72px',
-                borderRadius: '50%',
-                border: '3px solid #ffffff',
-                backgroundColor: '#ffffff',
-                objectFit: 'contain',
-                boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
-              }}
-            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <img
+                src="/tn_logo.png"
+                alt="Tamil Nadu Government Emblem"
+                style={{
+                  width: '54px',
+                  height: '54px',
+                  borderRadius: '50%',
+                  border: '2.5px solid #ffffff',
+                  backgroundColor: '#ffffff',
+                  objectFit: 'contain',
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
+                }}
+              />
+              <img
+                src="/new_logo.jpg"
+                alt="Medical Seal 1"
+                style={{
+                  width: '50px',
+                  height: '50px',
+                  borderRadius: '50%',
+                  border: '2px solid #ffffff',
+                  backgroundColor: '#ffffff',
+                  objectFit: 'contain',
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.22)',
+                }}
+              />
+              <div
+                title="Hospital Medical Seal"
+                style={{
+                  width: '50px',
+                  height: '50px',
+                  borderRadius: '50%',
+                  border: '2px solid #ffffff',
+                  backgroundColor: '#ffffff',
+                  color: '#dc2626',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: '1.55rem',
+                  fontWeight: '900',
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.22)',
+                }}
+              >
+                ✚
+              </div>
+            </div>
           </div>
 
           {/* Center: Hospital Title & White Pill "Tender Management System" */}
@@ -15462,30 +15588,32 @@ export default function ETenderSystemPage() {
         ) : (
           /* ── SUB-VIEWS WHEN ANY CARD BUTTON IS CLICKED ── */
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', border: '1px solid #cbd5e1', padding: '1.5rem', boxShadow: '0 4px 16px rgba(0,0,0,0.06)' }}>
-            {/* Top Sub-navigation Bar (Tabs removed as requested; keeping only Back button & Dashboard Title on Left) */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: activeView === 'TENDER_ASST' ? 'flex-start' : 'space-between', gap: '0.75rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '1rem', marginBottom: '1.25rem' }}>
+            {/* Top Sub-navigation Bar (For WARD_MO: retain ONLY single heading "Requirement Entry" and remove duplicate Back button) */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: activeView === 'TENDER_ASST' || activeView === 'WARD_MO' ? 'flex-start' : 'space-between', gap: '0.75rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '0.85rem', marginBottom: '1rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <button
-                  onClick={() => setActiveView('HUB')}
-                  style={{
-                    backgroundColor: '#0b3558',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '8px',
-                    padding: '0.5rem 1rem',
-                    fontSize: '0.82rem',
-                    fontWeight: '800',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                  }}
-                >
-                  <ArrowLeft size={15} /> Back to E-Tender Hub
-                </button>
-                <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '900', color: '#0f172a' }}>
+                {activeView !== 'WARD_MO' && (
+                  <button
+                    onClick={() => setActiveView('HUB')}
+                    style={{
+                      backgroundColor: '#0b3558',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '0.5rem 1rem',
+                      fontSize: '0.82rem',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                    }}
+                  >
+                    <ArrowLeft size={15} /> Back to E-Tender Hub
+                  </button>
+                )}
+                <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: '900', color: '#0f172a' }}>
                   {activeView === 'HIGHER_OFFICIAL' && 'Higher Official (CCSMO) Executive Dashboard – rajaji.gh@gmail.com'}
-                  {activeView === 'WARD_MO' && '01. Ward Medical Officer Dashboard – Requirement Entry'}
+                  {activeView === 'WARD_MO' && 'Requirement Entry'}
                   {activeView === 'PHARMACIST' && '02. Chief Pharmacist Dashboard – Requirement Verification, Stock Check & Recommendation'}
                   {activeView === 'TENDER_ASST' && 'Tender Assistant Dashboard'}
                   {activeView === 'VENDOR_PORTAL' && `Company Vendor Portal – ${selectedCompanyForPortal?.name || 'SANJAY MEDICAL AGENCY VRIDHACHALAM'}`}
@@ -15646,17 +15774,14 @@ export default function ETenderSystemPage() {
                   autoCompletedToSync.length > 0
                     ? upsertItemsToApprovedRateMaster(autoCompletedToSync)
                     : loadApprovedRateMasterList();
-                const masterRecords = sortApprovedPriceListPermanently(
+                const allMasterSorted = sortApprovedPriceListPermanently(
                   expandRateHistoryRecords([
                     ...(Array.isArray(approvedRateMasterList) ? approvedRateMasterList : []),
                     ...(Array.isArray(baseMasterRecords) ? baseMasterRecords : []),
-                  ]).filter((rec) => {
-                    const st = String(rec?.quotationStatus || 'LIVE').trim().toUpperCase();
-                    return st !== 'LAPSED_APPROVED' && st !== 'UPCOMING';
-                  })
+                  ])
                 );
 
-                return masterRecords.map((rec, idx) => ({
+                const mapCatalogItem = (rec, idx) => ({
                   id: rec.id || `cat-master-${rec.autoDrugCode || rec.drugCode || idx}`,
                   drugCode: rec.autoDrugCode || rec.drugCode || `D${String(idx + 1).padStart(4, '0')}`,
                   autoDrugCode: rec.autoDrugCode || rec.drugCode || `D${String(idx + 1).padStart(4, '0')}`,
@@ -15667,6 +15792,8 @@ export default function ETenderSystemPage() {
                   quotationFromDate: rec.quotationFromDate || '',
                   quotationToDate: rec.quotationToDate || '',
                   quotationStatus: rec.quotationStatus || 'LIVE',
+                  lapsedApprovedDate: rec.lapsedApprovedDate || '',
+                  lapsedApprovedTime: rec.lapsedApprovedTime || '',
                   itemCategory: rec.category || 'MEDICINES',
                   itemName: rec.itemName,
                   unit: rec.unit || 'Nos',
@@ -15678,20 +15805,42 @@ export default function ETenderSystemPage() {
                     Q3: { rate: Number(rec.approvedRate || 0), company: rec.companyName },
                     Q4: { rate: Number(rec.approvedRate || 0), company: rec.companyName },
                   },
-                }));
+                });
+
+                const liveOnly = allMasterSorted
+                  .filter((rec) => {
+                    const st = String(rec?.quotationStatus || 'LIVE').trim().toUpperCase();
+                    return st !== 'LAPSED_APPROVED' && st !== 'UPCOMING';
+                  })
+                  .map(mapCatalogItem);
+
+                const lapsedOnly = allMasterSorted
+                  .filter((rec) => String(rec?.quotationStatus || '').trim().toUpperCase() === 'LAPSED_APPROVED')
+                  .map(mapCatalogItem);
+
+                return wmoPriceListMode === 'LAPSED' ? lapsedOnly : liveOnly;
               })();
 
               const baseFilteredIndentCatalog = approvedCatalogItems.filter((it) => {
                 const matchCode =
                   !indentSearchDrugCode.trim() ||
-                  String(it.drugCode || '').toLowerCase().includes(indentSearchDrugCode.trim().toLowerCase());
+                  String(it.drugCode || '').toLowerCase().includes(indentSearchDrugCode.trim().toLowerCase()) ||
+                  String(it.tnmscDrugCode || '').toLowerCase().includes(indentSearchDrugCode.trim().toLowerCase());
                 const matchComp = indentSearchCompany === 'ALL' || it.approvedCompany === indentSearchCompany;
                 const matchUnit = indentSearchUnit === 'ALL' || it.unit.toLowerCase().includes(indentSearchUnit.toLowerCase());
                 const matchCat =
                   indentCategoryFilter === 'ALL' ||
                   indentCategoryFilter === 'TENDER_TABLE' ||
                   it.itemCategory === indentCategoryFilter;
-                return matchCode && matchComp && matchUnit && matchCat;
+                const matchQPeriod =
+                  wmoQuotePeriodFilter === 'ALL' || String(it.quotePeriod || '').trim() === wmoQuotePeriodFilter;
+                const matchAugment =
+                  wmoAugmentPeriodFilter === 'ALL' ||
+                  String(it.quotePeriod || '').toLowerCase().includes(wmoAugmentPeriodFilter.toLowerCase());
+                const matchMention =
+                  wmoMentionPeriodFilter === 'ALL' ||
+                  String(it.quotePeriod || '').toLowerCase().includes(wmoMentionPeriodFilter.toLowerCase());
+                return matchCode && matchComp && matchUnit && matchCat && matchQPeriod && matchAugment && matchMention;
               });
               const prioritySearchOutput = applyPriorityItemSearch(
                 baseFilteredIndentCatalog,
@@ -15792,8 +15941,8 @@ export default function ETenderSystemPage() {
                       },
                       {
                         id: 'APPROVED_PRICE_LIST',
-                        label: '6. Approved Price List',
-                        subLabel: 'Drug Code 0001, 0002...',
+                        label: '6. Quotation Price Lists',
+                        subLabel: 'Live & Lapsed Tables',
                         badge: approvedCatalogItems.length,
                         activeBg: '#15803d',
                         activeBorder: '#16a34a',
@@ -16951,20 +17100,125 @@ export default function ETenderSystemPage() {
                         </div>
                       </div>
 
-                      {/* 1. Advanced Item Name Search (Min 3 Chars, Beginning -> Middle -> Ending Priority) & Auto-Fill Card */}
+                      {/* Price List & Period Selection Bar: Live / Lapsed + Quotation Period + Augment Period + Mention Period */}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem', backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '10px', padding: '0.65rem 0.9rem' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <label
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              padding: '5px 12px',
+                              borderRadius: '999px',
+                              border: `2px solid ${wmoPriceListMode === 'LIVE' ? '#1d4ed8' : '#cbd5e1'}`,
+                              backgroundColor: wmoPriceListMode === 'LIVE' ? '#dbeafe' : '#ffffff',
+                              color: wmoPriceListMode === 'LIVE' ? '#1e3a8a' : '#334155',
+                              fontWeight: '900',
+                              fontSize: '0.8rem',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <input
+                              type="radio"
+                              name="wmoPriceListModeRadio"
+                              checked={wmoPriceListMode === 'LIVE'}
+                              onChange={() => setWmoPriceListMode('LIVE')}
+                              style={{ accentColor: '#1d4ed8', cursor: 'pointer' }}
+                            />
+                            <span>Live Price List</span>
+                          </label>
+                          <label
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              padding: '5px 12px',
+                              borderRadius: '999px',
+                              border: `2px solid ${wmoPriceListMode === 'LAPSED' ? '#b45309' : '#cbd5e1'}`,
+                              backgroundColor: wmoPriceListMode === 'LAPSED' ? '#fef3c7' : '#ffffff',
+                              color: wmoPriceListMode === 'LAPSED' ? '#78350f' : '#334155',
+                              fontWeight: '900',
+                              fontSize: '0.8rem',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <input
+                              type="radio"
+                              name="wmoPriceListModeRadio"
+                              checked={wmoPriceListMode === 'LAPSED'}
+                              onChange={() => setWmoPriceListMode('LAPSED')}
+                              style={{ accentColor: '#b45309', cursor: 'pointer' }}
+                            />
+                            <span>Lapsed Price List</span>
+                          </label>
+                        </div>
+
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <label style={{ fontSize: '0.78rem', fontWeight: '900', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                            Quotation Period <span style={{ color: '#dc2626' }}>*</span>
+                          </label>
+                          <select
+                            value={wmoQuotePeriodFilter}
+                            onChange={(e) => setWmoQuotePeriodFilter(e.target.value)}
+                            style={{ padding: '4px 8px', borderRadius: '6px', border: '1.5px solid #94a3b8', fontSize: '0.8rem', fontWeight: '800', backgroundColor: '#ffffff' }}
+                          >
+                            <option value="ALL">All</option>
+                            {Array.from(new Set(approvedCatalogItems.map((it) => it.quotePeriod).filter(Boolean))).map((qp) => (
+                              <option key={qp} value={qp}>{qp}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <label style={{ fontSize: '0.78rem', fontWeight: '900', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                            Augment Period
+                          </label>
+                          <select
+                            value={wmoAugmentPeriodFilter}
+                            onChange={(e) => setWmoAugmentPeriodFilter(e.target.value)}
+                            style={{ padding: '4px 8px', borderRadius: '6px', border: '1.5px solid #94a3b8', fontSize: '0.8rem', fontWeight: '800', backgroundColor: '#ffffff' }}
+                          >
+                            <option value="ALL">All</option>
+                            <option value="Q1">Q1 (Apr – Jun)</option>
+                            <option value="Q2">Q2 (Jul – Sep)</option>
+                            <option value="Q3">Q3 (Oct – Dec)</option>
+                            <option value="Q4">Q4 (Jan – Mar)</option>
+                            <option value="H1">H1 (Apr – Sep)</option>
+                            <option value="H2">H2 (Oct – Mar)</option>
+                          </select>
+                        </div>
+
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <label style={{ fontSize: '0.78rem', fontWeight: '900', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                            Mention Period
+                          </label>
+                          <select
+                            value={wmoMentionPeriodFilter}
+                            onChange={(e) => setWmoMentionPeriodFilter(e.target.value)}
+                            style={{ padding: '4px 8px', borderRadius: '6px', border: '1.5px solid #94a3b8', fontSize: '0.8rem', fontWeight: '800', backgroundColor: '#ffffff' }}
+                          >
+                            <option value="ALL">All</option>
+                            <option value="April">April – June</option>
+                            <option value="July">July – September</option>
+                            <option value="October">October – March</option>
+                            <option value="January">January – March</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* 1. Smart Item Search (3+ Chars Auto-Suggestion + F3 Drug Code Quick Entry + Keyboard Shortcuts) */}
                       <div style={{ border: '1.5px solid #0284c7', borderRadius: '10px', backgroundColor: '#ffffff', overflow: 'visible' }}>
                         <div style={{ backgroundColor: '#0284c7', color: '#ffffff', padding: '0.55rem 1rem', fontWeight: '900', fontSize: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', borderTopLeftRadius: '8px', borderTopRightRadius: '8px' }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
-                            <Search size={16} /> Search &amp; Auto-Fill Approved Items by Drug Code No. / Item Code No. / Item Name
+                            <Search size={16} /> Search &amp; Auto-Fill Approved Items by Drug Code No. / TNMSC Drug Code / Item Name
                           </span>
                           <span style={{ fontSize: '0.75rem', backgroundColor: 'rgba(255,255,255,0.2)', padding: '2px 10px', borderRadius: '999px' }}>
-                            Priority Order: Beginning Match → Middle Match → Ending Match (Min 3 Chars)
+                            Press F3 for Drug Code • Type 3+ chars for Auto-Suggestions • ↑/↓ + Enter
                           </span>
                         </div>
 
-                        <div style={{ padding: '0.85rem 1rem', display: 'grid', gridTemplateColumns: 'minmax(320px, 1.35fr) minmax(300px, 1fr)', gap: '1rem', alignItems: 'start' }}>
-                          {/* Left: Search By Radio + Priority Partial Search Box + Dropdown */}
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', position: 'relative' }}>
+                        <div style={{ padding: '0.85rem 1rem', display: 'grid', gridTemplateColumns: 'minmax(420px, 2.2fr) minmax(220px, 0.9fr)', gap: '1rem', alignItems: 'start' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', position: 'relative' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flexWrap: 'wrap', fontSize: '0.8rem', fontWeight: '800', color: '#0f172a' }}>
                               <span>Search By :</span>
                               {[
@@ -16987,118 +17241,253 @@ export default function ETenderSystemPage() {
                               ))}
                             </div>
 
-                            <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
-                              <div style={{ position: 'relative', flex: 1 }}>
-                                <input
-                                  type="text"
-                                  placeholder={
-                                    indentSearchBy === 'ITEM_NAME'
-                                      ? '🔍 Type at least 3 chars of Item Name (e.g. ACE, PARA, TAB)...'
-                                      : '🔍 Type Drug Code / Item Code (e.g. 0001, 0012)...'
-                                  }
-                                  value={indentSearchName}
-                                  onFocus={() => setIndentSearchDropdownOpen(true)}
-                                  onChange={(e) => {
-                                    setIndentSearchName(e.target.value);
-                                    setIndentSearchDropdownOpen(true);
-                                  }}
-                                  style={{ width: '100%', padding: '0.5rem 2rem 0.5rem 0.75rem', borderRadius: '7px', border: '1.8px solid #2563eb', fontSize: '0.85rem', fontWeight: '700', boxSizing: 'border-box' }}
-                                />
-                                {indentSearchName && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setIndentSearchName('');
-                                      setIndentSearchDropdownOpen(false);
-                                    }}
-                                    style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#64748b', fontWeight: '900', fontSize: '1rem', cursor: 'pointer' }}
-                                    title="Clear search"
-                                  >
-                                    ×
-                                  </button>
-                                )}
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => setIndentSearchDropdownOpen(true)}
-                                style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.52rem 0.95rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap' }}
-                              >
-                                <Search size={14} /> Search
-                              </button>
-                            </div>
+                            {/* Smart Search + F3 Drug Code Quick Entry Strip */}
+                            {(() => {
+                              const addMatchedItemToIndent = (matched) => {
+                                if (!matched) return;
+                                const autoQInfo = matched.qRates?.[currentAutoQuarterKey] || matched.qRates?.Q1 || { rate: matched.approvedRate, company: matched.approvedCompany };
+                                setIndentCartItems((prev) => [
+                                  ...prev,
+                                  {
+                                    id: `ind-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                    drugCode: matched.drugCode,
+                                    autoDrugCode: matched.autoDrugCode || matched.drugCode,
+                                    tnmscDrugCode: matched.tnmscDrugCode || '',
+                                    itemName: matched.itemName,
+                                    unit: matched.unit,
+                                    quarter: currentAutoQuarterKey,
+                                    quotePeriod: matched.quotePeriod,
+                                    referenceNo: matched.referenceNo,
+                                    approvedCompany: matched.approvedCompany || autoQInfo.company,
+                                    approvedRate: Number(autoQInfo.rate || matched.approvedRate),
+                                    requiredQty: Number(indentPreviewQty || 1),
+                                    remarks: indentPreviewRemarks || 'For ward use',
+                                    batchNo: `B-${nextIndentSeq}-${String(prev.length + 1).padStart(2, '0')}`,
+                                    tnmscRate: Number(autoQInfo.rate || matched.approvedRate),
+                                    qRates: matched.qRates,
+                                  },
+                                ]);
+                                setIndentSelectedPreviewItem(matched);
+                                showToast(`✓ Added "${matched.itemName}" (${matched.drugCode}) to Indent!`);
+                              };
+
+                              const quickCodeNorm = String(wmoQuickDrugCodeInput || '').trim().toLowerCase();
+                              const quickMatchedItem = quickCodeNorm
+                                ? approvedCatalogItems.find((it) => {
+                                    const dCode = String(it.drugCode || '').toLowerCase();
+                                    const aCode = String(it.autoDrugCode || '').toLowerCase();
+                                    const tCode = String(it.tnmscDrugCode || '').toLowerCase();
+                                    const numOnly = quickCodeNorm.replace(/^d0*/, '').replace(/^0+/, '');
+                                    return (
+                                      dCode === quickCodeNorm ||
+                                      aCode === quickCodeNorm ||
+                                      tCode === quickCodeNorm ||
+                                      (numOnly && (dCode.replace(/^d0*/, '').replace(/^0+/, '') === numOnly || tCode.replace(/^0+/, '') === numOnly))
+                                    );
+                                  }) || null
+                                : null;
+
+                              const visibleSuggestions = filteredIndentCatalog.slice(0, 40);
+
+                              return (
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+                                  {/* Item Name / Search Input with 3-char Auto-Suggestion */}
+                                  <div style={{ position: 'relative', flex: '1 1 260px' }}>
+                                    <input
+                                      type="text"
+                                      placeholder={
+                                        indentSearchBy === 'ITEM_NAME'
+                                          ? '🔍 Type 3+ chars of Item Name (e.g. TES, PARA)...'
+                                          : '🔍 Type Drug Code / TNMSC Code...'
+                                      }
+                                      value={indentSearchName}
+                                      onFocus={() => setIndentSearchDropdownOpen(true)}
+                                      onChange={(e) => {
+                                        setIndentSearchName(e.target.value);
+                                        setIndentDropdownHighlightIdx(0);
+                                        setIndentSearchDropdownOpen(true);
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Escape') {
+                                          setIndentSearchDropdownOpen(false);
+                                          return;
+                                        }
+                                        if (!indentSearchDropdownOpen || visibleSuggestions.length === 0) return;
+                                        if (e.key === 'ArrowDown') {
+                                          e.preventDefault();
+                                          setIndentDropdownHighlightIdx((idx) => (idx + 1) % visibleSuggestions.length);
+                                        } else if (e.key === 'ArrowUp') {
+                                          e.preventDefault();
+                                          setIndentDropdownHighlightIdx((idx) => (idx - 1 + visibleSuggestions.length) % visibleSuggestions.length);
+                                        } else if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          const picked = visibleSuggestions[indentDropdownHighlightIdx] || visibleSuggestions[0];
+                                          if (picked) {
+                                            addMatchedItemToIndent(picked);
+                                            setIndentSearchName('');
+                                            setIndentSearchDropdownOpen(false);
+                                          }
+                                        }
+                                      }}
+                                      style={{ width: '100%', padding: '0.5rem 2rem 0.5rem 0.75rem', borderRadius: '7px', border: '1.8px solid #2563eb', fontSize: '0.85rem', fontWeight: '700', boxSizing: 'border-box' }}
+                                    />
+                                    {indentSearchName && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setIndentSearchName('');
+                                          setIndentSearchDropdownOpen(false);
+                                        }}
+                                        style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#64748b', fontWeight: '900', fontSize: '1rem', cursor: 'pointer' }}
+                                      >
+                                        ×
+                                      </button>
+                                    )}
+
+                                    {indentSearchDropdownOpen && !indentSearchNeedsMin3 && indentSearchName.trim().length > 0 && (
+                                      <div
+                                        style={{
+                                          position: 'absolute',
+                                          top: '100%',
+                                          left: 0,
+                                          right: 0,
+                                          marginTop: '4px',
+                                          zIndex: 40,
+                                          maxHeight: '260px',
+                                          overflowY: 'auto',
+                                          backgroundColor: '#ffffff',
+                                          border: '2px solid #2563eb',
+                                          borderRadius: '8px',
+                                          boxShadow: '0 10px 26px rgba(15,23,42,0.22)',
+                                        }}
+                                      >
+                                        {visibleSuggestions.length === 0 ? (
+                                          <div style={{ padding: '0.75rem', fontSize: '0.8rem', fontWeight: '700', color: '#64748b', textAlign: 'center' }}>
+                                            No matching items found for &quot;{indentSearchName.trim()}&quot;.
+                                          </div>
+                                        ) : (
+                                          visibleSuggestions.map((it, idx) => {
+                                            const isHi = idx === indentDropdownHighlightIdx;
+                                            return (
+                                              <div
+                                                key={`${it.drugCode || it.id}-${it.referenceNo || idx}`}
+                                                onMouseEnter={() => setIndentDropdownHighlightIdx(idx)}
+                                                onClick={() => {
+                                                  addMatchedItemToIndent(it);
+                                                  setIndentSearchName('');
+                                                  setIndentSearchDropdownOpen(false);
+                                                }}
+                                                style={{
+                                                  display: 'flex',
+                                                  alignItems: 'center',
+                                                  justifyContent: 'space-between',
+                                                  gap: '0.5rem',
+                                                  padding: '0.48rem 0.7rem',
+                                                  borderBottom: '1px solid #e2e8f0',
+                                                  cursor: 'pointer',
+                                                  backgroundColor: isHi ? '#1d4ed8' : '#ffffff',
+                                                  color: isHi ? '#ffffff' : '#0f172a',
+                                                }}
+                                              >
+                                                <div style={{ fontWeight: '800', fontSize: '0.82rem' }}>
+                                                  <span style={{ fontWeight: '900', marginRight: '6px', color: isHi ? '#fde047' : '#4c1d95' }}>[{it.drugCode}]</span>
+                                                  {it.itemName} — <span style={{ fontWeight: '700', opacity: 0.88 }}>{it.unit} • ₹{Number(it.approvedRate || 0).toFixed(2)}</span>
+                                                </div>
+                                              </div>
+                                            );
+                                          })
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {/* F3 Quick Drug Code Input + F3 Button + Auto-Filled Item Name + Add (Enter) */}
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                    <span style={{ fontSize: '0.75rem', fontWeight: '900', color: '#0f172a', whiteSpace: 'nowrap' }}>Drug Code No. *</span>
+                                    <input
+                                      ref={wmoQuickDrugCodeRef}
+                                      type="text"
+                                      placeholder="0001 / D0001"
+                                      value={wmoQuickDrugCodeInput}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setWmoQuickDrugCodeInput(val);
+                                        const norm = String(val || '').trim().toLowerCase();
+                                        const found = norm
+                                          ? approvedCatalogItems.find((it) => {
+                                              const dCode = String(it.drugCode || '').toLowerCase();
+                                              const aCode = String(it.autoDrugCode || '').toLowerCase();
+                                              const tCode = String(it.tnmscDrugCode || '').toLowerCase();
+                                              const numOnly = norm.replace(/^d0*/, '').replace(/^0+/, '');
+                                              return (
+                                                dCode === norm ||
+                                                aCode === norm ||
+                                                tCode === norm ||
+                                                (numOnly && (dCode.replace(/^d0*/, '').replace(/^0+/, '') === numOnly || tCode.replace(/^0+/, '') === numOnly))
+                                              );
+                                            }) || null
+                                          : null;
+                                        if (found) setIndentSelectedPreviewItem(found);
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter' && quickMatchedItem) {
+                                          e.preventDefault();
+                                          addMatchedItemToIndent(quickMatchedItem);
+                                          setWmoQuickDrugCodeInput('');
+                                          setTimeout(() => wmoQuickDrugCodeRef.current?.focus(), 0);
+                                        } else if (e.key === 'Escape') {
+                                          setWmoQuickDrugCodeInput('');
+                                        }
+                                      }}
+                                      style={{ width: '105px', padding: '0.48rem 0.55rem', borderRadius: '7px', border: '2px solid #0284c7', fontWeight: '900', fontSize: '0.84rem', textAlign: 'center' }}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setIndentSearchBy('DRUG_CODE');
+                                        wmoQuickDrugCodeRef.current?.focus();
+                                        wmoQuickDrugCodeRef.current?.select();
+                                      }}
+                                      title="Press F3 to focus Drug Code field"
+                                      style={{ backgroundColor: '#fef08a', color: '#854d0e', border: '2px solid #ca8a04', borderRadius: '6px', padding: '0.45rem 0.6rem', fontWeight: '900', fontSize: '0.8rem', cursor: 'pointer' }}
+                                    >
+                                      F3
+                                    </button>
+                                  </div>
+
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flex: '1 1 200px' }}>
+                                    <span style={{ fontSize: '0.75rem', fontWeight: '900', color: '#0f172a', whiteSpace: 'nowrap' }}>Item Name *</span>
+                                    <input
+                                      type="text"
+                                      readOnly
+                                      placeholder="Auto-filled item..."
+                                      value={quickMatchedItem?.itemName || indentSelectedPreviewItem?.itemName || ''}
+                                      style={{ flex: 1, padding: '0.48rem 0.65rem', borderRadius: '7px', border: '1.5px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '800', fontSize: '0.82rem', color: '#0f172a', boxSizing: 'border-box' }}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const target = quickMatchedItem || indentSelectedPreviewItem;
+                                        if (!target) {
+                                          showToast('⚠️ முதலில் Drug Code அல்லது Item Name தேர்வு செய்யவும்.');
+                                          return;
+                                        }
+                                        addMatchedItemToIndent(target);
+                                        setWmoQuickDrugCodeInput('');
+                                        wmoQuickDrugCodeRef.current?.focus();
+                                      }}
+                                      style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.5rem 0.85rem', fontWeight: '900', fontSize: '0.8rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                                    >
+                                      + Add (Enter)
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })()}
 
                             {indentSearchNeedsMin3 && (
                               <div style={{ fontSize: '0.76rem', fontWeight: '800', color: '#b45309', backgroundColor: '#fef3c7', border: '1px solid #fcd34d', borderRadius: '6px', padding: '4px 10px' }}>
-                                Enter at least 3 characters to trigger partial Item Name search (currently {indentSearchName.trim().length}/3).
-                              </div>
-                            )}
-
-                            {/* Live Priority-Sorted Search Dropdown (Beginning -> Middle -> Ending Match) */}
-                            {indentSearchDropdownOpen && !indentSearchNeedsMin3 && indentSearchName.trim().length > 0 && (
-                              <div
-                                style={{
-                                  position: 'relative',
-                                  zIndex: 25,
-                                  maxHeight: '260px',
-                                  overflowY: 'auto',
-                                  backgroundColor: '#ffffff',
-                                  border: '1.5px solid #93c5fd',
-                                  borderRadius: '8px',
-                                  boxShadow: '0 8px 20px rgba(15,23,42,0.14)',
-                                }}
-                              >
-                                {filteredIndentCatalog.length === 0 ? (
-                                  <div style={{ padding: '0.75rem', fontSize: '0.8rem', fontWeight: '700', color: '#64748b', textAlign: 'center' }}>
-                                    No matching approved items found for &quot;{indentSearchName.trim()}&quot;.
-                                  </div>
-                                ) : (
-                                  filteredIndentCatalog.slice(0, 40).map((it, idx) => {
-                                    const badgeStyle =
-                                      it._matchPriority === 1
-                                        ? { backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac' }
-                                        : it._matchPriority === 2
-                                        ? { backgroundColor: '#dbeafe', color: '#1e40af', border: '1px solid #93c5fd' }
-                                        : { backgroundColor: '#ffedd5', color: '#9a3412', border: '1px solid #fdba74' };
-                                    return (
-                                      <div
-                                        key={`${it.drugCode || it.id}-${it.referenceNo || idx}`}
-                                        onClick={() => {
-                                          setIndentSelectedPreviewItem(it);
-                                          setIndentPreviewQty(100);
-                                          setIndentPreviewRemarks('For ward use');
-                                          setIndentSearchDropdownOpen(false);
-                                        }}
-                                        style={{
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'space-between',
-                                          gap: '0.5rem',
-                                          padding: '0.5rem 0.7rem',
-                                          borderBottom: '1px solid #e2e8f0',
-                                          cursor: 'pointer',
-                                          backgroundColor: indentSelectedPreviewItem?.id === it.id ? '#eff6ff' : '#ffffff',
-                                        }}
-                                      >
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap', flex: 1 }}>
-                                          <span style={{ backgroundColor: '#f3e8ff', color: '#4c1d95', fontWeight: '900', fontSize: '0.76rem', padding: '2px 8px', borderRadius: '5px', whiteSpace: 'nowrap' }}>
-                                            {it.drugCode || '0001'}
-                                          </span>
-                                          <span style={{ fontWeight: '800', fontSize: '0.82rem', color: '#0f172a' }}>
-                                            {renderHighlightedItemText(it.itemName, indentSearchName)}
-                                          </span>
-                                          <span style={{ fontSize: '0.75rem', fontWeight: '700', color: '#475569' }}>
-                                            Unit: {it.unit} • ₹{Number(it.approvedRate || 0).toFixed(2)} • {it.approvedCompany}
-                                          </span>
-                                        </div>
-                                        {it._matchType && (
-                                          <span style={{ ...badgeStyle, fontSize: '0.7rem', fontWeight: '800', padding: '2px 8px', borderRadius: '999px', whiteSpace: 'nowrap' }}>
-                                            {it._matchType}
-                                          </span>
-                                        )}
-                                      </div>
-                                    );
-                                  })
-                                )}
+                                Enter at least 3 characters to trigger automatic Item Name suggestions (currently {indentSearchName.trim().length}/3).
                               </div>
                             )}
 
@@ -17154,6 +17543,16 @@ export default function ETenderSystemPage() {
 
                           {/* Right: Selected Approved Item Auto-Fill Preview Card */}
                           <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '9px', padding: '0.75rem 0.9rem', display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                            <div style={{ backgroundColor: '#f0f9ff', border: '1.5px solid #93c5fd', borderRadius: '8px', padding: '0.6rem 0.8rem', fontSize: '0.76rem', color: '#0f172a', marginBottom: '0.45rem' }}>
+                              <div style={{ fontWeight: '900', color: '#1e3a8a', marginBottom: '4px' }}>⌨️ Quick Selection – Keyboard Shortcuts</div>
+                              <div style={{ display: 'grid', gridTemplateColumns: '62px 1fr', gap: '2px 8px', fontWeight: '700' }}>
+                                <span style={{ fontWeight: '900', color: '#b45309' }}>F3</span><span>– Focus Drug Code field</span>
+                                <span style={{ fontWeight: '900', color: '#1d4ed8' }}>↑ / ↓</span><span>– Move in list</span>
+                                <span style={{ fontWeight: '900', color: '#15803d' }}>Enter</span><span>– Select &amp; Add item</span>
+                                <span style={{ fontWeight: '900', color: '#dc2626' }}>Esc</span><span>– Cancel / Close list</span>
+                                <span style={{ fontWeight: '900', color: '#475569' }}>Tab</span><span>– Move to next field</span>
+                              </div>
+                            </div>
                             {indentSelectedPreviewItem ? (
                               <>
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem', fontSize: '0.78rem' }}>
