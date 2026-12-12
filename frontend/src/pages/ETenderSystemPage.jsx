@@ -16996,7 +16996,7 @@ export default function ETenderSystemPage() {
                                     approvedRate: 0,
                                     requiredQty: 1,
                                     remarks: 'For ward use',
-                                    batchNo: `B-${nextIndentSeq}-${String(prev.length + 1).padStart(2, '0')}`,
+                                    batchNo: `B-${itemAddedSuccessModal?.batchSeq || wmoLockedIndentRef?.seqNum || '1'}-${String(prev.length + 1).padStart(2, '0')}`,
                                     tnmscRate: 0,
                                     isManualNewItem: true,
                                   },
@@ -17224,6 +17224,7 @@ export default function ETenderSystemPage() {
                                   drugCode: matched.drugCode,
                                   qty: parsedQty,
                                   remarks: String(indentPreviewRemarks || '').trim() || 'For ward use',
+                                  batchSeq: nextIndentSeq,
                                 });
                               };
 
@@ -17593,6 +17594,7 @@ export default function ETenderSystemPage() {
                                         drugCode: matched.drugCode,
                                         qty: parsedQty,
                                         remarks: String(indentPreviewRemarks || '').trim() || 'For ward use',
+                                        batchSeq: nextIndentSeq,
                                       });
                                     }}
                                     style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.46rem 0.95rem', fontWeight: '900', fontSize: '0.82rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
@@ -32111,7 +32113,7 @@ export default function ETenderSystemPage() {
                               approvedRate: Number(autoQInfo.rate || matched.approvedRate),
                               requiredQty: finalQty,
                               remarks: finalRemarks,
-                              batchNo: `B-${nextIndentSeq}-${String(prev.length + 1).padStart(2, '0')}`,
+                              batchNo: `B-${itemAddedSuccessModal?.batchSeq || wmoLockedIndentRef?.seqNum || '1'}-${String(prev.length + 1).padStart(2, '0')}`,
                               tnmscRate: Number(autoQInfo.rate || matched.approvedRate),
                               qRates: matched.qRates,
                             },
