@@ -15822,62 +15822,154 @@ export default function ETenderSystemPage() {
               renderApprovedPriceListWindow({ showSelectedCart: false })
             ) : activeView === 'PHARMACIST' && cpActiveWindow === 'REQUIREMENT_LETTER' ? (
               (() => {
-                const cpSelTender = activeTender && !activeTender.isPlaceholderTender ? activeTender : null;
-                if (!cpSelTender) {
-                  return (
-                    <div
-                      style={{
-                        backgroundColor: '#ffffff',
-                        border: '2px solid #c4b5fd',
-                        borderRadius: '12px',
-                        padding: '2rem',
-                        textAlign: 'center',
-                        color: '#1e293b',
-                      }}
-                    >
-                      <div style={{ fontSize: '1.05rem', fontWeight: '900', color: '#4c1d95', marginBottom: '0.5rem' }}>
-                        REQUIREMENT LETTER
-                      </div>
-                      <p style={{ margin: '0 0 1rem', fontSize: '0.86rem', color: '#475569', fontWeight: '700' }}>
-                        தயவுசெய்து Window 1 (Indent Preparation Reference Number)-ல் ஒரு Reference Number-ஐத் தேர்வு செய்யவும்.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setCpActiveWindow('REF_NUM')}
-                        style={{
-                          backgroundColor: '#1d4ed8',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '8px',
-                          padding: '0.55rem 1.25rem',
-                          fontWeight: '800',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Go to Window 1 – Indent Preparation Reference Number
-                      </button>
-                    </div>
-                  );
-                }
-                const cpReqIsIndent =
-                  Boolean(cpSelTender.isIndentRequisition) ||
-                  /\/indent\//i.test(String(cpSelTender.originalRefNo || cpSelTender.indentRefNo || cpSelTender.tenderFileNo || ''));
-                const cpReqRefRaw = String(cpSelTender.indentRefNo || cpSelTender.originalRefNo || cpSelTender.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
-                const cpReqDate = cpSelTender.requisitionDate || cpSelTender.requirementDate || getBritishDateNow();
-                const cpReqWard = resolveFullWardName(cpSelTender.fullWardName || cpSelTender.wardName || cpSelTender.wardCode || 'General Ward');
-                const cpReqFrom = cpSelTender.fromAddressLines || {
-                  line1: cpSelTender.sentByName || cpSelTender.doctorName || 'Ward Medical Officer',
-                  line2: cpReqWard,
-                  line3: 'அரசு மருத்துவமனை, விருத்தாசலம்.',
-                };
-                const cpReqTo = cpSelTender.toAddressLines || DEFAULT_WMO_TO_LINES;
-                const cpReqItems = (cpSelTender.items || []).filter((it) => !it.removedByPharmacist);
-                const cpReqSubject = cpReqIsIndent
-                  ? 'Requisition of Medicines / Materials for Ward Use – Reg.'
-                  : getOfficialLetterDetails(cpSelTender.category, cpReqItems).subject;
+                const rawCpLetters = (tenders || []).filter(
+                  (t) =>
+                    t &&
+                    !t.isDeleted &&
+                    !t.isCancelled &&
+                    !t.isPlaceholderTender &&
+                    (t.forwardedToPharmacist || getCentralWorkflowStage(t) >= 2)
+                );
+                const cpLetterMap = new Map();
+                rawCpLetters.forEach((t) => {
+                  const refKey = normalizeWmoRefKey(t.indentRefNo || t.originalRefNo || t.tenderFileNo || t.id);
+                  const existing = cpLetterMap.get(refKey);
+                  if (!existing) {
+                    cpLetterMap.set(refKey, t);
+                  } else {
+                    const existingStage = getCentralWorkflowStage(existing);
+                    const nextStage = getCentralWorkflowStage(t);
+                    if (nextStage > existingStage || (nextStage === existingStage && (t.items?.length || 0) >= (existing.items?.length || 0))) {
+                      cpLetterMap.set(refKey, t);
+                    }
+                  }
+                });
+                const cpTrackedLetters = Array.from(cpLetterMap.values());
+                const cpSelTender = activeTender && !activeTender.isPlaceholderTender ? activeTender : (cpTrackedLetters[0] || null);
+                const cpReqIsIndent = cpSelTender
+                  ? Boolean(cpSelTender.isIndentRequisition) ||
+                    /\/indent\//i.test(String(cpSelTender.originalRefNo || cpSelTender.indentRefNo || cpSelTender.tenderFileNo || ''))
+                  : true;
+                const cpReqRefRaw = cpSelTender
+                  ? String(cpSelTender.indentRefNo || cpSelTender.originalRefNo || cpSelTender.tenderFileNo || '').split(/\s+Dated:/i)[0].trim()
+                  : '';
+                const cpReqDate = cpSelTender ? (cpSelTender.requisitionDate || cpSelTender.requirementDate || getBritishDateNow()) : '';
+                const cpReqWard = cpSelTender ? resolveFullWardName(cpSelTender.fullWardName || cpSelTender.wardName || cpSelTender.wardCode || 'General Ward') : '';
+                const cpReqFrom = cpSelTender
+                  ? (cpSelTender.fromAddressLines || {
+                      line1: cpSelTender.sentByName || cpSelTender.doctorName || 'Ward Medical Officer',
+                      line2: cpReqWard,
+                      line3: 'அரசு மருத்துவமனை, விருத்தாசலம்.',
+                    })
+                  : DEFAULT_WMO_FROM_LINES;
+                const cpReqTo = cpSelTender ? (cpSelTender.toAddressLines || DEFAULT_WMO_TO_LINES) : DEFAULT_WMO_TO_LINES;
+                const cpReqItems = cpSelTender ? (cpSelTender.items || []).filter((it) => !it.removedByPharmacist) : [];
+                const cpReqSubject = cpSelTender
+                  ? (cpReqIsIndent
+                      ? 'Requisition of Medicines / Materials for Ward Use – Reg.'
+                      : getOfficialLetterDetails(cpSelTender.category, cpReqItems).subject)
+                  : '';
 
                 return (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                    {/* Received / Forwarded Requirement Letters Table (matching Tracking View) */}
+                    <div style={{ border: '1.5px solid #93c5fd', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                      <div style={{ backgroundColor: '#eff6ff', padding: '0.6rem 0.95rem', borderBottom: '1px solid #bfdbfe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                        <span style={{ fontWeight: '900', fontSize: '0.88rem', color: '#1e3a8a' }}>
+                          📋 Requirement Letters (Reference No., Sent Date, Sent By &amp; Current Status)
+                        </span>
+                        <span style={{ fontSize: '0.74rem', fontWeight: '800', color: '#1d4ed8', backgroundColor: '#ffffff', padding: '2px 10px', borderRadius: '999px', border: '1px solid #93c5fd' }}>
+                          Total Letters: {cpTrackedLetters.length}
+                        </span>
+                      </div>
+                      {cpTrackedLetters.length === 0 ? (
+                        <div style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontWeight: '700', fontSize: '0.84rem' }}>
+                          இதுவரை Ward Medical Officer-லிருந்து எந்தக் கடிதமும் பெறப்படவில்லை.
+                        </div>
+                      ) : (
+                        <div style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.79rem' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#f1f5f9', color: '#0f172a', textAlign: 'left' }}>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Sl.No</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Reference No.</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Sent / Created Date</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Sent By (From)</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Forwarded To</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Current Status</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Indent Letter (PDF)</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {cpTrackedLetters.map((tRec, idx) => {
+                                const refTxt = String(tRec.indentRefNo || tRec.originalRefNo || tRec.tenderFileNo || '').split(/\s+Dated:/i)[0];
+                                const stage = getCentralWorkflowStage(tRec);
+                                const isIndRec = Boolean(tRec.isIndentRequisition) || /\/indent\//i.test(refTxt);
+                                const statusLabel =
+                                  stage >= 5 || tRec.jaoApproved
+                                    ? 'Approved / Supply Order Issued'
+                                    : tRec.chiefPharmacistForwarded || stage >= 3
+                                    ? 'Forwarded to Tender Assistant'
+                                    : tRec.forwardedToPharmacist || stage === 2
+                                    ? 'Pending Chief Pharmacist Verification'
+                                    : 'Draft';
+                                const statusColor =
+                                  tRec.chiefPharmacistForwarded || stage >= 3
+                                    ? '#15803d'
+                                    : tRec.forwardedToPharmacist || stage === 2
+                                    ? '#b45309'
+                                    : '#1d4ed8';
+                                const isSelectedRow = cpSelTender && cpSelTender.id === tRec.id;
+                                return (
+                                  <tr
+                                    key={tRec.id || idx}
+                                    onClick={() => setSelectedTenderId(tRec.id)}
+                                    style={{
+                                      backgroundColor: isSelectedRow ? '#eff6ff' : idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{idx + 1}</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0b3558' }}>{refTxt}</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
+                                      {tRec.sentToPharmacistAt || tRec.requisitionDate || tRec.requirementDate || '—'}
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
+                                      {tRec.fromAddressLines?.line1 || tRec.sentByName || tRec.doctorName || 'Ward Medical Officer'}
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#4c1d95' }}>
+                                      Chief Pharmacist
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: statusColor }}>
+                                      {statusLabel}
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setSelectedTenderId(tRec.id);
+                                          if (isIndRec) {
+                                            handleDownloadIndentLocalPurchaseLetter(tRec.items, tRec);
+                                          } else {
+                                            handleDownloadLetter(tRec);
+                                          }
+                                        }}
+                                        style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.73rem', fontWeight: '800', cursor: 'pointer' }}
+                                      >
+                                        📄 View / PDF
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+
+                    {cpSelTender && (
                     <div
                       style={{
                         backgroundColor: '#ffffff',
@@ -15982,6 +16074,7 @@ export default function ETenderSystemPage() {
                         </div>
                       </div>
                     </div>
+                    )}
                   </div>
                 );
               })()
