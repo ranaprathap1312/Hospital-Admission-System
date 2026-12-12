@@ -1126,12 +1126,11 @@ export default function ETenderSystemPage() {
     }
   }, [itemAddedSuccessModal]);
 
-  // Global F3 Keyboard Shortcut: Activate Drug Code input immediately in Requirement Entry
+  // Global F3 Keyboard Shortcut: Activate Drug Code input immediately in Requirement Entry (cursor only, no auto-select)
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key === 'F3' && activeView === 'WARD_MO') {
         e.preventDefault();
-        setIndentSearchBy('DRUG_CODE');
         if (wmoQuickDrugCodeRef.current) {
           wmoQuickDrugCodeRef.current.focus();
           wmoQuickDrugCodeRef.current.select();
@@ -1142,8 +1141,8 @@ export default function ETenderSystemPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeView]);
   const [indentSelectedPreviewItem, setIndentSelectedPreviewItem] = useState(null);
-  const [indentPreviewQty, setIndentPreviewQty] = useState(100);
-  const [indentPreviewRemarks, setIndentPreviewRemarks] = useState('For ward use');
+  const [indentPreviewQty, setIndentPreviewQty] = useState('');
+  const [indentPreviewRemarks, setIndentPreviewRemarks] = useState('');
   const [companyWiseLettersModalData, setCompanyWiseLettersModalData] = useState(null);
   const [downloadingCompanyLetterPdf, setDownloadingCompanyLetterPdf] = useState(false);
 
@@ -16919,96 +16918,6 @@ export default function ETenderSystemPage() {
 
                         return (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                            {/* White Reference Selection & Search Bar (Image 1) */}
-                            <div style={{ backgroundColor: '#ffffff', borderRadius: '10px', padding: '0.65rem 0.9rem', border: '2px solid #93c5fd', color: '#0f172a', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.65rem' }}>
-                              <div style={{ flex: '1 1 520px', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                                <div style={{ fontSize: '0.76rem', fontWeight: '900', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                                  <Search size={13} /> Indent Reference Number Selection &amp; Search (Active Draft / Locked Indents)
-                                </div>
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center' }}>
-                                  <select
-                                    value={indentSelectedActiveRefId}
-                                    onChange={(e) => {
-                                      const id = e.target.value;
-                                      setIndentSelectedActiveRefId(id);
-                                      if (id) {
-                                        const found = activeSelectableIndents.find((x) => x.id === id);
-                                        if (found) loadIndentIntoForm(found);
-                                      }
-                                    }}
-                                    style={{ flex: '1 1 220px', padding: '0.42rem 0.65rem', borderRadius: '7px', border: '1.5px solid #94a3b8', fontWeight: '800', fontSize: '0.8rem', color: '#0f172a', backgroundColor: '#ffffff' }}
-                                  >
-                                    <option value="">-- Select Active Indent Reference Number --</option>
-                                    {activeSelectableIndents.map((r) => (
-                                      <option key={r.id} value={r.id}>
-                                        {String(r.indentRefNo || r.originalRefNo || r.tenderFileNo || '').split(/\s+Dated:/i)[0]} ({(r.items || []).length} Items{r.isLocked ? ' • Locked' : ' • Draft'})
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <input
-                                    type="text"
-                                    placeholder="Type Ref. No. to Search..."
-                                    value={indentRefSearchQuery}
-                                    onChange={(e) => setIndentRefSearchQuery(e.target.value)}
-                                    style={{ flex: '1 1 170px', padding: '0.42rem 0.65rem', borderRadius: '7px', border: '1.5px solid #93c5fd', fontSize: '0.8rem', fontWeight: '700' }}
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const q = String(indentRefSearchQuery || '').trim().toLowerCase();
-                                      if (!q) {
-                                        showCenterNotice('Please type an Indent Reference Number to search.', 'warning', 'Search Input Required');
-                                        return;
-                                      }
-                                      const found = allIndentRecords.find((r) =>
-                                        String(r.indentRefNo || r.originalRefNo || r.tenderFileNo || '').toLowerCase().includes(q)
-                                      );
-                                      if (found) {
-                                        loadIndentIntoForm(found);
-                                      } else {
-                                        showCenterNotice(`No Indent found matching "${indentRefSearchQuery}".`, 'warning', 'Not Found');
-                                      }
-                                    }}
-                                    style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.44rem 0.85rem', fontWeight: '800', fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                  >
-                                    <Search size={13} /> Search
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (indentCartItems.length === 0) {
-                                        showCenterNotice('Please add at least one item or select an existing Indent to View Letters.', 'warning', 'No Items to View');
-                                        return;
-                                      }
-                                      handleDownloadIndentLocalPurchaseLetter();
-                                    }}
-                                    style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.44rem 0.85rem', fontWeight: '800', fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                  >
-                                    <Eye size={13} /> View
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setIndentRefSearchQuery('');
-                                      setIndentSelectedActiveRefId('');
-                                      showCenterNotice('Search filter cleared.', 'info', 'Cleared');
-                                    }}
-                                    style={{ backgroundColor: '#f8fafc', color: '#0f172a', border: '1.5px solid #cbd5e1', borderRadius: '7px', padding: '0.42rem 0.8rem', fontWeight: '800', fontSize: '0.78rem', cursor: 'pointer' }}
-                                  >
-                                    🧹 Clear
-                                  </button>
-                                </div>
-                              </div>
-
-                              {/* Recent Indents Pill */}
-                              <div style={{ backgroundColor: '#f0f9ff', border: '1.5px solid #bae6fd', borderRadius: '8px', padding: '0.45rem 0.75rem', fontSize: '0.74rem', fontWeight: '800', color: '#0f172a' }}>
-                                <div style={{ color: '#1e3a8a', fontWeight: '900', marginBottom: '2px' }}>📄 Recent Indents</div>
-                                <div>
-                                  Draft : <span style={{ color: '#1d4ed8' }}>{draftIndents.length}</span> | Locked : <span style={{ color: '#6d28d9' }}>{lockedIndents.length}</span> | Forwarded : <span style={{ color: '#15803d' }}>{forwardedIndents.length}</span> | Cancelled : <span style={{ color: '#dc2626' }}>{cancelledIndents.length}</span>
-                                </div>
-                              </div>
-                            </div>
-
                             {/* From / To 3-Line Editable Address Card (Image 1) */}
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '0.85rem', backgroundColor: '#ffffff', padding: '0.8rem 0.95rem', borderRadius: '10px', border: '2px solid #93c5fd', color: '#0f172a' }}>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.42rem', backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '8px', padding: '0.6rem 0.8rem' }}>
@@ -17256,35 +17165,55 @@ export default function ETenderSystemPage() {
 
                             {/* Smart Search + F3 Drug Code Quick Entry Strip */}
                             {(() => {
+                              const isDuplicateIndentItem = (matched) => {
+                                if (!matched) return false;
+                                return indentCartItems.some(
+                                  (c) =>
+                                    (c.drugCode && matched.drugCode && String(c.drugCode).toLowerCase() === String(matched.drugCode).toLowerCase()) ||
+                                    (String(c.itemName || '').toLowerCase() === String(matched.itemName || '').toLowerCase() &&
+                                      String(c.unit || '').toLowerCase() === String(matched.unit || '').toLowerCase())
+                                );
+                              };
+
+                              const selectItemForQtyEntry = (matched) => {
+                                if (!matched) return;
+                                if (isDuplicateIndentItem(matched)) {
+                                  showToast(`⚠️ [${matched.drugCode}] ${matched.itemName} is already added to the list.`);
+                                  return;
+                                }
+                                setIndentSelectedPreviewItem(matched);
+                                setIndentPreviewQty('');
+                                setIndentPreviewRemarks('');
+                                setIndentSearchDropdownOpen(false);
+                                setTimeout(() => {
+                                  wmoPreviewQtyRef.current?.focus();
+                                }, 20);
+                              };
+
                               const addMatchedItemToIndent = (matched) => {
                                 if (!matched) return;
-                                const autoQInfo = matched.qRates?.[currentAutoQuarterKey] || matched.qRates?.Q1 || { rate: matched.approvedRate, company: matched.approvedCompany };
-                                setIndentCartItems((prev) => [
-                                  ...prev,
-                                  {
-                                    id: `ind-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                                    drugCode: matched.drugCode,
-                                    autoDrugCode: matched.autoDrugCode || matched.drugCode,
-                                    tnmscDrugCode: matched.tnmscDrugCode || '',
-                                    itemName: matched.itemName,
-                                    unit: matched.unit,
-                                    quarter: currentAutoQuarterKey,
-                                    quotePeriod: matched.quotePeriod,
-                                    referenceNo: matched.referenceNo,
-                                    approvedCompany: matched.approvedCompany || autoQInfo.company,
-                                    approvedRate: Number(autoQInfo.rate || matched.approvedRate),
-                                    requiredQty: Number(indentPreviewQty || 1),
-                                    remarks: indentPreviewRemarks || 'For ward use',
-                                    batchNo: `B-${nextIndentSeq}-${String(prev.length + 1).padStart(2, '0')}`,
-                                    tnmscRate: Number(autoQInfo.rate || matched.approvedRate),
-                                    qRates: matched.qRates,
-                                  },
-                                ]);
+                                if (isDuplicateIndentItem(matched)) {
+                                  showToast(`⚠️ [${matched.drugCode}] ${matched.itemName} is already added to the list.`);
+                                  return;
+                                }
+                                const parsedQty = Number(indentPreviewQty);
+                                if (!indentPreviewQty || !Number.isFinite(parsedQty) || parsedQty <= 0) {
+                                  setIndentSelectedPreviewItem(matched);
+                                  setIndentPreviewQty('');
+                                  setIndentSearchDropdownOpen(false);
+                                  showToast('⚠️ Please enter Required Quantity before adding item.');
+                                  setTimeout(() => {
+                                    wmoPreviewQtyRef.current?.focus();
+                                  }, 20);
+                                  return;
+                                }
                                 setIndentSelectedPreviewItem(matched);
                                 setItemAddedSuccessModal({
+                                  matched,
                                   itemName: matched.itemName,
                                   drugCode: matched.drugCode,
-                                  qty: Number(indentPreviewQty || 1),
+                                  qty: parsedQty,
+                                  remarks: String(indentPreviewRemarks || '').trim() || 'For ward use',
                                 });
                               };
 
@@ -17341,9 +17270,8 @@ export default function ETenderSystemPage() {
                                           e.preventDefault();
                                           const picked = visibleSuggestions[indentDropdownHighlightIdx] || visibleSuggestions[0];
                                           if (picked) {
-                                            addMatchedItemToIndent(picked);
+                                            selectItemForQtyEntry(picked);
                                             setIndentSearchName('');
-                                            setIndentSearchDropdownOpen(false);
                                           }
                                         }
                                       }}
@@ -17391,9 +17319,8 @@ export default function ETenderSystemPage() {
                                                 key={`${it.drugCode || it.id}-${it.referenceNo || idx}`}
                                                 onMouseEnter={() => setIndentDropdownHighlightIdx(idx)}
                                                 onClick={() => {
-                                                  addMatchedItemToIndent(it);
+                                                  selectItemForQtyEntry(it);
                                                   setIndentSearchName('');
-                                                  setIndentSearchDropdownOpen(false);
                                                 }}
                                                 style={{
                                                   display: 'flex',
@@ -17428,24 +17355,7 @@ export default function ETenderSystemPage() {
                                       placeholder="0001 / D0001"
                                       value={wmoQuickDrugCodeInput}
                                       onChange={(e) => {
-                                        const val = e.target.value;
-                                        setWmoQuickDrugCodeInput(val);
-                                        const norm = String(val || '').trim().toLowerCase();
-                                        const found = norm
-                                          ? approvedCatalogItems.find((it) => {
-                                              const dCode = String(it.drugCode || '').toLowerCase();
-                                              const aCode = String(it.autoDrugCode || '').toLowerCase();
-                                              const tCode = String(it.tnmscDrugCode || '').toLowerCase();
-                                              const numOnly = norm.replace(/^d0*/, '').replace(/^0+/, '');
-                                              return (
-                                                dCode === norm ||
-                                                aCode === norm ||
-                                                tCode === norm ||
-                                                (numOnly && (dCode.replace(/^d0*/, '').replace(/^0+/, '') === numOnly || tCode.replace(/^0+/, '') === numOnly))
-                                              );
-                                            }) || null
-                                          : null;
-                                        if (found) setIndentSelectedPreviewItem(found);
+                                        setWmoQuickDrugCodeInput(e.target.value);
                                       }}
                                       onKeyDown={(e) => {
                                         if (e.key === 'Enter') {
@@ -17454,12 +17364,7 @@ export default function ETenderSystemPage() {
                                             showToast('⚠️ Invalid Drug Code! Matching item not found in active Price List.');
                                             return;
                                           }
-                                          setIndentSelectedPreviewItem(quickMatchedItem);
-                                          setIndentSearchDropdownOpen(false);
-                                          setTimeout(() => {
-                                            wmoPreviewQtyRef.current?.focus();
-                                            wmoPreviewQtyRef.current?.select();
-                                          }, 20);
+                                          selectItemForQtyEntry(quickMatchedItem);
                                         } else if (e.key === 'Escape') {
                                           setWmoQuickDrugCodeInput('');
                                         }
@@ -17469,7 +17374,6 @@ export default function ETenderSystemPage() {
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        setIndentSearchBy('DRUG_CODE');
                                         wmoQuickDrugCodeRef.current?.focus();
                                         wmoQuickDrugCodeRef.current?.select();
                                       }}
@@ -17485,21 +17389,19 @@ export default function ETenderSystemPage() {
                                     <input
                                       type="text"
                                       readOnly
-                                      placeholder="Auto-filled item..."
-                                      value={quickMatchedItem?.itemName || indentSelectedPreviewItem?.itemName || ''}
+                                      placeholder="Auto-filled after Drug Code Enter..."
+                                      value={indentSelectedPreviewItem?.itemName || ''}
                                       style={{ flex: 1, padding: '0.48rem 0.65rem', borderRadius: '7px', border: '1.5px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '800', fontSize: '0.82rem', color: '#0f172a', boxSizing: 'border-box' }}
                                     />
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        const target = quickMatchedItem || indentSelectedPreviewItem;
+                                        const target = indentSelectedPreviewItem || quickMatchedItem;
                                         if (!target) {
-                                          showToast('⚠️ முதலில் Drug Code அல்லது Item Name தேர்வு செய்யவும்.');
+                                          showToast('⚠️ முதலில் Drug Code உள்ளிட்டு Enter அழுத்தவும்.');
                                           return;
                                         }
                                         addMatchedItemToIndent(target);
-                                        setWmoQuickDrugCodeInput('');
-                                        wmoQuickDrugCodeRef.current?.focus();
                                       }}
                                       style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.5rem 0.85rem', fontWeight: '900', fontSize: '0.8rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
                                     >
@@ -17596,11 +17498,17 @@ export default function ETenderSystemPage() {
                                       ref={wmoPreviewQtyRef}
                                       type="number"
                                       min="1"
+                                      placeholder="Qty..."
                                       value={indentPreviewQty}
-                                      onChange={(e) => setIndentPreviewQty(Math.max(1, Number(e.target.value || 1)))}
+                                      onChange={(e) => setIndentPreviewQty(e.target.value)}
                                       onKeyDown={(e) => {
                                         if (e.key === 'Enter') {
                                           e.preventDefault();
+                                          const parsedQty = Number(indentPreviewQty);
+                                          if (!indentPreviewQty || !Number.isFinite(parsedQty) || parsedQty <= 0) {
+                                            showToast('⚠️ Please enter Required Quantity.');
+                                            return;
+                                          }
                                           wmoPreviewRemarksRef.current?.focus();
                                           wmoPreviewRemarksRef.current?.select();
                                         }
@@ -17631,32 +17539,28 @@ export default function ETenderSystemPage() {
                                     onClick={() => {
                                       const matched = indentSelectedPreviewItem;
                                       if (!matched) return;
-                                      const autoQInfo = matched.qRates?.[currentAutoQuarterKey] || matched.qRates?.Q1 || { rate: matched.approvedRate, company: matched.approvedCompany };
-                                      setIndentCartItems((prev) => [
-                                        ...prev,
-                                        {
-                                          id: `ind-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                                          drugCode: matched.drugCode,
-                                          autoDrugCode: matched.autoDrugCode || matched.drugCode,
-                                          tnmscDrugCode: matched.tnmscDrugCode || '',
-                                          itemName: matched.itemName,
-                                          unit: matched.unit,
-                                          quarter: currentAutoQuarterKey,
-                                          quotePeriod: matched.quotePeriod,
-                                          referenceNo: matched.referenceNo,
-                                          approvedCompany: matched.approvedCompany || autoQInfo.company,
-                                          approvedRate: Number(autoQInfo.rate || matched.approvedRate),
-                                          requiredQty: Number(indentPreviewQty || 1),
-                                          remarks: String(indentPreviewRemarks || '').trim() || 'For ward use',
-                                          batchNo: `B-${nextIndentSeq}-${String(prev.length + 1).padStart(2, '0')}`,
-                                          tnmscRate: Number(autoQInfo.rate || matched.approvedRate),
-                                          qRates: matched.qRates,
-                                        },
-                                      ]);
+                                      const isDup = indentCartItems.some(
+                                        (c) =>
+                                          (c.drugCode && matched.drugCode && String(c.drugCode).toLowerCase() === String(matched.drugCode).toLowerCase()) ||
+                                          (String(c.itemName || '').toLowerCase() === String(matched.itemName || '').toLowerCase() &&
+                                            String(c.unit || '').toLowerCase() === String(matched.unit || '').toLowerCase())
+                                      );
+                                      if (isDup) {
+                                        showToast(`⚠️ [${matched.drugCode}] ${matched.itemName} is already added to the list.`);
+                                        return;
+                                      }
+                                      const parsedQty = Number(indentPreviewQty);
+                                      if (!indentPreviewQty || !Number.isFinite(parsedQty) || parsedQty <= 0) {
+                                        showToast('⚠️ Please enter Required Quantity before adding item.');
+                                        wmoPreviewQtyRef.current?.focus();
+                                        return;
+                                      }
                                       setItemAddedSuccessModal({
+                                        matched,
                                         itemName: matched.itemName,
                                         drugCode: matched.drugCode,
-                                        qty: Number(indentPreviewQty || 1),
+                                        qty: parsedQty,
+                                        remarks: String(indentPreviewRemarks || '').trim() || 'For ward use',
                                       });
                                     }}
                                     style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.46rem 0.95rem', fontWeight: '900', fontSize: '0.82rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
@@ -17665,7 +17569,7 @@ export default function ETenderSystemPage() {
                                   </button>
                                 </div>
                                 <div style={{ fontSize: '0.78rem', fontWeight: '900', color: '#166534', backgroundColor: '#dcfce7', padding: '4px 10px', borderRadius: '6px', textAlign: 'right' }}>
-                                  Estimated Amount (₹): ₹{(Number(indentSelectedPreviewItem.approvedRate || 0) * Number(indentPreviewQty || 1)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  Estimated Amount (₹): ₹{(Number(indentSelectedPreviewItem.approvedRate || 0) * (Number(indentPreviewQty) > 0 ? Number(indentPreviewQty) : 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </div>
                               </>
                             ) : (
@@ -32141,25 +32045,73 @@ export default function ETenderSystemPage() {
                 <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '8px', padding: '0.55rem 0.8rem', fontSize: '0.82rem', fontWeight: '800', color: '#065f46' }}>
                   [{itemAddedSuccessModal.drugCode}] {itemAddedSuccessModal.itemName} • Qty: {itemAddedSuccessModal.qty}
                 </div>
-                <div>
+                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.85rem' }}>
                   <button
                     ref={wmoItemAddedOkBtnRef}
                     type="button"
                     onClick={() => {
+                      const matched = itemAddedSuccessModal?.matched;
+                      const finalQty = Number(itemAddedSuccessModal?.qty || 0);
+                      const finalRemarks = String(itemAddedSuccessModal?.remarks || '').trim() || 'For ward use';
+                      if (matched && finalQty > 0) {
+                        const autoQInfo = matched.qRates?.[currentAutoQuarterKey] || matched.qRates?.Q1 || { rate: matched.approvedRate, company: matched.approvedCompany };
+                        setIndentCartItems((prev) => {
+                          const exists = prev.some(
+                            (c) =>
+                              (c.drugCode && matched.drugCode && String(c.drugCode).toLowerCase() === String(matched.drugCode).toLowerCase()) ||
+                              (String(c.itemName || '').toLowerCase() === String(matched.itemName || '').toLowerCase() &&
+                                String(c.unit || '').toLowerCase() === String(matched.unit || '').toLowerCase())
+                          );
+                          if (exists) return prev;
+                          return [
+                            ...prev,
+                            {
+                              id: `ind-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                              drugCode: matched.drugCode,
+                              autoDrugCode: matched.autoDrugCode || matched.drugCode,
+                              tnmscDrugCode: matched.tnmscDrugCode || '',
+                              itemName: matched.itemName,
+                              unit: matched.unit,
+                              quarter: currentAutoQuarterKey,
+                              quotePeriod: matched.quotePeriod,
+                              referenceNo: matched.referenceNo,
+                              approvedCompany: matched.approvedCompany || autoQInfo.company,
+                              approvedRate: Number(autoQInfo.rate || matched.approvedRate),
+                              requiredQty: finalQty,
+                              remarks: finalRemarks,
+                              batchNo: `B-${nextIndentSeq}-${String(prev.length + 1).padStart(2, '0')}`,
+                              tnmscRate: Number(autoQInfo.rate || matched.approvedRate),
+                              qRates: matched.qRates,
+                            },
+                          ];
+                        });
+                      }
                       setItemAddedSuccessModal(null);
                       setWmoQuickDrugCodeInput('');
                       setIndentSearchName('');
+                      setIndentSelectedPreviewItem(null);
+                      setIndentPreviewQty('');
+                      setIndentPreviewRemarks('');
                       setIndentSearchDropdownOpen(false);
                       setTimeout(() => {
                         wmoItemSearchRef.current?.focus();
                       }, 20);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setItemAddedSuccessModal(null);
+                        setTimeout(() => {
+                          wmoPreviewQtyRef.current?.focus();
+                        }, 20);
+                      }
                     }}
                     style={{
                       backgroundColor: '#15803d',
                       color: '#ffffff',
                       border: '2px solid #14532d',
                       borderRadius: '9px',
-                      padding: '0.58rem 2.2rem',
+                      padding: '0.58rem 2rem',
                       fontSize: '0.9rem',
                       fontWeight: '900',
                       cursor: 'pointer',
@@ -32167,6 +32119,27 @@ export default function ETenderSystemPage() {
                     }}
                   >
                     OK – Enter
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setItemAddedSuccessModal(null);
+                      setTimeout(() => {
+                        wmoPreviewQtyRef.current?.focus();
+                      }, 20);
+                    }}
+                    style={{
+                      backgroundColor: '#ffffff',
+                      color: '#dc2626',
+                      border: '2px solid #dc2626',
+                      borderRadius: '9px',
+                      padding: '0.58rem 1.45rem',
+                      fontSize: '0.9rem',
+                      fontWeight: '900',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Cancel
                   </button>
                 </div>
               </div>
