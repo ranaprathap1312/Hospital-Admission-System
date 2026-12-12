@@ -4970,7 +4970,7 @@ export default function ETenderSystemPage() {
 
     const buildWardRequisitionPageBoxHtml = () => {
       const cleanRNo = String(indentRefHeader || '').replace(/^R\.?\s*No\.?[:.\s]*/i, '').trim() || indentRefHeader;
-      const wardRefDetails = `${wardLine} • ${cleanRNo} (${currentAutoQuarterKey} – ${getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)})`;
+      const wardRefDetails = `${cleanRNo} (${currentAutoQuarterKey} – ${getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)})`;
       const resolvedFromLine1 = resolvedIndentFromLines.line1;
       const resolvedFromLine2 = resolvedIndentFromLines.line2;
       const resolvedFromLine3 = resolvedIndentFromLines.line3;
@@ -15652,7 +15652,7 @@ export default function ETenderSystemPage() {
           /* ── SUB-VIEWS WHEN ANY CARD BUTTON IS CLICKED ── */
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', border: '1px solid #cbd5e1', padding: '1.5rem', boxShadow: '0 4px 16px rgba(0,0,0,0.06)' }}>
             {/* Top Sub-navigation Bar (Removed for WARD_MO as requested; keeping only Hospital Header & Tabs) */}
-            {activeView !== 'WARD_MO' && (
+            {!(activeView === 'WARD_MO' || activeView === 'PHARMACIST') && (
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: activeView === 'TENDER_ASST' ? 'flex-start' : 'space-between', gap: '0.75rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '0.85rem', marginBottom: '1rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <button
@@ -29288,7 +29288,7 @@ export default function ETenderSystemPage() {
             })()}
 
             {/* 4B. CHIEF PHARMACIST DASHBOARD (STAGE 2: WARD MEDICAL OFFICER -> CHIEF PHARMACIST -> TENDER ASSISTANT) */}
-            {activeView === 'PHARMACIST' && (() => {
+            {false && activeView === 'PHARMACIST' && (() => {
               const cpAllRecords = (tenders || []).filter(
                 (t) =>
                   t &&
@@ -29583,7 +29583,7 @@ export default function ETenderSystemPage() {
                 </div>
               );
             })()}
-            {activeView === 'PHARMACIST' && cpActiveTab === 'RECEIVED_LETTERS' && !activeTender && (
+            {activeView === 'PHARMACIST' && !activeTender && (
               <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '2rem', textAlign: 'center' }}>
                 <h3 style={{ margin: '0 0 0.5rem', color: '#0b3558', fontWeight: '800' }}>
                   தற்போது Chief Pharmacist சரிபார்ப்புக்கு எந்தப் பதிவும் நிலுவையில் இல்லை.
@@ -29609,7 +29609,7 @@ export default function ETenderSystemPage() {
                 </button>
               </div>
             )}
-            {activeView === 'PHARMACIST' && cpActiveTab === 'RECEIVED_LETTERS' && activeTender && (() => {
+            {activeView === 'PHARMACIST' && activeTender && (() => {
               const wmoLetter = getOfficialLetterDetails(activeTender.category, activeTender.items);
               const refNumberDisplay = activeTender.originalRefNo || activeTender.tenderFileNo;
               const isPharmacistStageLocked =
