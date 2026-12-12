@@ -1129,17 +1129,21 @@ export default function ETenderSystemPage() {
   // Global F3 Keyboard Shortcut: Activate Drug Code input immediately in Requirement Entry (cursor only, no auto-select)
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.key === 'F3' && activeView === 'WARD_MO') {
+      if ((e.key === 'F3' || e.code === 'F3' || e.keyCode === 114) && wmoQuickDrugCodeRef.current) {
         e.preventDefault();
-        if (wmoQuickDrugCodeRef.current) {
-          wmoQuickDrugCodeRef.current.focus();
-          wmoQuickDrugCodeRef.current.select();
-        }
+        e.stopPropagation();
+        const el = wmoQuickDrugCodeRef.current;
+        el.focus();
+        el.select();
+        requestAnimationFrame(() => {
+          el.focus();
+          el.select();
+        });
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeView]);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, []);
   const [indentSelectedPreviewItem, setIndentSelectedPreviewItem] = useState(null);
   const [indentPreviewQty, setIndentPreviewQty] = useState('');
   const [indentPreviewRemarks, setIndentPreviewRemarks] = useState('');
@@ -17255,6 +17259,13 @@ export default function ETenderSystemPage() {
                                         setIndentSearchDropdownOpen(true);
                                       }}
                                       onKeyDown={(e) => {
+                                        if (e.key === 'F3' || e.code === 'F3' || e.keyCode === 114) {
+                                          e.preventDefault();
+                                          e.stopPropagation();
+                                          wmoQuickDrugCodeRef.current?.focus();
+                                          wmoQuickDrugCodeRef.current?.select();
+                                          return;
+                                        }
                                         if (e.key === 'Escape') {
                                           setIndentSearchDropdownOpen(false);
                                           return;
