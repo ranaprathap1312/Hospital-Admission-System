@@ -6663,6 +6663,176 @@ export default async function handler(req, res) {
         await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS next_field_${nf} TEXT DEFAULT '';`);
       }
 
+      const action = String(req.query.action || req.body?.action || '').trim().toLowerCase();
+      if (action === 'temporary_list' || action === 'temporary_issue' || action === 'temporary_return') {
+        await safeExec(
+          db,
+          `CREATE TABLE IF NOT EXISTS record_room_temporary_registers (
+            id BIGSERIAL PRIMARY KEY,
+            transaction_id VARCHAR(64) UNIQUE NOT NULL,
+            register_record_id VARCHAR(64) DEFAULT '',
+            register_name VARCHAR(500) NOT NULL,
+            reference_no VARCHAR(120) NOT NULL,
+            number_of_registers INTEGER DEFAULT 1,
+            receiver_name VARCHAR(255) NOT NULL,
+            receiver_designation VARCHAR(255) DEFAULT '',
+            receiver_address TEXT DEFAULT '',
+            receiver_institution TEXT DEFAULT '',
+            issue_date VARCHAR(32) NOT NULL,
+            expected_return_date VARCHAR(32) NOT NULL,
+            max_temp_days INTEGER DEFAULT 2,
+            issued_by VARCHAR(255) NOT NULL,
+            issued_by_designation VARCHAR(255) DEFAULT '',
+            issued_by_office TEXT DEFAULT '',
+            issued_at VARCHAR(64) NOT NULL,
+            returned_by VARCHAR(255) DEFAULT '',
+            received_by VARCHAR(255) DEFAULT '',
+            returned_at VARCHAR(64) DEFAULT '',
+            return_remarks TEXT DEFAULT '',
+            status VARCHAR(32) DEFAULT 'Issued',
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+          );`
+        );
+        await safeExec(
+          db,
+          `CREATE TABLE IF NOT EXISTS record_room_temporary_audit (
+            id BIGSERIAL PRIMARY KEY,
+            transaction_id VARCHAR(64) NOT NULL,
+            action VARCHAR(64) NOT NULL,
+            actor_name VARCHAR(255) DEFAULT '',
+            actor_designation VARCHAR(255) DEFAULT '',
+            details TEXT DEFAULT '',
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+          );`
+        );
+
+        const mapTempRow = (r) => ({
+          id: Number(r.id),
+          transactionId: r.transaction_id || '',
+          registerRecordId: r.register_record_id || '',
+          registerName: r.register_name || '',
+          referenceNo: r.reference_no || '',
+          numberOfRegisters: Number(r.number_of_registers) || 1,
+          receiverName: r.receiver_name || '',
+          receiverDesignation: r.receiver_designation || '',
+          receiverAddress: r.receiver_address || '',
+          receiverInstitution: r.receiver_institution || '',
+          issueDate: r.issue_date || '',
+          expectedReturnDate: r.expected_return_date || '',
+          maxTempDays: Number(r.max_temp_days) || 2,
+          issuedBy: r.issued_by || '',
+          issuedByDesignation: r.issued_by_designation || '',
+          issuedByOffice: r.issued_by_office || '',
+          issuedAt: r.issued_at || '',
+          returnedBy: r.returned_by || '',
+          receivedBy: r.received_by || '',
+          returnedAt: r.returned_at || '',
+          returnRemarks: r.return_remarks || '',
+          status: r.status || 'Issued',
+        });
+
+        if (req.method === 'GET' && action === 'temporary_list') {
+          const tRes = await db.query(`SELECT * FROM record_room_temporary_registers ORDER BY id DESC`);
+          const aRes = await db.query(`SELECT * FROM record_room_temporary_audit ORDER BY id DESC LIMIT 200`);
+          return res.status(200).json({
+            records: (tRes.rows || []).map(mapTempRow),
+            audit: (aRes.rows || []).map((a) => ({
+              id: Number(a.id),
+              transactionId: a.transaction_id,
+              action: a.action,
+              actorName: a.actor_name,
+              actorDesignation: a.actor_designation,
+              details: a.details,
+              createdAt: a.created_at,
+            })),
+          });
+        }
+
+        if (req.method === 'POST' && action === 'temporary_issue') {
+          const b = req.body || {};
+          const refNo = String(b.referenceNo || '').trim();
+          const activeDup = await db.query(
+            `SELECT transaction_id FROM record_room_temporary_registers WHERE LOWER(TRIM(reference_no)) = LOWER(TRIM($1)) AND status != 'Returned' LIMIT 1`,
+            [refNo]
+          );
+          if (activeDup.rows && activeDup.rows.length > 0) {
+            return res.status(409).json({
+              error: `Register ${refNo} is already issued out (Transaction ${activeDup.rows[0].transaction_id}). Return it before issuing again.`,
+            });
+          }
+          const txId = String(b.transactionId || `TMP-${Date.now()}`).trim();
+          const ins = await db.query(
+            `INSERT INTO record_room_temporary_registers (
+              transaction_id, register_record_id, register_name, reference_no, number_of_registers,
+              receiver_name, receiver_designation, receiver_address, receiver_institution,
+              issue_date, expected_return_date, max_temp_days,
+              issued_by, issued_by_designation, issued_by_office, issued_at, status
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'Issued') RETURNING *`,
+            [
+              txId,
+              String(b.registerRecordId || ''),
+              String(b.registerName || ''),
+              refNo,
+              Number(b.numberOfRegisters) || 1,
+              String(b.receiverName || ''),
+              String(b.receiverDesignation || ''),
+              String(b.receiverAddress || ''),
+              String(b.receiverInstitution || ''),
+              String(b.issueDate || ''),
+              String(b.expectedReturnDate || ''),
+              2,
+              String(b.issuedBy || ''),
+              String(b.issuedByDesignation || ''),
+              String(b.issuedByOffice || ''),
+              String(b.issuedAt || ''),
+            ]
+          );
+          await db.query(
+            `INSERT INTO record_room_temporary_audit (transaction_id, action, actor_name, actor_designation, details) VALUES ($1,$2,$3,$4,$5)`,
+            [
+              txId,
+              'TEMPORARY_ISSUE',
+              String(b.issuedBy || ''),
+              String(b.issuedByDesignation || ''),
+              `Issued ${refNo} (${b.registerName || ''}) to ${b.receiverName || ''} (${b.receiverDesignation || ''}). Expected Return: ${b.expectedReturnDate || ''}`,
+            ]
+          );
+          return res.status(200).json({ record: mapTempRow(ins.rows[0]) });
+        }
+
+        if (req.method === 'POST' && action === 'temporary_return') {
+          const b = req.body || {};
+          const txId = String(b.transactionId || '').trim();
+          const upd = await db.query(
+            `UPDATE record_room_temporary_registers
+             SET returned_by = $1, received_by = $2, returned_at = $3, return_remarks = $4, status = 'Returned', updated_at = CURRENT_TIMESTAMP
+             WHERE transaction_id = $5 RETURNING *`,
+            [
+              String(b.returnedBy || ''),
+              String(b.receivedBy || ''),
+              String(b.returnedAt || ''),
+              String(b.returnRemarks || ''),
+              txId,
+            ]
+          );
+          if (!upd.rows || upd.rows.length === 0) {
+            return res.status(404).json({ error: 'Transaction not found' });
+          }
+          await db.query(
+            `INSERT INTO record_room_temporary_audit (transaction_id, action, actor_name, actor_designation, details) VALUES ($1,$2,$3,$4,$5)`,
+            [
+              txId,
+              'TEMPORARY_RETURN',
+              String(b.receivedBy || ''),
+              'Record Room Officer',
+              `Returned by ${b.returnedBy || ''}, received by ${b.receivedBy || ''} at ${b.returnedAt || ''}. Remarks: ${b.returnRemarks || 'OK'}`,
+            ]
+          );
+          return res.status(200).json({ record: mapTempRow(upd.rows[0]) });
+        }
+      }
+
       if (req.method === 'GET') {
         const format = String(req.query.format || '').toLowerCase();
         const result = await db.query(

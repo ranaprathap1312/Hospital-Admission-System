@@ -264,6 +264,344 @@ const RecordRoomDashboard = () => {
   const [rackEntry, setRackEntry] = useState({ boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
   const [savingRack, setSavingRack] = useState(false);
   const [viewingRecord, setViewingRecord] = useState(null);
+
+  // Temporary Received & Issued Register Management (Max 2 Days + Issue Letter + Return + Report + Excel + Audit)
+  const TEMP_STORAGE_KEY = 'ghvdm_rr_temp_registers_v1';
+  const TEMP_AUDIT_KEY = 'ghvdm_rr_temp_audit_v1';
+  const [tempTransactions, setTempTransactions] = useState(() => {
+    try {
+      const raw = localStorage.getItem(TEMP_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [tempAuditList, setTempAuditList] = useState(() => {
+    try {
+      const raw = localStorage.getItem(TEMP_AUDIT_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [tempIssueModalOpen, setTempIssueModalOpen] = useState(false);
+  const [tempReturnTarget, setTempReturnTarget] = useState(null);
+  const [tempLetterModalTx, setTempLetterModalTx] = useState(null);
+  const [tempSaving, setTempSaving] = useState(false);
+
+  const getTodayIso = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const addDaysIso = (isoStr, days) => {
+    const d = new Date(isoStr || getTodayIso());
+    if (isNaN(d.getTime())) return getTodayIso();
+    d.setDate(d.getDate() + days);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const formatNowIstStamp = () => {
+    const d = new Date();
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} ${d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}`;
+  };
+
+  const [tempIssueForm, setTempIssueForm] = useState(() => {
+    const today = getTodayIso();
+    return {
+      receiverName: '',
+      receiverDesignation: '',
+      receiverAddress: '',
+      receiverInstitution: '',
+      registerRecordId: '',
+      registerName: '',
+      referenceNo: '',
+      numberOfRegisters: 1,
+      issueDate: today,
+      expectedReturnDate: addDaysIso(today, 2),
+      issuedBy: localStorage.getItem('recordRoomName') || 'Record Room Officer',
+      issuedByDesignation: localStorage.getItem('recordRoomRole') || 'Record Clerk',
+      issuedByOffice: 'Record Room, Government Hospital, Virudhachalam',
+    };
+  });
+  const [tempReturnForm, setTempReturnForm] = useState({
+    returnedBy: '',
+    receivedBy: localStorage.getItem('recordRoomName') || 'Record Room Officer',
+    returnRemarks: '',
+  });
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/record-room-inventory?action=temporary_list`);
+        if (res.ok) {
+          const data = await res.json();
+          if (mounted && Array.isArray(data.records)) {
+            setTempTransactions(data.records);
+            localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(data.records));
+          }
+          if (mounted && Array.isArray(data.audit)) {
+            setTempAuditList(data.audit);
+            localStorage.setItem(TEMP_AUDIT_KEY, JSON.stringify(data.audit));
+          }
+        }
+      } catch {}
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const computeTempStatus = (tx) => {
+    if (!tx) return 'Issued';
+    if (String(tx.status || '').toLowerCase() === 'returned') return 'Returned';
+    const todayIso = getTodayIso();
+    const exp = String(tx.expectedReturnDate || '');
+    if (exp && todayIso > exp) return 'Overdue';
+    if (exp && todayIso === exp) return 'Pending Return';
+    return 'Issued';
+  };
+
+  const activeTempOutList = useMemo(
+    () => tempTransactions.filter((tx) => String(tx.status || '').toLowerCase() !== 'returned'),
+    [tempTransactions]
+  );
+  const totalTempOutCount = useMemo(
+    () => activeTempOutList.reduce((sum, tx) => sum + (Number(tx.numberOfRegisters) || 1), 0),
+    [activeTempOutList]
+  );
+
+  const openTempIssueForm = (prefillRow = null) => {
+    const today = getTodayIso();
+    const refVal = prefillRow ? (prefillRow.autoNo || prefillRow.refNo || '') : '';
+    setTempIssueForm({
+      receiverName: '',
+      receiverDesignation: '',
+      receiverAddress: '',
+      receiverInstitution: '',
+      registerRecordId: prefillRow ? String(prefillRow.id || '') : '',
+      registerName: prefillRow ? (prefillRow.registerName || '') : '',
+      referenceNo: refVal,
+      numberOfRegisters: 1,
+      issueDate: today,
+      expectedReturnDate: addDaysIso(today, 2),
+      issuedBy: localStorage.getItem('recordRoomName') || 'Record Room Officer',
+      issuedByDesignation: localStorage.getItem('recordRoomRole') || 'Record Clerk',
+      issuedByOffice: 'Record Room, Government Hospital, Virudhachalam',
+    });
+    setTempIssueModalOpen(true);
+  };
+
+  const handleSubmitTempIssue = async (e) => {
+    e.preventDefault();
+    const refClean = String(tempIssueForm.referenceNo || '').trim();
+    if (!refClean || !tempIssueForm.registerName.trim() || !tempIssueForm.receiverName.trim() || !tempIssueForm.issuedBy.trim()) {
+      showToast('error', 'தயவுசெய்து Receiver Name, Register Name, Reference Number மற்றும் Issued By விவரங்களை உள்ளிடவும்.');
+      return;
+    }
+    const alreadyOut = tempTransactions.find(
+      (tx) => String(tx.status || '').toLowerCase() !== 'returned' && String(tx.referenceNo || '').trim().toLowerCase() === refClean.toLowerCase()
+    );
+    if (alreadyOut) {
+      showToast('error', `Register ${refClean} ஏற்கனவே தற்காலிகமாக வழங்கப்பட்டுள்ளது (${alreadyOut.receiverName}). திரும்பப் பெற்ற பிறகே மீண்டும் வழங்க முடியும்.`);
+      return;
+    }
+    const d1 = new Date(tempIssueForm.issueDate);
+    const d2 = new Date(tempIssueForm.expectedReturnDate);
+    const diffDays = Math.round((d2 - d1) / (1000 * 60 * 60 * 24));
+    if (isNaN(diffDays) || diffDays < 0 || diffDays > 2) {
+      showToast('error', 'அதிகபட்ச தற்காலிக காலம் 2 நாட்கள் மட்டுமே (Maximum Temporary Period: 2 Days).');
+      return;
+    }
+    const txId = `TMP-${Date.now()}`;
+    const issuedAt = formatNowIstStamp();
+    const payload = {
+      ...tempIssueForm,
+      referenceNo: refClean,
+      transactionId: txId,
+      issuedAt,
+      maxTempDays: 2,
+      status: 'Issued',
+    };
+    setTempSaving(true);
+    try {
+      let savedRec = payload;
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/record-room-inventory?action=temporary_issue`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.status === 409) {
+          const errData = await res.json();
+          showToast('error', errData.error || 'Register already issued out.');
+          setTempSaving(false);
+          return;
+        }
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.record) savedRec = data.record;
+        }
+      } catch {}
+      const nextTx = [savedRec, ...tempTransactions];
+      setTempTransactions(nextTx);
+      localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(nextTx));
+      const auditEntry = {
+        id: Date.now(),
+        transactionId: txId,
+        action: 'TEMPORARY_ISSUE',
+        actorName: payload.issuedBy,
+        actorDesignation: payload.issuedByDesignation,
+        details: `Issued ${refClean} (${payload.registerName}) to ${payload.receiverName} (${payload.receiverDesignation}). Return by ${formatDateDMY(payload.expectedReturnDate)}`,
+        createdAt: issuedAt,
+      };
+      const nextAudit = [auditEntry, ...tempAuditList];
+      setTempAuditList(nextAudit);
+      localStorage.setItem(TEMP_AUDIT_KEY, JSON.stringify(nextAudit));
+      logAudit('TEMP_REGISTER_ISSUE', auditEntry.details);
+      setTempIssueModalOpen(false);
+      setTempLetterModalTx(savedRec);
+      showToast('success', `✓ Temporary Register Issued (${txId}) — Issue Letter தயாராக உள்ளது.`);
+    } finally {
+      setTempSaving(false);
+    }
+  };
+
+  const handleSubmitTempReturn = async (e) => {
+    e.preventDefault();
+    if (!tempReturnTarget) return;
+    if (!tempReturnForm.returnedBy.trim() || !tempReturnForm.receivedBy.trim()) {
+      showToast('error', 'Returned By மற்றும் Received By பெயர்களை உள்ளிடவும்.');
+      return;
+    }
+    const returnedAt = formatNowIstStamp();
+    const payload = {
+      transactionId: tempReturnTarget.transactionId,
+      returnedBy: tempReturnForm.returnedBy.trim(),
+      receivedBy: tempReturnForm.receivedBy.trim(),
+      returnedAt,
+      returnRemarks: tempReturnForm.returnRemarks.trim() || 'Returned in good condition',
+    };
+    setTempSaving(true);
+    try {
+      try {
+        await fetch(`${API_BASE_URL}/api/record-room-inventory?action=temporary_return`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+      } catch {}
+      const nextTx = tempTransactions.map((tx) =>
+        tx.transactionId === tempReturnTarget.transactionId
+          ? { ...tx, ...payload, status: 'Returned' }
+          : tx
+      );
+      setTempTransactions(nextTx);
+      localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(nextTx));
+      const auditEntry = {
+        id: Date.now(),
+        transactionId: tempReturnTarget.transactionId,
+        action: 'TEMPORARY_RETURN',
+        actorName: payload.receivedBy,
+        actorDesignation: 'Record Room Officer',
+        details: `Returned ${tempReturnTarget.referenceNo} by ${payload.returnedBy}, received by ${payload.receivedBy} at ${returnedAt}`,
+        createdAt: returnedAt,
+      };
+      const nextAudit = [auditEntry, ...tempAuditList];
+      setTempAuditList(nextAudit);
+      localStorage.setItem(TEMP_AUDIT_KEY, JSON.stringify(nextAudit));
+      logAudit('TEMP_REGISTER_RETURN', auditEntry.details);
+      setTempReturnTarget(null);
+      showToast('success', `✓ Register ${tempReturnTarget.referenceNo} திரும்பப் பெறப்பட்டது (Available Status).`);
+    } finally {
+      setTempSaving(false);
+    }
+  };
+
+  const handleDownloadTempExcel = () => {
+    if (!tempTransactions || tempTransactions.length === 0) {
+      showToast('error', 'Download செய்ய Temporary Register பதிவுகள் இல்லை.');
+      return;
+    }
+    const rows = tempTransactions.map((tx, idx) => ({
+      'Sl. No.': idx + 1,
+      'Transaction ID': tx.transactionId,
+      'Register Name': tx.registerName,
+      'Reference Number': tx.referenceNo,
+      'Receiver Name': tx.receiverName,
+      'Designation': tx.receiverDesignation,
+      'Institution / Department': tx.receiverInstitution,
+      'Number of Registers': Number(tx.numberOfRegisters) || 1,
+      'Issued Date': formatDateDMY(tx.issueDate),
+      'Expected Return Date': formatDateDMY(tx.expectedReturnDate),
+      'Returned Date': tx.returnedAt || '—',
+      'Issued By': tx.issuedBy,
+      'Received By': tx.receivedBy || '—',
+      'Status': computeTempStatus(tx),
+      'Return Remarks': tx.returnRemarks || '',
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Temporary Registers');
+    XLSX.writeFile(wb, `GHVDM_Temporary_Register_Report_${getTodayIso()}.xlsx`);
+    showToast('success', `✓ Temporary Register Report Excel (${rows.length} rows) Downloaded.`);
+  };
+
+  const printTempIssueLetter = (tx) => {
+    if (!tx) return;
+    const win = window.open('', '_blank', 'width=900,height=800');
+    if (!win) {
+      showToast('error', 'Popup blocked. Please allow popups to print/save PDF.');
+      return;
+    }
+    win.document.write(`<!DOCTYPE html><html><head><title>Temporary Register Issue Letter - ${tx.referenceNo}</title>
+      <style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; padding: 28px; color: #0f172a; }
+        .box { max-width: 780px; margin: 0 auto; border: 2.5px solid #1e3a8a; padding: 26px; border-radius: 8px; }
+        .hdr { text-align: center; border-bottom: 2px solid #1e3a8a; padding-bottom: 12px; margin-bottom: 16px; }
+        .hdr h1 { margin: 0; font-size: 20px; color: #0f1e4a; }
+        .hdr h2 { margin: 4px 0 0; font-size: 14px; color: #7a0c3b; }
+        .meta { display: flex; justify-content: space-between; font-weight: 800; font-size: 13px; margin-bottom: 14px; background: #f8fafc; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; }
+        table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 13px; }
+        th, td { border: 1px solid #94a3b8; padding: 8px 10px; text-align: left; }
+        th { background: #eff6ff; color: #1e3a8a; width: 34%; }
+        .sigs { display: flex; justify-content: space-between; margin-top: 48px; font-size: 13px; font-weight: 800; }
+        .sig-box { text-align: center; min-width: 210px; }
+        .sig-line { border-top: 1.5px solid #0f172a; padding-top: 6px; margin-top: 38px; }
+        @media print { .no-print { display: none; } }
+      </style></head><body>
+      <div class="no-print" style="text-align:right; margin-bottom:12px;">
+        <button onclick="window.print()" style="background:#1d4ed8;color:#fff;border:none;padding:8px 18px;border-radius:6px;font-weight:800;cursor:pointer;">Print / Save PDF</button>
+      </div>
+      <div class="box">
+        <div class="hdr">
+          <h1>GOVERNMENT HOSPITAL, VIRUDHACHALAM</h1>
+          <h2>RECORD ROOM — TEMPORARY REGISTER ISSUE LETTER (தற்காலிக பதிவேடு வழங்கல் கடிதம்)</h2>
+        </div>
+        <div class="meta">
+          <span>Transaction ID: ${tx.transactionId}</span>
+          <span>Issued Date &amp; Time: ${tx.issuedAt || formatDateDMY(tx.issueDate)}</span>
+        </div>
+        <table>
+          <tr><th>Receiver Name &amp; Designation</th><td><strong>${tx.receiverName}</strong> (${tx.receiverDesignation || '—'})</td></tr>
+          <tr><th>Receiver Address</th><td>${tx.receiverAddress || '—'}</td></tr>
+          <tr><th>Institution / Department</th><td>${tx.receiverInstitution || '—'}</td></tr>
+          <tr><th>Register Name</th><td><strong>${tx.registerName}</strong></td></tr>
+          <tr><th>Register Reference Number</th><td><strong>${tx.referenceNo}</strong></td></tr>
+          <tr><th>Number of Registers</th><td>${Number(tx.numberOfRegisters) || 1}</td></tr>
+          <tr><th>Issue Date</th><td>${formatDateDMY(tx.issueDate)}</td></tr>
+          <tr><th>Expected Return Date (Max 2 Days)</th><td style="color:#b91c1c;font-weight:900;">${formatDateDMY(tx.expectedReturnDate)}</td></tr>
+          <tr><th>Issued By Officer</th><td>${tx.issuedBy} (${tx.issuedByDesignation || 'Record Room'})<br/>${tx.issuedByOffice || ''}</td></tr>
+        </table>
+        <p style="font-size:13px;line-height:1.6;">
+          The above-mentioned Register(s) is/are issued temporarily for official reference for a maximum period of <strong>2 days</strong>. The receiver undertakes to return the register(s) safely to the Record Room on or before <strong>${formatDateDMY(tx.expectedReturnDate)}</strong>.
+        </p>
+        <div class="sigs">
+          <div class="sig-box"><div class="sig-line">Signature of Receiver<br/>${tx.receiverName} (${tx.receiverDesignation || ''})</div></div>
+          <div class="sig-box"><div class="sig-line">Issued By (Record Room Officer)<br/>${tx.issuedBy} (${tx.issuedByDesignation || ''})</div></div>
+        </div>
+      </div></body></html>`);
+    win.document.close();
+  };
   const rrBoxInputRef = useRef(null);
   const rrRackInputRef = useRef(null);
   const rrShelfInputRef = useRef(null);
@@ -1446,6 +1784,7 @@ const RecordRoomDashboard = () => {
 
               {/* CARD 2: Registered Records – List (17-Column Table — Shown in Search Register tab only) */}
               {activeTab === 'SEARCH' && (
+              <>
               <section
                 style={{
                   backgroundColor: '#ffffff',
@@ -1481,25 +1820,59 @@ const RecordRoomDashboard = () => {
                     </div>
                   </div>
 
-                  <div style={{ position: 'relative', width: '340px', maxWidth: '100%' }}>
-                    <Search size={15} style={{ position: 'absolute', left: '0.7rem', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-                      placeholder="Search by Auto No / Department / Register / Rack..."
-                      style={{
-                        width: '100%',
-                        padding: '0.45rem 0.75rem 0.45rem 2.1rem',
-                        borderRadius: '0.45rem',
-                        border: '1.5px solid #93c5fd',
-                        fontSize: '0.84rem',
-                        fontWeight: 600,
-                        color: '#0f172a',
-                        backgroundColor: '#ffffff',
-                        boxSizing: 'border-box'
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => openTempIssueForm()}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.85rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#b45309', color: '#ffffff', fontWeight: 900, fontSize: '0.78rem', cursor: 'pointer', boxShadow: '0 2px 6px rgba(180,83,9,0.3)' }}
+                    >
+                      <Plus size={14} /> Temporary Register Issued
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activeTempOutList.length === 0) {
+                          showToast('success', 'தற்போது திரும்பப் பெற வேண்டிய Temporary Registers எதுவும் இல்லை.');
+                          return;
+                        }
+                        setTempReturnTarget(activeTempOutList[0]);
+                        setTempReturnForm({
+                          returnedBy: activeTempOutList[0].receiverName || '',
+                          receivedBy: localStorage.getItem('recordRoomName') || 'Record Room Officer',
+                          returnRemarks: '',
+                        });
                       }}
-                    />
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.85rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 900, fontSize: '0.78rem', cursor: 'pointer', boxShadow: '0 2px 6px rgba(21,128,61,0.3)' }}
+                    >
+                      <RotateCcw size={14} /> Temporary Register Received ({activeTempOutList.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadTempExcel}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.85rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#0f766e', color: '#ffffff', fontWeight: 900, fontSize: '0.78rem', cursor: 'pointer' }}
+                    >
+                      <FileSpreadsheet size={14} /> Download Excel
+                    </button>
+                    <div style={{ position: 'relative', width: '280px', maxWidth: '100%' }}>
+                      <Search size={15} style={{ position: 'absolute', left: '0.7rem', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+                        placeholder="Search by Auto No / Department / Register / Rack..."
+                        style={{
+                          width: '100%',
+                          padding: '0.45rem 0.75rem 0.45rem 2.1rem',
+                          borderRadius: '0.45rem',
+                          border: '1.5px solid #93c5fd',
+                          fontSize: '0.84rem',
+                          fontWeight: 600,
+                          color: '#0f172a',
+                          backgroundColor: '#ffffff',
+                          boxSizing: 'border-box'
+                        }}
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -1740,6 +2113,379 @@ const RecordRoomDashboard = () => {
                   </div>
                 </div>
               </section>
+
+              {/* CARD 3: TEMPORARY RECEIVED & ISSUED REGISTER REPORT + COUNT + AUDIT TRAIL */}
+              <section
+                style={{
+                  backgroundColor: '#ffffff',
+                  borderRadius: '0.85rem',
+                  border: '2px solid #f59e0b',
+                  overflow: 'hidden',
+                  boxShadow: '0 10px 25px rgba(0, 0, 0, 0.18)',
+                  marginTop: '1rem',
+                }}
+              >
+                <div
+                  style={{
+                    background: 'linear-gradient(90deg, #fffbeb 0%, #fef3c7 100%)',
+                    borderBottom: '1.5px solid #fde68a',
+                    padding: '0.75rem 1.1rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '0.75rem',
+                  }}
+                >
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 900, color: '#78350f' }}>
+                      Temporary Register Received &amp; Issued — Report (அதிகபட்சம் 2 நாட்கள்)
+                    </h3>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#92400e', marginTop: '2px' }}>
+                      Total Registered: <strong>{entries.length}</strong> | Currently Out (Issued): <strong style={{ color: '#b91c1c' }}>{totalTempOutCount}</strong> | Available: <strong style={{ color: '#15803d' }}>{Math.max(0, entries.length - totalTempOutCount)}</strong> | Returned History: <strong>{tempTransactions.filter((t) => String(t.status || '').toLowerCase() === 'returned').length}</strong>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => openTempIssueForm()}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.9rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#b45309', color: '#ffffff', fontWeight: 900, fontSize: '0.78rem', cursor: 'pointer' }}
+                    >
+                      <Plus size={14} /> + New Temporary Issue
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadTempExcel}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.9rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#0f766e', color: '#ffffff', fontWeight: 900, fontSize: '0.78rem', cursor: 'pointer' }}
+                    >
+                      <FileSpreadsheet size={14} /> Download Excel (.xlsx)
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.79rem', minWidth: '1200px' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#0f294a', color: '#ffffff', textAlign: 'left' }}>
+                        {[
+                          'Sl. No.',
+                          'Register Name',
+                          'Reference Number',
+                          'Receiver Name',
+                          'Designation',
+                          'Number of Registers',
+                          'Issued Date',
+                          'Expected Return Date',
+                          'Returned Date',
+                          'Issued By',
+                          'Received By',
+                          'Status',
+                          'Action',
+                        ].map((h) => (
+                          <th key={h} style={{ padding: '0.58rem 0.65rem', border: '1px solid #1e3a5f', fontWeight: 800, whiteSpace: 'nowrap' }}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {tempTransactions.length === 0 ? (
+                        <tr>
+                          <td colSpan={13} style={{ padding: '1.25rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                            Temporary Register Issued பதிவுகள் எதுவும் இல்லை. மேலே உள்ள &quot;Temporary Register Issued&quot; பட்டனை Click செய்து பதிவு செய்யவும்.
+                          </td>
+                        </tr>
+                      ) : (
+                        tempTransactions.map((tx, idx) => {
+                          const st = computeTempStatus(tx);
+                          const stColor =
+                            st === 'Returned'
+                              ? { bg: '#dcfce7', text: '#15803d', border: '#86efac' }
+                              : st === 'Overdue'
+                              ? { bg: '#fee2e2', text: '#b91c1c', border: '#fca5a5' }
+                              : st === 'Pending Return'
+                              ? { bg: '#fef3c7', text: '#b45309', border: '#fcd34d' }
+                              : { bg: '#dbeafe', text: '#1d4ed8', border: '#93c5fd' };
+                          return (
+                            <tr key={tx.transactionId || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 800 }}>{idx + 1}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#0f172a' }}>{tx.registerName}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 900, color: '#1d4ed8', whiteSpace: 'nowrap' }}>{tx.referenceNo}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 800 }}>{tx.receiverName}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{tx.receiverDesignation || '—'}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 900 }}>{Number(tx.numberOfRegisters) || 1}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDateDMY(tx.issueDate)}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#b45309', whiteSpace: 'nowrap' }}>{formatDateDMY(tx.expectedReturnDate)}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 700, whiteSpace: 'nowrap' }}>{tx.returnedAt || '—'}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{tx.issuedBy}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{tx.receivedBy || '—'}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>
+                                <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: '999px', fontWeight: 900, fontSize: '0.73rem', backgroundColor: stColor.bg, color: stColor.text, border: `1px solid ${stColor.border}` }}>
+                                  {st}
+                                </span>
+                              </td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>
+                                <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setTempLetterModalTx(tx)}
+                                    style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '0.35rem', padding: '0.3rem 0.6rem', fontSize: '0.73rem', fontWeight: 800, cursor: 'pointer' }}
+                                  >
+                                    📄 Letter
+                                  </button>
+                                  {st !== 'Returned' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setTempReturnTarget(tx);
+                                        setTempReturnForm({
+                                          returnedBy: tx.receiverName || '',
+                                          receivedBy: localStorage.getItem('recordRoomName') || 'Record Room Officer',
+                                          returnRemarks: '',
+                                        });
+                                      }}
+                                      style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '0.35rem', padding: '0.3rem 0.6rem', fontSize: '0.73rem', fontWeight: 800, cursor: 'pointer' }}
+                                    >
+                                      ↩ Return
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {tempAuditList.length > 0 && (
+                  <div style={{ padding: '0.75rem 1.1rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
+                    <div style={{ fontSize: '0.8rem', fontWeight: 900, color: '#0f294a', marginBottom: '0.4rem' }}>
+                      Temporary Register Audit Trail ({tempAuditList.length})
+                    </div>
+                    <div style={{ maxHeight: '140px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.75rem' }}>
+                      {tempAuditList.slice(0, 30).map((a, idx) => (
+                        <div key={a.id || idx} style={{ padding: '0.35rem 0.6rem', backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '0.35rem', display: 'flex', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
+                          <span><strong>[{a.transactionId}] {a.action}</strong> — {a.details}</span>
+                          <span style={{ color: '#64748b', fontWeight: 700 }}>{a.actorName} • {String(a.createdAt || '')}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              {/* MODAL 1: TEMPORARY RECEIVED & ISSUED ENTRY FORM */}
+              {tempIssueModalOpen && (
+                <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, zIndex: 100030, backgroundColor: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                  <form onSubmit={handleSubmitTempIssue} style={{ width: '100%', maxWidth: '760px', backgroundColor: '#ffffff', borderRadius: '0.9rem', border: '2px solid #b45309', overflow: 'hidden', boxShadow: '0 24px 55px rgba(15,23,42,0.35)' }}>
+                    <div style={{ background: 'linear-gradient(135deg, #78350f 0%, #b45309 100%)', color: '#ffffff', padding: '0.85rem 1.2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontWeight: 900, fontSize: '1rem' }}>Temporary Register Received &amp; Issued Entry Form (Max 2 Days)</span>
+                      <button type="button" onClick={() => setTempIssueModalOpen(false)} style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: '#fff', borderRadius: '0.35rem', padding: '0.25rem 0.5rem', cursor: 'pointer' }}><X size={18} /></button>
+                    </div>
+                    <div style={{ padding: '1rem 1.2rem', maxHeight: '74vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.9rem', fontSize: '0.82rem' }}>
+                      {/* A. RECEIVER DETAILS */}
+                      <div style={{ border: '1px solid #cbd5e1', borderRadius: '0.6rem', padding: '0.75rem', backgroundColor: '#f8fafc' }}>
+                        <div style={{ fontWeight: 900, color: '#1e3a8a', marginBottom: '0.5rem' }}>A. Receiver Details (பதிவேட்டைப் பெறுபவரின் விவரங்கள்)</div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.6rem' }}>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>1. Name *</label>
+                            <input required type="text" value={tempIssueForm.receiverName} onChange={(e) => setTempIssueForm((p) => ({ ...p, receiverName: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>2. Designation *</label>
+                            <input required type="text" value={tempIssueForm.receiverDesignation} onChange={(e) => setTempIssueForm((p) => ({ ...p, receiverDesignation: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>3. Full Address *</label>
+                            <input required type="text" value={tempIssueForm.receiverAddress} onChange={(e) => setTempIssueForm((p) => ({ ...p, receiverAddress: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>4. Institution / Department Address *</label>
+                            <input required type="text" value={tempIssueForm.receiverInstitution} onChange={(e) => setTempIssueForm((p) => ({ ...p, receiverInstitution: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* B. REGISTER DETAILS */}
+                      <div style={{ border: '1px solid #fcd34d', borderRadius: '0.6rem', padding: '0.75rem', backgroundColor: '#fffbeb' }}>
+                        <div style={{ fontWeight: 900, color: '#92400e', marginBottom: '0.5rem' }}>B. Register Details (பதிவேட்டு விவரங்கள்)</div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.6rem' }}>
+                          <div style={{ gridColumn: '1 / -1' }}>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>Select from Registered Master List (Optional Auto-Fill)</label>
+                            <select
+                              value={tempIssueForm.registerRecordId}
+                              onChange={(e) => {
+                                const rec = entries.find((x) => String(x.id) === e.target.value);
+                                if (rec) {
+                                  setTempIssueForm((p) => ({
+                                    ...p,
+                                    registerRecordId: String(rec.id),
+                                    registerName: rec.registerName || '',
+                                    referenceNo: rec.autoNo || rec.refNo || '',
+                                  }));
+                                }
+                              }}
+                              style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #d97706', backgroundColor: '#ffffff', fontWeight: 700 }}
+                            >
+                              <option value="">-- Select Registered Record --</option>
+                              {entries.map((r) => (
+                                <option key={r.id} value={r.id}>
+                                  {r.autoNo || r.refNo} — {r.registerName} ({r.department || r.departmentOrWard})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>5. Register Name *</label>
+                            <input required type="text" value={tempIssueForm.registerName} onChange={(e) => setTempIssueForm((p) => ({ ...p, registerName: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>6. Register Reference Number *</label>
+                            <input required type="text" value={tempIssueForm.referenceNo} onChange={(e) => setTempIssueForm((p) => ({ ...p, referenceNo: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>7. Number of Registers *</label>
+                            <input required type="number" min="1" value={tempIssueForm.numberOfRegisters} onChange={(e) => setTempIssueForm((p) => ({ ...p, numberOfRegisters: Math.max(1, Number(e.target.value || 1)) }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>8. Issue Date *</label>
+                            <input
+                              required
+                              type="date"
+                              value={tempIssueForm.issueDate}
+                              onChange={(e) => setTempIssueForm((p) => ({ ...p, issueDate: e.target.value, expectedReturnDate: addDaysIso(e.target.value, 2) }))}
+                              style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>9. Expected Return Date (Max 2 Days) *</label>
+                            <input
+                              required
+                              type="date"
+                              min={tempIssueForm.issueDate}
+                              max={addDaysIso(tempIssueForm.issueDate, 2)}
+                              value={tempIssueForm.expectedReturnDate}
+                              onChange={(e) => setTempIssueForm((p) => ({ ...p, expectedReturnDate: e.target.value }))}
+                              style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>10. Maximum Temporary Period</label>
+                            <input readOnly type="text" value="அதிகபட்சம் 2 நாட்கள் (Max 2 Days)" style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', fontWeight: 900, color: '#b91c1c', boxSizing: 'border-box' }} />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* C. ISSUED BY DETAILS */}
+                      <div style={{ border: '1px solid #a7f3d0', borderRadius: '0.6rem', padding: '0.75rem', backgroundColor: '#ecfdf5' }}>
+                        <div style={{ fontWeight: 900, color: '#065f46', marginBottom: '0.5rem' }}>C. Issued By Details (ஒப்படைத்த அலுவலரின் விவரங்கள்)</div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.6rem' }}>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>11. Issued By *</label>
+                            <input required type="text" value={tempIssueForm.issuedBy} onChange={(e) => setTempIssueForm((p) => ({ ...p, issuedBy: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>12. Designation *</label>
+                            <input required type="text" value={tempIssueForm.issuedByDesignation} onChange={(e) => setTempIssueForm((p) => ({ ...p, issuedByDesignation: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>13. Office Address *</label>
+                            <input required type="text" value={tempIssueForm.issuedByOffice} onChange={(e) => setTempIssueForm((p) => ({ ...p, issuedByOffice: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>14. Issued Date &amp; Time</label>
+                            <input readOnly type="text" value={formatNowIstStamp()} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', fontWeight: 700, boxSizing: 'border-box' }} />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ padding: '0.75rem 1.2rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+                      <button type="button" onClick={() => setTempIssueModalOpen(false)} style={{ padding: '0.5rem 1.1rem', borderRadius: '0.45rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, cursor: 'pointer' }}>Cancel</button>
+                      <button type="submit" disabled={tempSaving} style={{ padding: '0.5rem 1.25rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#b45309', color: '#ffffff', fontWeight: 900, cursor: 'pointer' }}>
+                        {tempSaving ? 'Saving...' : '✓ Save & Generate Temporary Issue Letter'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+
+              {/* MODAL 2: REGISTER RETURN CONFIRMATION */}
+              {tempReturnTarget && (
+                <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, zIndex: 100035, backgroundColor: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                  <form onSubmit={handleSubmitTempReturn} style={{ width: '100%', maxWidth: '500px', backgroundColor: '#ffffff', borderRadius: '0.9rem', border: '2px solid #15803d', overflow: 'hidden', boxShadow: '0 24px 55px rgba(15,23,42,0.35)' }}>
+                    <div style={{ background: 'linear-gradient(135deg, #14532d 0%, #15803d 100%)', color: '#ffffff', padding: '0.8rem 1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontWeight: 900, fontSize: '0.96rem' }}>Temporary Register Return — {tempReturnTarget.referenceNo}</span>
+                      <button type="button" onClick={() => setTempReturnTarget(null)} style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: '#fff', borderRadius: '0.35rem', padding: '0.2rem 0.45rem', cursor: 'pointer' }}><X size={17} /></button>
+                    </div>
+                    <div style={{ padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.7rem', fontSize: '0.82rem' }}>
+                      <div style={{ backgroundColor: '#f0fdf4', border: '1px solid #86efac', borderRadius: '0.45rem', padding: '0.55rem 0.75rem', fontWeight: 800, color: '#14532d' }}>
+                        Register: {tempReturnTarget.registerName} ({tempReturnTarget.referenceNo})
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>Returned By (திரும்ப ஒப்படைத்தவர்) *</label>
+                        <input required type="text" value={tempReturnForm.returnedBy} onChange={(e) => setTempReturnForm((p) => ({ ...p, returnedBy: e.target.value }))} style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>Received By (திரும்பப் பெற்ற அலுவலர்) *</label>
+                        <input required type="text" value={tempReturnForm.receivedBy} onChange={(e) => setTempReturnForm((p) => ({ ...p, receivedBy: e.target.value }))} style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>Returned Date &amp; Time</label>
+                        <input readOnly type="text" value={formatNowIstStamp()} style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', boxSizing: 'border-box' }} />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>Return Remarks</label>
+                        <input type="text" placeholder="Good condition / verified..." value={tempReturnForm.returnRemarks} onChange={(e) => setTempReturnForm((p) => ({ ...p, returnRemarks: e.target.value }))} style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                      </div>
+                    </div>
+                    <div style={{ padding: '0.75rem 1.15rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+                      <button type="button" onClick={() => setTempReturnTarget(null)} style={{ padding: '0.48rem 1rem', borderRadius: '0.45rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, cursor: 'pointer' }}>Cancel</button>
+                      <button type="submit" disabled={tempSaving} style={{ padding: '0.48rem 1.2rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 900, cursor: 'pointer' }}>
+                        {tempSaving ? 'Confirming...' : '✓ Return Confirmation'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+
+              {/* MODAL 3: TEMPORARY ISSUE LETTER PREVIEW & PRINT / PDF */}
+              {tempLetterModalTx && (
+                <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, zIndex: 100040, backgroundColor: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                  <div style={{ width: '100%', maxWidth: '680px', backgroundColor: '#ffffff', borderRadius: '0.9rem', border: '2px solid #1d4ed8', overflow: 'hidden', boxShadow: '0 24px 55px rgba(15,23,42,0.35)' }}>
+                    <div style={{ background: 'linear-gradient(135deg, #071b44 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.8rem 1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontWeight: 900, fontSize: '0.98rem' }}>Temporary Register Issue Letter — {tempLetterModalTx.transactionId}</span>
+                      <button type="button" onClick={() => setTempLetterModalTx(null)} style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: '#fff', borderRadius: '0.35rem', padding: '0.2rem 0.45rem', cursor: 'pointer' }}><X size={17} /></button>
+                    </div>
+                    <div style={{ padding: '1.1rem 1.25rem', maxHeight: '72vh', overflowY: 'auto', fontSize: '0.84rem', color: '#0f172a' }}>
+                      <div style={{ textAlign: 'center', borderBottom: '2px solid #1e3a8a', paddingBottom: '0.55rem', marginBottom: '0.75rem' }}>
+                        <div style={{ fontSize: '1.1rem', fontWeight: 900, color: '#0f1e4a' }}>GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#7a0c3b' }}>RECORD ROOM — TEMPORARY REGISTER ISSUE LETTER</div>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '0.65rem 0.85rem', marginBottom: '0.75rem' }}>
+                        <div><strong>Receiver:</strong> {tempLetterModalTx.receiverName} ({tempLetterModalTx.receiverDesignation})</div>
+                        <div><strong>Institution:</strong> {tempLetterModalTx.receiverInstitution}</div>
+                        <div><strong>Register:</strong> {tempLetterModalTx.registerName}</div>
+                        <div><strong>Reference No.:</strong> {tempLetterModalTx.referenceNo}</div>
+                        <div><strong>No. of Registers:</strong> {Number(tempLetterModalTx.numberOfRegisters) || 1}</div>
+                        <div><strong>Issued Date:</strong> {formatDateDMY(tempLetterModalTx.issueDate)}</div>
+                        <div><strong>Expected Return (Max 2 Days):</strong> <span style={{ color: '#b91c1c', fontWeight: 900 }}>{formatDateDMY(tempLetterModalTx.expectedReturnDate)}</span></div>
+                        <div><strong>Issued By:</strong> {tempLetterModalTx.issuedBy} ({tempLetterModalTx.issuedByDesignation})</div>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '1.5rem', paddingTop: '0.75rem', borderTop: '1px dashed #94a3b8', fontSize: '0.78rem', fontWeight: 800 }}>
+                        <span>Receiver Signature: _______________</span>
+                        <span>Issued By Signature: _______________</span>
+                      </div>
+                    </div>
+                    <div style={{ padding: '0.75rem 1.2rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+                      <button type="button" onClick={() => setTempLetterModalTx(null)} style={{ padding: '0.48rem 1rem', borderRadius: '0.45rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, cursor: 'pointer' }}>Close</button>
+                      <button type="button" onClick={() => printTempIssueLetter(tempLetterModalTx)} style={{ padding: '0.48rem 1.2rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <Printer size={15} /> Print / Save PDF
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+              </>
               )}
             </div>
           )}
