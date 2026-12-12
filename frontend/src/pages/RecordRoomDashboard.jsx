@@ -378,7 +378,8 @@ const RecordRoomDashboard = () => {
   const openTempIssueForm = (prefillRow = null) => {
     const today = getTodayIso();
     const refVal = prefillRow ? (prefillRow.refNo || prefillRow.autoNo || '') : '';
-    const autoVal = prefillRow ? (prefillRow.autoNo || '') : '';
+    const idxInEntries = prefillRow ? entries.findIndex((x) => x.id === prefillRow.id) : -1;
+    const autoVal = prefillRow ? (prefillRow.autoNo || (idxInEntries >= 0 ? `REG-${String(idxInEntries + 1).padStart(6, '0')}` : '')) : '';
     setTempIssueForm({
       receiverName: '',
       receiverDesignation: '',
@@ -2485,10 +2486,6 @@ const RecordRoomDashboard = () => {
                             <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>Phone Number *</label>
                             <input required type="tel" placeholder="10-digit mobile" value={tempIssueForm.phoneNumber} onChange={(e) => setTempIssueForm((p) => ({ ...p, phoneNumber: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
                           </div>
-                          <div>
-                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>Aadhaar Number *</label>
-                            <input required type="text" placeholder="1234 5678 9012" value={tempIssueForm.aadhaarNumber} onChange={(e) => setTempIssueForm((p) => ({ ...p, aadhaarNumber: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
-                          </div>
                         </div>
                       </div>
 
@@ -2501,12 +2498,13 @@ const RecordRoomDashboard = () => {
                             <select
                               value={tempIssueForm.registerRecordId}
                               onChange={(e) => {
-                                const rec = entries.find((x) => String(x.id) === e.target.value);
+                                const recIdx = entries.findIndex((x) => String(x.id) === e.target.value);
+                                const rec = recIdx >= 0 ? entries[recIdx] : null;
                                 if (rec) {
                                   setTempIssueForm((p) => ({
                                     ...p,
                                     registerRecordId: String(rec.id),
-                                    registerAutoNo: rec.autoNo || '',
+                                    registerAutoNo: rec.autoNo || `REG-${String(recIdx + 1).padStart(6, '0')}`,
                                     registerName: rec.registerName || '',
                                     referenceNo: rec.refNo || rec.autoNo || '',
                                   }));
