@@ -2670,6 +2670,136 @@ const RecordRoomDashboard = () => {
                   <div
                     style={{
                       width: '100%',
+                      maxWidth: '560px',
+                      backgroundColor: '#ffffff',
+                      borderRadius: '0.85rem',
+                      border: '2px solid #15803d',
+                      boxShadow: '0 24px 60px rgba(6, 78, 59, 0.42)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        background: 'linear-gradient(135deg, #0b6e3b 0%, #15803d 100%)',
+                        color: '#ffffff',
+                        padding: '1rem 1.25rem',
+                        textAlign: 'center',
+                      }}
+                    >
+                      <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '36px', height: '36px', borderRadius: '999px', border: '2px solid #ffffff', color: '#ffffff', marginBottom: '0.4rem' }}>
+                        <CheckCircle size={22} />
+                      </div>
+                      <div style={{ fontSize: '1.15rem', fontWeight: 900, letterSpacing: '0.02em' }}>
+                        {tempSuccessModal.type === 'ISSUED'
+                          ? 'REGISTER SUCCESSFULLY ISSUED!'
+                          : 'REGISTER SUCCESSFULLY RECEIVED!'}
+                      </div>
+                      <div style={{ fontSize: '0.82rem', fontWeight: 700, opacity: 0.95, marginTop: '2px' }}>
+                        {tempSuccessModal.type === 'ISSUED'
+                          ? 'Temporary Register Loan Recorded Successfully'
+                          : 'Temporary Register Return Recorded Successfully'}
+                      </div>
+                    </div>
+                    <div style={{ padding: '1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+                      <div style={{ fontSize: '0.88rem', fontWeight: 900, color: '#0f172a' }}>
+                        {tempSuccessModal.type === 'ISSUED' ? 'Register Issue Details' : 'Register Return Details'}
+                      </div>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                        <thead>
+                          <tr style={{ borderBottom: '1px solid #e2e8f0', color: '#475569', textAlign: 'left' }}>
+                            <th style={{ padding: '0.42rem 0.25rem', fontWeight: 800, width: '48%' }}>Field</th>
+                            <th style={{ padding: '0.42rem 0.25rem', fontWeight: 800 }}>Details</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(tempSuccessModal.type === 'ISSUED'
+                            ? [
+                                ['Register Name', tempSuccessModal.record?.registerName || '—'],
+                                ['Reference No.', tempSuccessModal.record?.referenceNo || '—'],
+                                ['Register Auto No.', tempSuccessModal.record?.registerAutoNo || '—'],
+                                ['Number of Registers', String(Number(tempSuccessModal.record?.numberOfRegisters) || 1)],
+                                ['Issue Date', formatDateDMY(tempSuccessModal.record?.issueDate)],
+                                ['Expected Return', formatDateDMY(tempSuccessModal.record?.expectedReturnDate)],
+                                ['Status', 'ISSUED'],
+                              ]
+                            : [
+                                ['Register Name', tempSuccessModal.record?.registerName || '—'],
+                                ['Reference No.', tempSuccessModal.record?.referenceNo || '—'],
+                                ['Returned By', tempSuccessModal.record?.returnedBy || '—'],
+                                ['Received By', tempSuccessModal.record?.receivedBy || '—'],
+                                ['Actual Return Date', tempSuccessModal.record?.returnedAt || '—'],
+                                ['Remarks', tempSuccessModal.record?.returnRemarks || tempSuccessModal.record?.remarks || '—'],
+                                ['Status', 'RETURNED'],
+                              ]
+                          ).map(([fld, val]) => (
+                            <tr key={fld} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                              <td style={{ padding: '0.45rem 0.25rem', fontWeight: 700, color: '#334155' }}>{fld}</td>
+                              <td style={{ padding: '0.45rem 0.25rem', fontWeight: 800, color: '#0f172a' }}>{val}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+
+                      <div>
+                        <span style={{ display: 'inline-block', backgroundColor: '#dcfce7', color: '#15803d', fontWeight: 800, fontSize: '0.76rem', padding: '0.2rem 0.7rem', borderRadius: '999px', border: '1px solid #86efac' }}>
+                          Successfully Saved
+                        </span>
+                      </div>
+                      <p style={{ margin: 0, textAlign: 'center', fontSize: '0.86rem', fontWeight: 800, color: '#15803d' }}>
+                        {tempSuccessModal.type === 'ISSUED'
+                          ? 'The register issue details have been successfully saved in the Database.'
+                          : 'The register return details have been successfully saved in the Database.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rec = tempSuccessModal.record;
+                          const isIss = tempSuccessModal.type === 'ISSUED';
+                          setTempSuccessModal(null);
+                          if (isIss && rec) {
+                            setTempLetterModalTx(rec);
+                          }
+                        }}
+                        style={{
+                          width: '100%',
+                          backgroundColor: '#15803d',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '0.45rem',
+                          padding: '0.68rem 1.5rem',
+                          fontSize: '0.92rem',
+                          fontWeight: 900,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        OK
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* MODAL 3: TEMPORARY ISSUE LETTER PREVIEW & PRINT / PDF */}
+              {/* CENTRE-SCREEN SUCCESS MODAL: REGISTER SUCCESSFULLY ISSUED / RECEIVED */}
+              {tempSuccessModal && (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  style={{
+                    position: 'fixed',
+                    inset: 0,
+                    zIndex: 100050,
+                    backgroundColor: 'rgba(15, 23, 42, 0.68)',
+                    backdropFilter: 'blur(3px)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '1rem',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '100%',
                       maxWidth: '490px',
                       backgroundColor: '#ffffff',
                       borderRadius: '1rem',
