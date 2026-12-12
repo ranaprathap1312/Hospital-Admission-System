@@ -46,6 +46,7 @@ import {
   cleanReferenceNo,
   sortApprovedPriceListPermanently,
   deriveQuotationPeriodFromTo,
+  formatDateRangeQuotationPeriod,
   computePeriodStatusByIstDate,
 } from '../utils/approvedRateMasterHelper';
 import {
@@ -5516,7 +5517,9 @@ export default function ManualTenderDashboard({
     const filterVal = String(selectedApprovedRateRefFilter || 'ALL').trim();
     let baseList = masterApprovedList;
     if (priceListPeriodFilter && priceListPeriodFilter !== 'ALL') {
-      baseList = baseList.filter((rec) => String(rec.quotePeriod || '').trim() === priceListPeriodFilter);
+      baseList = baseList.filter(
+        (rec) => formatDateRangeQuotationPeriod(rec.quotePeriod, rec.quotationFromDate, rec.quotationToDate) === priceListPeriodFilter
+      );
     }
     if (filterVal && filterVal !== 'ALL' && filterVal !== CLEARED_REF_ID) {
       const matchedOpt = allReferenceOptions.find(
@@ -10328,19 +10331,25 @@ export default function ManualTenderDashboard({
                           cursor: isDateFieldDisabled ? 'not-allowed' : 'pointer',
                         }}
                       >
-                        <optgroup label="Half-Yearly Selection (Financial Year: April to March)">
-                          {QUOTE_PERIOD_OPTIONS.filter((o) => o.group === 'Half-Yearly Selection').map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.value}
-                            </option>
-                          ))}
+                        <optgroup label="Half-Yearly Date Range">
+                          {QUOTE_PERIOD_OPTIONS.filter((o) => o.group === 'Half-Yearly Selection').map((opt) => {
+                            const d = computeFinancialYearPeriodDates(currentManualRecord.financialYear || '2026-2027', opt.code);
+                            return (
+                              <option key={opt.value} value={opt.value}>
+                                {d.fromDate.replace(/-/g, '/')} to {d.toDate.replace(/-/g, '/')}
+                              </option>
+                            );
+                          })}
                         </optgroup>
-                        <optgroup label="Quarter-wise Selection (Financial Year: April to March)">
-                          {QUOTE_PERIOD_OPTIONS.filter((o) => o.group === 'Quarter-wise Selection').map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.value}
-                            </option>
-                          ))}
+                        <optgroup label="Quarter-wise Date Range">
+                          {QUOTE_PERIOD_OPTIONS.filter((o) => o.group === 'Quarter-wise Selection').map((opt) => {
+                            const d = computeFinancialYearPeriodDates(currentManualRecord.financialYear || '2026-2027', opt.code);
+                            return (
+                              <option key={opt.value} value={opt.value}>
+                                {d.fromDate.replace(/-/g, '/')} to {d.toDate.replace(/-/g, '/')}
+                              </option>
+                            );
+                          })}
                         </optgroup>
                       </select>
 
@@ -12629,11 +12638,14 @@ export default function ManualTenderDashboard({
                   fontSize: '0.8rem',
                 }}
               >
-                {QUOTE_PERIOD_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.shortQuote} → {opt.quarterBadge}
-                  </option>
-                ))}
+                {QUOTE_PERIOD_OPTIONS.map((opt) => {
+                  const d = computeFinancialYearPeriodDates(currentManualRecord.financialYear || '2026-2027', opt.code);
+                  return (
+                    <option key={opt.value} value={opt.value}>
+                      {d.fromDate.replace(/-/g, '/')} to {d.toDate.replace(/-/g, '/')}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           </div>
@@ -13153,17 +13165,17 @@ export default function ManualTenderDashboard({
                 style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #0284c7', fontSize: '0.82rem', fontWeight: '800', backgroundColor: '#f0f9ff', color: '#0c4a6e' }}
               >
                 <option value="ALL">All Quotation Periods</option>
-                {Array.from(new Set(masterApprovedList.map((it) => it.quotePeriod).filter(Boolean))).map((qp) => {
-                  const sample = masterApprovedList.find((it) => it.quotePeriod === qp);
-                  const rangeLabel = sample?.quotationFromDate && sample?.quotationToDate
-                    ? ` (${sample.quotationFromDate} to ${sample.quotationToDate})`
-                    : '';
-                  return (
-                    <option key={qp} value={qp}>
-                      {qp}{rangeLabel}
-                    </option>
-                  );
-                })}
+                {Array.from(
+                  new Set(
+                    masterApprovedList
+                      .map((it) => formatDateRangeQuotationPeriod(it.quotePeriod, it.quotationFromDate, it.quotationToDate))
+                      .filter(Boolean)
+                  )
+                ).map((qpRange) => (
+                  <option key={qpRange} value={qpRange}>
+                    {qpRange}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -13429,19 +13441,18 @@ export default function ManualTenderDashboard({
                     cursor: 'pointer',
                   }}
                 >
-                  <option value="ALL">-- Select Quotation Period --</option>
-                  {Array.from(new Set(masterApprovedList.map((it) => it.quotePeriod).filter(Boolean))).map((qp) => {
-                    const sample = masterApprovedList.find((it) => it.quotePeriod === qp);
-                    const rangeLabel =
-                      sample?.quotationFromDate && sample?.quotationToDate
-                        ? ` (${sample.quotationFromDate} to ${sample.quotationToDate})`
-                        : '';
-                    return (
-                      <option key={qp} value={qp}>
-                        {qp}{rangeLabel}
-                      </option>
-                    );
-                  })}
+                  <option value="ALL">-- All Quotation Periods --</option>
+                  {Array.from(
+                    new Set(
+                      masterApprovedList
+                        .map((it) => formatDateRangeQuotationPeriod(it.quotePeriod, it.quotationFromDate, it.quotationToDate))
+                        .filter(Boolean)
+                    )
+                  ).map((qpRange) => (
+                    <option key={qpRange} value={qpRange}>
+                      {qpRange}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -13659,8 +13670,8 @@ export default function ManualTenderDashboard({
                       >
                         {rec.companyName}
                       </td>
-                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>
-                        {rec.quotePeriod}
+                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                        {formatDateRangeQuotationPeriod(rec.quotePeriod, rec.quotationFromDate, rec.quotationToDate)}
                       </td>
                       <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>
                         {rec.referenceNo}
@@ -15907,19 +15918,18 @@ export default function ManualTenderDashboard({
                     cursor: 'pointer',
                   }}
                 >
-                  <option value="ALL">-- Select Quotation Period --</option>
-                  {Array.from(new Set(masterApprovedList.map((it) => it.quotePeriod).filter(Boolean))).map((qp) => {
-                    const sample = masterApprovedList.find((it) => it.quotePeriod === qp);
-                    const rangeLabel =
-                      sample?.quotationFromDate && sample?.quotationToDate
-                        ? ` (${sample.quotationFromDate} to ${sample.quotationToDate})`
-                        : '';
-                    return (
-                      <option key={qp} value={qp}>
-                        {qp}{rangeLabel}
-                      </option>
-                    );
-                  })}
+                  <option value="ALL">-- All Quotation Periods --</option>
+                  {Array.from(
+                    new Set(
+                      masterApprovedList
+                        .map((it) => formatDateRangeQuotationPeriod(it.quotePeriod, it.quotationFromDate, it.quotationToDate))
+                        .filter(Boolean)
+                    )
+                  ).map((qpRange) => (
+                    <option key={qpRange} value={qpRange}>
+                      {qpRange}
+                    </option>
+                  ))}
                 </select>
               </div>
 

@@ -966,45 +966,47 @@ export function formatDynamicQuotationPeriodDisplay({
   periodToDate = '',
   explicitDisplay = '',
 } = {}) {
-  // 1. Explicit valid periodFromDate and periodToDate from PostgreSQL database / form take highest priority
+  const pad2 = (n) => String(n).padStart(2, '0');
+  // 1. Explicit valid periodFromDate and periodToDate from PostgreSQL database / form take highest priority (DD/MM/YYYY to DD/MM/YYYY)
   const fromParts = parseDatePartsForPeriod(periodFromDate);
   const toParts = parseDatePartsForPeriod(periodToDate);
   if (fromParts && toParts) {
-    return `${FULL_MONTH_NAMES[fromParts.month - 1]} ${fromParts.year} to ${FULL_MONTH_NAMES[toParts.month - 1]} ${toParts.year}`;
+    return `${pad2(fromParts.day)}/${pad2(fromParts.month)}/${fromParts.year} to ${pad2(toParts.day)}/${pad2(toParts.month)}/${toParts.year}`;
   }
 
-  // 2. Fallback to explicitDisplay if already formatted as "Month YYYY to Month YYYY"
+  // 2. Fallback to explicitDisplay if already formatted as "DD/MM/YYYY to DD/MM/YYYY"
   const explicit = String(explicitDisplay || '').trim();
-  if (explicit && /\d{4}\s+to\s+.*\d{4}/i.test(explicit)) {
-    return explicit;
+  const explicitMatch = explicit.match(/(\d{2}[/-]\d{2}[/-]\d{4})\s*to\s*(\d{2}[/-]\d{2}[/-]\d{4})/i);
+  if (explicitMatch) {
+    return `${explicitMatch[1].replace(/-/g, '/')} to ${explicitMatch[2].replace(/-/g, '/')}`;
   }
   const fyMatch = String(financialYear || '2026-2027').match(/(\d{4})\D+(\d{4})/);
   const startYr = fyMatch ? parseInt(fyMatch[1], 10) : 2026;
   const endYr = fyMatch ? parseInt(fyMatch[2], 10) : startYr + 1;
   const qp = String(quotationPeriod || '');
   if (/October\s*to\s*March/i.test(qp) || /\bH2\b/i.test(qp)) {
-    return `October ${startYr} to March ${endYr}`;
+    return `01/10/${startYr} to 31/03/${endYr}`;
   }
   if (/April\s*to\s*September/i.test(qp) || /\bH1\b/i.test(qp)) {
-    return `April ${startYr} to September ${startYr}`;
+    return `01/04/${startYr} to 30/09/${startYr}`;
   }
   if (/April\s*to\s*June/i.test(qp) || /\bQ1\b/i.test(qp)) {
-    return `April ${startYr} to June ${startYr}`;
+    return `01/04/${startYr} to 30/06/${startYr}`;
   }
   if (/July\s*to\s*September/i.test(qp) || /\bQ2\b/i.test(qp)) {
-    return `July ${startYr} to September ${startYr}`;
+    return `01/07/${startYr} to 30/09/${startYr}`;
   }
   if (/October\s*to\s*December/i.test(qp) || /\bQ3\b/i.test(qp)) {
-    return `October ${startYr} to December ${startYr}`;
+    return `01/10/${startYr} to 31/12/${startYr}`;
   }
   if (/January\s*to\s*March/i.test(qp) || /\bQ4\b/i.test(qp)) {
-    return `January ${endYr} to March ${endYr}`;
+    return `01/01/${endYr} to 31/03/${endYr}`;
   }
   if (/Full\s*Year|April\s*to\s*March/i.test(qp)) {
-    return `April ${startYr} to March ${endYr}`;
+    return `01/04/${startYr} to 31/03/${endYr}`;
   }
   if (explicit) return explicit;
-  return `October ${startYr} to March ${endYr}`;
+  return `01/10/${startYr} to 31/03/${endYr}`;
 }
 
 export function sanitizeEmailAddressClient(raw) {

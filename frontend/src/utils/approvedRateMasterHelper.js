@@ -41,6 +41,10 @@ export function deriveQuotationPeriodFromTo(quotePeriod, fromStr = '', toStr = '
   if (parseDateToSortInt(fClean) > 0 && parseDateToSortInt(tClean) > 0) {
     return { fromDate: fClean, toDate: tClean };
   }
+  const rangeMatch = String(quotePeriod || '').match(/(\d{2}[/-]\d{2}[/-]\d{4})\s*to\s*(\d{2}[/-]\d{2}[/-]\d{4})/i);
+  if (rangeMatch) {
+    return { fromDate: rangeMatch[1].replace(/-/g, '/'), toDate: rangeMatch[2].replace(/-/g, '/') };
+  }
   const qp = String(quotePeriod || '').toLowerCase();
   if (qp.includes('q1') || qp.includes('april to june')) return { fromDate: '01/04/2026', toDate: '30/06/2026' };
   if (qp.includes('q2') || qp.includes('july to september')) return { fromDate: '01/07/2026', toDate: '30/09/2026' };
@@ -49,6 +53,11 @@ export function deriveQuotationPeriodFromTo(quotePeriod, fromStr = '', toStr = '
   if (qp.includes('h1') || qp.includes('april to september')) return { fromDate: '01/04/2026', toDate: '30/09/2026' };
   if (qp.includes('h2') || qp.includes('october to march')) return { fromDate: '01/10/2026', toDate: '31/03/2027' };
   return { fromDate: fClean || '01/04/2026', toDate: tClean || '31/03/2027' };
+}
+
+export function formatDateRangeQuotationPeriod(quotePeriod, fromStr = '', toStr = '') {
+  const { fromDate, toDate } = deriveQuotationPeriodFromTo(quotePeriod, fromStr, toStr);
+  return `${fromDate} to ${toDate}`;
 }
 
 export function computePeriodStatusByIstDate(fromDate, toDate, currentDateIst, dbStatus = '') {
