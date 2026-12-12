@@ -17504,8 +17504,8 @@ export default function ETenderSystemPage() {
                           <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '9px', padding: '0.75rem 0.9rem', display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
                             <div style={{ backgroundColor: '#f0f9ff', border: '1.5px solid #93c5fd', borderRadius: '8px', padding: '0.6rem 0.8rem', fontSize: '0.76rem', color: '#0f172a', marginBottom: '0.45rem' }}>
                               <div style={{ fontWeight: '900', color: '#1e3a8a', marginBottom: '4px' }}>⌨️ Quick Selection – Keyboard Shortcuts</div>
-                              <div style={{ display: 'grid', gridTemplateColumns: '62px 1fr', gap: '2px 8px', fontWeight: '700' }}>
-                                <span style={{ fontWeight: '900', color: '#b45309' }}>F3</span><span>– Focus Drug Code field</span>
+                              <div style={{ display: 'grid', gridTemplateColumns: '92px 1fr', gap: '2px 8px', fontWeight: '700' }}>
+                                <span style={{ fontWeight: '900', color: '#b45309' }}>F3 / Ctrl+Space</span><span>– Focus Drug Code field (Fn+F3 on laptops)</span>
                                 <span style={{ fontWeight: '900', color: '#1d4ed8' }}>↑ / ↓</span><span>– Move in list</span>
                                 <span style={{ fontWeight: '900', color: '#15803d' }}>Enter</span><span>– Select &amp; Add item</span>
                                 <span style={{ fontWeight: '900', color: '#dc2626' }}>Esc</span><span>– Cancel / Close list</span>
