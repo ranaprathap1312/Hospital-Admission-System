@@ -1110,6 +1110,7 @@ export default function ETenderSystemPage() {
   const [wmoAugmentPeriodFilter, setWmoAugmentPeriodFilter] = useState('ALL');
   const [wmoMentionPeriodFilter, setWmoMentionPeriodFilter] = useState('ALL');
   const [wmoQuickDrugCodeInput, setWmoQuickDrugCodeInput] = useState('');
+  const [wmoQuickDrugCodeFocused, setWmoQuickDrugCodeFocused] = useState(false);
   const wmoQuickDrugCodeRef = useRef(null);
   const wmoItemSearchRef = useRef(null);
   const wmoPreviewQtyRef = useRef(null);
@@ -1129,20 +1130,23 @@ export default function ETenderSystemPage() {
   // Global F3 Keyboard Shortcut: Activate Drug Code input immediately in Requirement Entry (cursor only, no auto-select)
   useEffect(() => {
     const onKeyDown = (e) => {
-      if ((e.key === 'F3' || e.code === 'F3' || e.keyCode === 114) && wmoQuickDrugCodeRef.current) {
+      if (e.key === 'F3' || e.code === 'F3' || e.keyCode === 114) {
+        const el = wmoQuickDrugCodeRef.current || document.getElementById('wmo-quick-drug-code-input');
+        if (!el) return;
         e.preventDefault();
         e.stopPropagation();
-        const el = wmoQuickDrugCodeRef.current;
+        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
         el.focus();
         el.select();
+        setWmoQuickDrugCodeFocused(true);
         requestAnimationFrame(() => {
           el.focus();
           el.select();
         });
       }
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
   }, []);
   const [indentSelectedPreviewItem, setIndentSelectedPreviewItem] = useState(null);
   const [indentPreviewQty, setIndentPreviewQty] = useState('');
@@ -17361,10 +17365,13 @@ export default function ETenderSystemPage() {
                                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                                     <span style={{ fontSize: '0.75rem', fontWeight: '900', color: '#0f172a', whiteSpace: 'nowrap' }}>Drug Code No. *</span>
                                     <input
+                                      id="wmo-quick-drug-code-input"
                                       ref={wmoQuickDrugCodeRef}
                                       type="text"
                                       placeholder="0001 / D0001"
                                       value={wmoQuickDrugCodeInput}
+                                      onFocus={() => setWmoQuickDrugCodeFocused(true)}
+                                      onBlur={() => setWmoQuickDrugCodeFocused(false)}
                                       onChange={(e) => {
                                         setWmoQuickDrugCodeInput(e.target.value);
                                       }}
@@ -17380,7 +17387,18 @@ export default function ETenderSystemPage() {
                                           setWmoQuickDrugCodeInput('');
                                         }
                                       }}
-                                      style={{ width: '105px', padding: '0.48rem 0.55rem', borderRadius: '7px', border: '2px solid #0284c7', fontWeight: '900', fontSize: '0.84rem', textAlign: 'center' }}
+                                      style={{
+                                        width: '115px',
+                                        padding: '0.48rem 0.6rem',
+                                        borderRadius: '7px',
+                                        border: wmoQuickDrugCodeFocused ? '2.5px solid #d97706' : '2px solid #0284c7',
+                                        backgroundColor: wmoQuickDrugCodeFocused ? '#fefce8' : '#ffffff',
+                                        boxShadow: wmoQuickDrugCodeFocused ? '0 0 0 3px rgba(234, 179, 8, 0.35)' : 'none',
+                                        fontWeight: '900',
+                                        fontSize: '0.84rem',
+                                        textAlign: 'left',
+                                        outline: 'none',
+                                      }}
                                     />
                                     <button
                                       type="button"
