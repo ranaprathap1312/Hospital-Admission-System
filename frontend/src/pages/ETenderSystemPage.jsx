@@ -17207,7 +17207,7 @@ export default function ETenderSystemPage() {
                             <Search size={16} /> Search &amp; Auto-Fill Approved Items by Drug Code No. / TNMSC Drug Code / Item Name
                           </span>
                           <span style={{ fontSize: '0.75rem', backgroundColor: 'rgba(255,255,255,0.2)', padding: '2px 10px', borderRadius: '999px' }}>
-                            Press F3 for Drug Code • Type 3+ chars for Auto-Suggestions • ↑/↓ + Enter
+                            Press Tab for Drug Code • Type 3+ chars for Auto-Suggestions • ↑/↓ + Enter
                           </span>
                         </div>
 
@@ -17468,14 +17468,15 @@ export default function ETenderSystemPage() {
                                     />
                                     <button
                                       type="button"
+                                      tabIndex={-1}
                                       onClick={() => {
                                         wmoQuickDrugCodeRef.current?.focus();
                                         wmoQuickDrugCodeRef.current?.select();
                                       }}
-                                      title="Press F3 to focus Drug Code field"
-                                      style={{ backgroundColor: '#fef08a', color: '#854d0e', border: '2px solid #ca8a04', borderRadius: '6px', padding: '0.45rem 0.6rem', fontWeight: '900', fontSize: '0.8rem', cursor: 'pointer' }}
+                                      title="Press Tab (or F3) to focus Drug Code field"
+                                      style={{ backgroundColor: '#fef08a', color: '#854d0e', border: '2px solid #ca8a04', borderRadius: '6px', padding: '0.45rem 0.65rem', fontWeight: '900', fontSize: '0.8rem', cursor: 'pointer' }}
                                     >
-                                      F3
+                                      Tab
                                     </button>
                                   </div>
 
@@ -17568,7 +17569,7 @@ export default function ETenderSystemPage() {
                             <div style={{ backgroundColor: '#f0f9ff', border: '1.5px solid #93c5fd', borderRadius: '8px', padding: '0.6rem 0.8rem', fontSize: '0.76rem', color: '#0f172a', marginBottom: '0.45rem' }}>
                               <div style={{ fontWeight: '900', color: '#1e3a8a', marginBottom: '4px' }}>⌨️ Quick Selection – Keyboard Shortcuts</div>
                               <div style={{ display: 'grid', gridTemplateColumns: '92px 1fr', gap: '2px 8px', fontWeight: '700' }}>
-                                <span style={{ fontWeight: '900', color: '#b45309' }}>F3 / Ctrl+Space</span><span>– Focus Drug Code field (Fn+F3 on laptops)</span>
+                                <span style={{ fontWeight: '900', color: '#b45309' }}>Tab / F3</span><span>– Focus Drug Code field</span>
                                 <span style={{ fontWeight: '900', color: '#1d4ed8' }}>↑ / ↓</span><span>– Move in list</span>
                                 <span style={{ fontWeight: '900', color: '#15803d' }}>Enter</span><span>– Select &amp; Add item</span>
                                 <span style={{ fontWeight: '900', color: '#dc2626' }}>Esc</span><span>– Cancel / Close list</span>
