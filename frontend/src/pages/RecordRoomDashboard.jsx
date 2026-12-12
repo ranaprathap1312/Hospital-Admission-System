@@ -312,7 +312,11 @@ const RecordRoomDashboard = () => {
       receiverDesignation: '',
       receiverAddress: '',
       receiverInstitution: '',
+      phoneNumber: '',
+      aadhaarNumber: '',
+      remarks: '',
       registerRecordId: '',
+      registerAutoNo: '',
       registerName: '',
       referenceNo: '',
       numberOfRegisters: 1,
@@ -373,13 +377,18 @@ const RecordRoomDashboard = () => {
 
   const openTempIssueForm = (prefillRow = null) => {
     const today = getTodayIso();
-    const refVal = prefillRow ? (prefillRow.autoNo || prefillRow.refNo || '') : '';
+    const refVal = prefillRow ? (prefillRow.refNo || prefillRow.autoNo || '') : '';
+    const autoVal = prefillRow ? (prefillRow.autoNo || '') : '';
     setTempIssueForm({
       receiverName: '',
       receiverDesignation: '',
       receiverAddress: '',
       receiverInstitution: '',
+      phoneNumber: '',
+      aadhaarNumber: '',
+      remarks: '',
       registerRecordId: prefillRow ? String(prefillRow.id || '') : '',
+      registerAutoNo: autoVal,
       registerName: prefillRow ? (prefillRow.registerName || '') : '',
       referenceNo: refVal,
       numberOfRegisters: 1,
@@ -1112,7 +1121,9 @@ const RecordRoomDashboard = () => {
       records: normalized17,
       departments,
       registers,
-      auditTrails
+      auditTrails,
+      temporaryTransactions: tempTransactions,
+      tempAuditList
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1152,6 +1163,27 @@ const RecordRoomDashboard = () => {
     const ws = XLSX.utils.json_to_sheet(excelRows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'DP Database Backup');
+    const loanExcelRows = (tempTransactions || []).map((tx, idx) => ({
+      'Sl. No.': idx + 1,
+      'Transaction ID': tx.transactionId || '',
+      'Register Reference Number': tx.referenceNo || '',
+      'Register Name': tx.registerName || '',
+      'Register Auto Number': tx.registerAutoNo || '',
+      'Loan Received By': tx.receiverName || '',
+      'Designation': tx.receiverDesignation || '',
+      'Office Address': tx.receiverAddress || tx.receiverInstitution || '',
+      'Phone Number': tx.phoneNumber || '',
+      'Aadhaar Number': tx.aadhaarNumber || '',
+      'Loan Issued Date': formatDateDMY(tx.issueDate),
+      'Expected Return Date': formatDateDMY(tx.expectedReturnDate),
+      'Actual Return Date': tx.returnedAt || '—',
+      'Returned By': tx.returnedBy || '—',
+      'Received By': tx.receivedBy || '—',
+      'Transaction Status': computeTempStatus(tx),
+      'Remarks': tx.remarks || tx.returnRemarks || '',
+    }));
+    const wsLoan = XLSX.utils.json_to_sheet(loanExcelRows.length > 0 ? loanExcelRows : [{ 'Info': 'No Loan & Return Records' }]);
+    XLSX.utils.book_append_sheet(wb, wsLoan, 'Loan & Return Records');
     XLSX.writeFile(wb, `GHVDM_RecordRoom_Database_${new Date().toISOString().slice(0, 10)}.xlsx`);
     logAudit('BACKUP_EXCEL', `Downloaded 17-field Excel backup (${excelRows.length} records)`);
     showToast('success', `✓ Excel Downloaded (${excelRows.length} DP Database records).`);
@@ -1199,7 +1231,31 @@ const RecordRoomDashboard = () => {
             setRegisters(parsed.registers);
             localStorage.setItem(STORAGE_KEYS.REGISTERS, JSON.stringify(parsed.registers));
           }
-          logAudit('RESTORE_BACKUP', `Restored ${normalized.length} 17-field records from backup into PostgreSQL`);
+          if (Array.isArray(parsed.temporaryTransactions) && parsed.temporaryTransactions.length > 0) {
+            try {
+              const tRes = await fetch(`${API_BASE_URL}/api/record-room-inventory?action=temporary_restore`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ records: parsed.temporaryTransactions }),
+              });
+              if (tRes.ok) {
+                const tData = await tRes.json();
+                if (Array.isArray(tData.records)) {
+                  setTempTransactions(tData.records);
+                  localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(tData.records));
+                }
+              }
+            } catch {
+              const byTx = new Map(tempTransactions.map((t) => [t.transactionId, t]));
+              parsed.temporaryTransactions.forEach((t) => {
+                if (t && t.transactionId && !byTx.has(t.transactionId)) byTx.set(t.transactionId, t);
+              });
+              const mergedTx = Array.from(byTx.values());
+              setTempTransactions(mergedTx);
+              localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(mergedTx));
+            }
+          }
+          logAudit('RESTORE_BACKUP', `Restored ${normalized.length} 17-field records & Loan/Return history from backup into PostgreSQL`);
           showToast('success', `Backup வெற்றிகரமாக Restore செய்யப்பட்டது (${normalized.length} பதிவுகள் — 17 Fields).`);
         } else {
           showToast('error', 'தவறான Backup கோப்பு / Invalid JSON backup file.');
@@ -2283,17 +2339,21 @@ const RecordRoomDashboard = () => {
                       <tr style={{ backgroundColor: '#0f294a', color: '#ffffff', textAlign: 'left' }}>
                         {[
                           'Sl. No.',
+                          'Register Reference Number',
                           'Register Name',
-                          'Reference Number',
-                          'Receiver Name',
+                          'Register Auto Number',
+                          'Loan Received By',
                           'Designation',
-                          'Number of Registers',
-                          'Issued Date',
+                          'Office Address',
+                          'Phone Number',
+                          'Aadhaar Number',
+                          'Loan Issued Date',
                           'Expected Return Date',
-                          'Returned Date',
-                          'Issued By',
+                          'Actual Return Date',
+                          'Returned By',
                           'Received By',
-                          'Status',
+                          'Transaction Status',
+                          'Remarks',
                           'Action',
                         ].map((h) => (
                           <th key={h} style={{ padding: '0.58rem 0.65rem', border: '1px solid #1e3a5f', fontWeight: 800, whiteSpace: 'nowrap' }}>{h}</th>
@@ -2303,7 +2363,7 @@ const RecordRoomDashboard = () => {
                     <tbody>
                       {tempTransactions.length === 0 ? (
                         <tr>
-                          <td colSpan={13} style={{ padding: '1.25rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                          <td colSpan={17} style={{ padding: '1.25rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
                             Temporary Register Issued பதிவுகள் எதுவும் இல்லை. மேலே உள்ள &quot;Temporary Register Issued&quot; பட்டனை Click செய்து பதிவு செய்யவும்.
                           </td>
                         </tr>
@@ -2321,21 +2381,25 @@ const RecordRoomDashboard = () => {
                           return (
                             <tr key={tx.transactionId || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
                               <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 800 }}>{idx + 1}</td>
-                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#0f172a' }}>{tx.registerName}</td>
                               <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 900, color: '#1d4ed8', whiteSpace: 'nowrap' }}>{tx.referenceNo}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#0f172a' }}>{tx.registerName}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#4c1d95', whiteSpace: 'nowrap' }}>{tx.registerAutoNo || '—'}</td>
                               <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 800 }}>{tx.receiverName}</td>
                               <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{tx.receiverDesignation || '—'}</td>
-                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 900 }}>{Number(tx.numberOfRegisters) || 1}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 600 }}>{tx.receiverAddress || tx.receiverInstitution || '—'}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 700, whiteSpace: 'nowrap' }}>{tx.phoneNumber || '—'}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 700, whiteSpace: 'nowrap' }}>{tx.aadhaarNumber || '—'}</td>
                               <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDateDMY(tx.issueDate)}</td>
                               <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#b45309', whiteSpace: 'nowrap' }}>{formatDateDMY(tx.expectedReturnDate)}</td>
                               <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 700, whiteSpace: 'nowrap' }}>{tx.returnedAt || '—'}</td>
-                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{tx.issuedBy}</td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{tx.returnedBy || '—'}</td>
                               <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{tx.receivedBy || '—'}</td>
                               <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>
                                 <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: '999px', fontWeight: 900, fontSize: '0.73rem', backgroundColor: stColor.bg, color: stColor.text, border: `1px solid ${stColor.border}` }}>
                                   {st}
                                 </span>
                               </td>
+                              <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', fontWeight: 600 }}>{tx.remarks || tx.returnRemarks || '—'}</td>
                               <td style={{ padding: '0.5rem 0.65rem', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>
                                 <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
                                   <button
@@ -2417,6 +2481,14 @@ const RecordRoomDashboard = () => {
                             <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>4. Institution / Department Address *</label>
                             <input required type="text" value={tempIssueForm.receiverInstitution} onChange={(e) => setTempIssueForm((p) => ({ ...p, receiverInstitution: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
                           </div>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>Phone Number *</label>
+                            <input required type="tel" placeholder="10-digit mobile" value={tempIssueForm.phoneNumber} onChange={(e) => setTempIssueForm((p) => ({ ...p, phoneNumber: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>Aadhaar Number *</label>
+                            <input required type="text" placeholder="1234 5678 9012" value={tempIssueForm.aadhaarNumber} onChange={(e) => setTempIssueForm((p) => ({ ...p, aadhaarNumber: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                          </div>
                         </div>
                       </div>
 
@@ -2434,8 +2506,9 @@ const RecordRoomDashboard = () => {
                                   setTempIssueForm((p) => ({
                                     ...p,
                                     registerRecordId: String(rec.id),
+                                    registerAutoNo: rec.autoNo || '',
                                     registerName: rec.registerName || '',
-                                    referenceNo: rec.autoNo || rec.refNo || '',
+                                    referenceNo: rec.refNo || rec.autoNo || '',
                                   }));
                                 }
                               }}
@@ -2484,8 +2557,16 @@ const RecordRoomDashboard = () => {
                             />
                           </div>
                           <div>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>Register Auto Number</label>
+                            <input type="text" value={tempIssueForm.registerAutoNo} onChange={(e) => setTempIssueForm((p) => ({ ...p, registerAutoNo: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
+                          </div>
+                          <div>
                             <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>10. Maximum Temporary Period</label>
                             <input readOnly type="text" value="அதிகபட்சம் 2 நாட்கள் (Max 2 Days)" style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', fontWeight: 900, color: '#b91c1c', boxSizing: 'border-box' }} />
+                          </div>
+                          <div style={{ gridColumn: '1 / -1' }}>
+                            <label style={{ display: 'block', fontWeight: 800, marginBottom: '2px' }}>Remarks</label>
+                            <input type="text" placeholder="Optional loan remarks..." value={tempIssueForm.remarks} onChange={(e) => setTempIssueForm((p) => ({ ...p, remarks: e.target.value }))} style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '0.4rem', border: '1px solid #94a3b8', boxSizing: 'border-box' }} />
                           </div>
                         </div>
                       </div>
@@ -3270,6 +3351,79 @@ const RecordRoomDashboard = () => {
                       ))}
                       <button type="button" disabled={safeBackupPage === totalBackupPages} onClick={() => setBackupPage((p) => Math.min(totalBackupPages, p + 1))} style={{ padding: '0.28rem 0.55rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', cursor: safeBackupPage === totalBackupPages ? 'not-allowed' : 'pointer', fontWeight: 700 }}>›</button>
                       <button type="button" disabled={safeBackupPage === totalBackupPages} onClick={() => setBackupPage(totalBackupPages)} style={{ padding: '0.28rem 0.55rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', cursor: safeBackupPage === totalBackupPages ? 'not-allowed' : 'pointer', fontWeight: 700 }}>»</button>
+                    </div>
+                  </div>
+
+                  {/* Shared DP Database: Register Loan & Return Records Table */}
+                  <div style={{ marginTop: '1.25rem', border: '1.5px solid #f59e0b', borderRadius: '0.65rem', overflow: 'hidden' }}>
+                    <div style={{ background: 'linear-gradient(90deg, #fffbeb 0%, #fef3c7 100%)', padding: '0.6rem 1rem', borderBottom: '1px solid #fde68a', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      <span style={{ fontWeight: 900, fontSize: '0.92rem', color: '#78350f' }}>
+                        DP Database – Register Loan &amp; Return Records ({tempTransactions.length})
+                      </span>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#92400e' }}>
+                        Single Shared Database with Search Register
+                      </span>
+                    </div>
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', minWidth: '1450px' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#0f294a', color: '#ffffff', textAlign: 'left' }}>
+                            {[
+                              'Sl. No.',
+                              'Register Reference Number',
+                              'Register Name',
+                              'Register Auto Number',
+                              'Loan Received By',
+                              'Designation',
+                              'Office Address',
+                              'Phone Number',
+                              'Aadhaar Number',
+                              'Loan Issued Date',
+                              'Expected Return Date',
+                              'Actual Return Date',
+                              'Returned By',
+                              'Received By',
+                              'Transaction Status',
+                              'Remarks',
+                            ].map((h) => (
+                              <th key={h} style={{ padding: '0.5rem 0.6rem', border: '1px solid #1e3a5f', fontWeight: 800, whiteSpace: 'nowrap' }}>{h}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {tempTransactions.length === 0 ? (
+                            <tr>
+                              <td colSpan={16} style={{ padding: '1.2rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                                No Loan &amp; Return records in DP Database yet.
+                              </td>
+                            </tr>
+                          ) : (
+                            tempTransactions.map((tx, idx) => {
+                              const st = computeTempStatus(tx);
+                              return (
+                                <tr key={tx.transactionId || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 800 }}>{idx + 1}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 900, color: '#1d4ed8', whiteSpace: 'nowrap' }}>{tx.referenceNo}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 800 }}>{tx.registerName}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 800, color: '#4c1d95', whiteSpace: 'nowrap' }}>{tx.registerAutoNo || '—'}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 800 }}>{tx.receiverName}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{tx.receiverDesignation || '—'}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 600 }}>{tx.receiverAddress || tx.receiverInstitution || '—'}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{tx.phoneNumber || '—'}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{tx.aadhaarNumber || '—'}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDateDMY(tx.issueDate)}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 800, color: '#b45309', whiteSpace: 'nowrap' }}>{formatDateDMY(tx.expectedReturnDate)}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{tx.returnedAt || '—'}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{tx.returnedBy || '—'}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{tx.receivedBy || '—'}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 900 }}>{st}</td>
+                                  <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 600 }}>{tx.remarks || tx.returnRemarks || '—'}</td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
                 </div>

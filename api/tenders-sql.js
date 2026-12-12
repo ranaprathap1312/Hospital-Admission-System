@@ -6664,13 +6664,14 @@ export default async function handler(req, res) {
       }
 
       const action = String(req.query.action || req.body?.action || '').trim().toLowerCase();
-      if (action === 'temporary_list' || action === 'temporary_issue' || action === 'temporary_return') {
+      if (action === 'temporary_list' || action === 'temporary_issue' || action === 'temporary_return' || action === 'temporary_restore') {
         await safeExec(
           db,
           `CREATE TABLE IF NOT EXISTS record_room_temporary_registers (
             id BIGSERIAL PRIMARY KEY,
             transaction_id VARCHAR(64) UNIQUE NOT NULL,
             register_record_id VARCHAR(64) DEFAULT '',
+            register_auto_no VARCHAR(64) DEFAULT '',
             register_name VARCHAR(500) NOT NULL,
             reference_no VARCHAR(120) NOT NULL,
             number_of_registers INTEGER DEFAULT 1,
@@ -6678,6 +6679,8 @@ export default async function handler(req, res) {
             receiver_designation VARCHAR(255) DEFAULT '',
             receiver_address TEXT DEFAULT '',
             receiver_institution TEXT DEFAULT '',
+            phone_number VARCHAR(32) DEFAULT '',
+            aadhaar_number VARCHAR(32) DEFAULT '',
             issue_date VARCHAR(32) NOT NULL,
             expected_return_date VARCHAR(32) NOT NULL,
             max_temp_days INTEGER DEFAULT 2,
@@ -6689,11 +6692,16 @@ export default async function handler(req, res) {
             received_by VARCHAR(255) DEFAULT '',
             returned_at VARCHAR(64) DEFAULT '',
             return_remarks TEXT DEFAULT '',
+            remarks TEXT DEFAULT '',
             status VARCHAR(32) DEFAULT 'Issued',
             created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
           );`
         );
+        await safeExec(db, `ALTER TABLE record_room_temporary_registers ADD COLUMN IF NOT EXISTS register_auto_no VARCHAR(64) DEFAULT '';`);
+        await safeExec(db, `ALTER TABLE record_room_temporary_registers ADD COLUMN IF NOT EXISTS phone_number VARCHAR(32) DEFAULT '';`);
+        await safeExec(db, `ALTER TABLE record_room_temporary_registers ADD COLUMN IF NOT EXISTS aadhaar_number VARCHAR(32) DEFAULT '';`);
+        await safeExec(db, `ALTER TABLE record_room_temporary_registers ADD COLUMN IF NOT EXISTS remarks TEXT DEFAULT '';`);
         await safeExec(
           db,
           `CREATE TABLE IF NOT EXISTS record_room_temporary_audit (
@@ -6711,6 +6719,7 @@ export default async function handler(req, res) {
           id: Number(r.id),
           transactionId: r.transaction_id || '',
           registerRecordId: r.register_record_id || '',
+          registerAutoNo: r.register_auto_no || '',
           registerName: r.register_name || '',
           referenceNo: r.reference_no || '',
           numberOfRegisters: Number(r.number_of_registers) || 1,
@@ -6718,6 +6727,8 @@ export default async function handler(req, res) {
           receiverDesignation: r.receiver_designation || '',
           receiverAddress: r.receiver_address || '',
           receiverInstitution: r.receiver_institution || '',
+          phoneNumber: r.phone_number || '',
+          aadhaarNumber: r.aadhaar_number || '',
           issueDate: r.issue_date || '',
           expectedReturnDate: r.expected_return_date || '',
           maxTempDays: Number(r.max_temp_days) || 2,
@@ -6729,6 +6740,7 @@ export default async function handler(req, res) {
           receivedBy: r.received_by || '',
           returnedAt: r.returned_at || '',
           returnRemarks: r.return_remarks || '',
+          remarks: r.remarks || r.return_remarks || '',
           status: r.status || 'Issued',
         });
 
@@ -6764,14 +6776,15 @@ export default async function handler(req, res) {
           const txId = String(b.transactionId || `TMP-${Date.now()}`).trim();
           const ins = await db.query(
             `INSERT INTO record_room_temporary_registers (
-              transaction_id, register_record_id, register_name, reference_no, number_of_registers,
-              receiver_name, receiver_designation, receiver_address, receiver_institution,
+              transaction_id, register_record_id, register_auto_no, register_name, reference_no, number_of_registers,
+              receiver_name, receiver_designation, receiver_address, receiver_institution, phone_number, aadhaar_number,
               issue_date, expected_return_date, max_temp_days,
-              issued_by, issued_by_designation, issued_by_office, issued_at, status
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'Issued') RETURNING *`,
+              issued_by, issued_by_designation, issued_by_office, issued_at, remarks, status
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'Issued') RETURNING *`,
             [
               txId,
               String(b.registerRecordId || ''),
+              String(b.registerAutoNo || ''),
               String(b.registerName || ''),
               refNo,
               Number(b.numberOfRegisters) || 1,
@@ -6779,6 +6792,8 @@ export default async function handler(req, res) {
               String(b.receiverDesignation || ''),
               String(b.receiverAddress || ''),
               String(b.receiverInstitution || ''),
+              String(b.phoneNumber || ''),
+              String(b.aadhaarNumber || ''),
               String(b.issueDate || ''),
               String(b.expectedReturnDate || ''),
               2,
@@ -6786,6 +6801,7 @@ export default async function handler(req, res) {
               String(b.issuedByDesignation || ''),
               String(b.issuedByOffice || ''),
               String(b.issuedAt || ''),
+              String(b.remarks || ''),
             ]
           );
           await db.query(
@@ -6806,7 +6822,7 @@ export default async function handler(req, res) {
           const txId = String(b.transactionId || '').trim();
           const upd = await db.query(
             `UPDATE record_room_temporary_registers
-             SET returned_by = $1, received_by = $2, returned_at = $3, return_remarks = $4, status = 'Returned', updated_at = CURRENT_TIMESTAMP
+             SET returned_by = $1, received_by = $2, returned_at = $3, return_remarks = $4, remarks = CASE WHEN COALESCE($4, '') != '' THEN $4 ELSE remarks END, status = 'Returned', updated_at = CURRENT_TIMESTAMP
              WHERE transaction_id = $5 RETURNING *`,
             [
               String(b.returnedBy || ''),
@@ -6830,6 +6846,55 @@ export default async function handler(req, res) {
             ]
           );
           return res.status(200).json({ record: mapTempRow(upd.rows[0]) });
+        }
+
+        if (req.method === 'POST' && action === 'temporary_restore') {
+          const list = Array.isArray(req.body?.records) ? req.body.records : [];
+          let restoredCount = 0;
+          for (const b of list) {
+            const txId = String(b.transactionId || '').trim();
+            if (!txId) continue;
+            await db.query(
+              `INSERT INTO record_room_temporary_registers (
+                transaction_id, register_record_id, register_auto_no, register_name, reference_no, number_of_registers,
+                receiver_name, receiver_designation, receiver_address, receiver_institution, phone_number, aadhaar_number,
+                issue_date, expected_return_date, max_temp_days,
+                issued_by, issued_by_designation, issued_by_office, issued_at,
+                returned_by, received_by, returned_at, return_remarks, remarks, status
+              ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
+              ON CONFLICT (transaction_id) DO NOTHING`,
+              [
+                txId,
+                String(b.registerRecordId || ''),
+                String(b.registerAutoNo || ''),
+                String(b.registerName || ''),
+                String(b.referenceNo || ''),
+                Number(b.numberOfRegisters) || 1,
+                String(b.receiverName || ''),
+                String(b.receiverDesignation || ''),
+                String(b.receiverAddress || ''),
+                String(b.receiverInstitution || ''),
+                String(b.phoneNumber || ''),
+                String(b.aadhaarNumber || ''),
+                String(b.issueDate || ''),
+                String(b.expectedReturnDate || ''),
+                Number(b.maxTempDays) || 2,
+                String(b.issuedBy || ''),
+                String(b.issuedByDesignation || ''),
+                String(b.issuedByOffice || ''),
+                String(b.issuedAt || ''),
+                String(b.returnedBy || ''),
+                String(b.receivedBy || ''),
+                String(b.returnedAt || ''),
+                String(b.returnRemarks || ''),
+                String(b.remarks || b.returnRemarks || ''),
+                String(b.status || 'Issued'),
+              ]
+            );
+            restoredCount++;
+          }
+          const tRes = await db.query(`SELECT * FROM record_room_temporary_registers ORDER BY id DESC`);
+          return res.status(200).json({ restoredCount, records: (tRes.rows || []).map(mapTempRow) });
         }
       }
 
