@@ -618,6 +618,8 @@ const RecordRoomDashboard = () => {
     bookSize: '',
     registerNo: ''
   });
+  const [searchExecuted, setSearchExecuted] = useState(false);
+  const [selectedSearchRegister, setSelectedSearchRegister] = useState(null);
 
   const rrDistinctOptions = useMemo(() => ({
     departments: Array.from(new Set(entries.map((e) => e.department || e.departmentOrWard).filter(Boolean))).sort(),
@@ -1782,337 +1784,422 @@ const RecordRoomDashboard = () => {
                 </div>
               )}
 
-              {/* CARD 2: Registered Records – List (17-Column Table — Shown in Search Register tab only) */}
+              {/* FULL-PAGE SEARCH REGISTER – REGISTER INVENTORY | (பதிவேடு தேடல்) */}
               {activeTab === 'SEARCH' && (
               <>
               <section
                 style={{
                   backgroundColor: '#ffffff',
                   borderRadius: '0.85rem',
-                  border: '2px solid #60a5fa',
+                  border: '2px solid #2563eb',
                   overflow: 'hidden',
-                  boxShadow: '0 10px 25px rgba(0, 0, 0, 0.25)'
+                  boxShadow: '0 8px 24px rgba(15, 23, 42, 0.16)',
                 }}
               >
                 <div
                   style={{
-                    background: 'linear-gradient(90deg, #eff6ff 0%, #dbeafe 100%)',
-                    borderBottom: '1.5px solid #bfdbfe',
-                    padding: '0.65rem 1.1rem',
+                    background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)',
+                    color: '#ffffff',
+                    padding: '0.7rem 1.15rem',
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: '0.75rem'
+                    gap: '0.55rem',
+                    fontWeight: 900,
+                    fontSize: '1.02rem',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                    <div style={{ width: '34px', height: '34px', borderRadius: '0.5rem', backgroundColor: '#1d4ed8', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <List size={18} />
+                  <Search size={18} />
+                  <span>Search Register – Register Inventory | (பதிவேடு தேடல்)</span>
+                </div>
+                <div style={{ padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.75rem' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>Department / Ward</label>
+                      <select
+                        value={rrFilter.department}
+                        onChange={(e) => setRrFilter((p) => ({ ...p, department: e.target.value }))}
+                        style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.83rem', fontWeight: 600, backgroundColor: '#ffffff' }}
+                      >
+                        <option value="">Select</option>
+                        {rrDistinctOptions.departments.map((d) => (
+                          <option key={d} value={d}>{d}</option>
+                        ))}
+                      </select>
                     </div>
                     <div>
-                      <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900, color: '#0f294a' }}>
-                        Registered Records – List (பதிவு செய்யப்பட்ட பட்டியல்)
-                      </h3>
-                      <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#1e3a8a' }}>
-                        Complete 17-Column Master Table (Ref. No., Department/Ward, Register Name, Dates, Pages, Size, Auto No., Employee, Rack, Shelf, Retention &amp; Received Date)
-                      </div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>Employee Name</label>
+                      <select
+                        value={rrFilter.employeeName}
+                        onChange={(e) => setRrFilter((p) => ({ ...p, employeeName: e.target.value }))}
+                        style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.83rem', fontWeight: 600, backgroundColor: '#ffffff' }}
+                      >
+                        <option value="">Select</option>
+                        {rrDistinctOptions.employees.map((emp) => (
+                          <option key={emp} value={emp}>{emp}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>Designation</label>
+                      <select
+                        value={rrFilter.designation}
+                        onChange={(e) => setRrFilter((p) => ({ ...p, designation: e.target.value }))}
+                        style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.83rem', fontWeight: 600, backgroundColor: '#ffffff' }}
+                      >
+                        <option value="">Select</option>
+                        {rrDistinctOptions.designations.map((des) => (
+                          <option key={des} value={des}>{des}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>Register Name</label>
+                      <select
+                        value={rrFilter.registerName}
+                        onChange={(e) => setRrFilter((p) => ({ ...p, registerName: e.target.value }))}
+                        style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.83rem', fontWeight: 600, backgroundColor: '#ffffff' }}
+                      >
+                        <option value="">Select</option>
+                        {rrDistinctOptions.registers.map((reg) => (
+                          <option key={reg} value={reg}>{reg}</option>
+                        ))}
+                      </select>
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.75rem' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>From Date</label>
+                      <input
+                        type="date"
+                        value={rrFilter.fromDate}
+                        onChange={(e) => setRrFilter((p) => ({ ...p, fromDate: e.target.value }))}
+                        style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.83rem', fontWeight: 600, boxSizing: 'border-box' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>To Date</label>
+                      <input
+                        type="date"
+                        value={rrFilter.toDate}
+                        onChange={(e) => setRrFilter((p) => ({ ...p, toDate: e.target.value }))}
+                        style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.83rem', fontWeight: 600, boxSizing: 'border-box' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>Total Pages</label>
+                      <input
+                        type="text"
+                        placeholder="Enter"
+                        value={rrFilter.totalPages}
+                        onChange={(e) => setRrFilter((p) => ({ ...p, totalPages: e.target.value }))}
+                        style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.83rem', fontWeight: 600, boxSizing: 'border-box' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>Size</label>
+                      <select
+                        value={rrFilter.bookSize}
+                        onChange={(e) => setRrFilter((p) => ({ ...p, bookSize: e.target.value }))}
+                        style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.83rem', fontWeight: 600, backgroundColor: '#ffffff' }}
+                      >
+                        <option value="">Select</option>
+                        {rrDistinctOptions.sizes.map((sz) => (
+                          <option key={sz} value={sz}>{sz}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>Register Number</label>
+                      <input
+                        type="text"
+                        placeholder="Enter"
+                        value={rrFilter.registerNo}
+                        onChange={(e) => setRrFilter((p) => ({ ...p, registerNo: e.target.value }))}
+                        style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.83rem', fontWeight: 600, boxSizing: 'border-box' }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', paddingTop: '0.25rem' }}>
                     <button
                       type="button"
-                      onClick={() => openTempIssueForm()}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.85rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#b45309', color: '#ffffff', fontWeight: 900, fontSize: '0.78rem', cursor: 'pointer', boxShadow: '0 2px 6px rgba(180,83,9,0.3)' }}
+                      onClick={() => {
+                        setSearchExecuted(true);
+                        setSelectedSearchRegister(null);
+                      }}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.52rem 2rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 900, fontSize: '0.88rem', cursor: 'pointer', boxShadow: '0 3px 10px rgba(21,128,61,0.28)' }}
                     >
-                      <Plus size={14} /> Temporary Register Issued
+                      <Search size={15} /> Search
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        if (activeTempOutList.length === 0) {
-                          showToast('success', 'தற்போது திரும்பப் பெற வேண்டிய Temporary Registers எதுவும் இல்லை.');
-                          return;
-                        }
-                        setTempReturnTarget(activeTempOutList[0]);
-                        setTempReturnForm({
-                          returnedBy: activeTempOutList[0].receiverName || '',
-                          receivedBy: localStorage.getItem('recordRoomName') || 'Record Room Officer',
-                          returnRemarks: '',
+                        setRrFilter({
+                          department: '',
+                          employeeName: '',
+                          designation: '',
+                          registerName: '',
+                          fromDate: '',
+                          toDate: '',
+                          totalPages: '',
+                          bookSize: '',
+                          registerNo: '',
                         });
+                        setSearchExecuted(false);
+                        setSelectedSearchRegister(null);
                       }}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.85rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 900, fontSize: '0.78rem', cursor: 'pointer', boxShadow: '0 2px 6px rgba(21,128,61,0.3)' }}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.52rem 1.65rem', borderRadius: '0.45rem', border: '1.5px solid #94a3b8', backgroundColor: '#ffffff', color: '#1e293b', fontWeight: 800, fontSize: '0.88rem', cursor: 'pointer' }}
                     >
-                      <RotateCcw size={14} /> Temporary Register Received ({activeTempOutList.length})
+                      <RotateCcw size={15} /> Clear
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleDownloadTempExcel}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.85rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#0f766e', color: '#ffffff', fontWeight: 900, fontSize: '0.78rem', cursor: 'pointer' }}
-                    >
-                      <FileSpreadsheet size={14} /> Download Excel
-                    </button>
-                    <div style={{ position: 'relative', width: '280px', maxWidth: '100%' }}>
-                      <Search size={15} style={{ position: 'absolute', left: '0.7rem', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
-                      <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-                        placeholder="Search by Auto No / Department / Register / Rack..."
-                        style={{
-                          width: '100%',
-                          padding: '0.45rem 0.75rem 0.45rem 2.1rem',
-                          borderRadius: '0.45rem',
-                          border: '1.5px solid #93c5fd',
-                          fontSize: '0.84rem',
-                          fontWeight: 600,
-                          color: '#0f172a',
-                          backgroundColor: '#ffffff',
-                          boxSizing: 'border-box'
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Complete 17-Column Data Table + Action (Horizontal Scroll + Sticky Header + No Truncation) */}
-                <div style={{ overflowX: 'auto', maxHeight: '65vh', overflowY: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: '0.82rem', minWidth: '1920px' }}>
-                    <thead style={{ position: 'sticky', top: 0, zIndex: 15 }}>
-                      <tr style={{ backgroundColor: '#0f294a', color: '#ffffff' }}>
-                        {[
-                          'Sl. No.',
-                          'Ref. No.',
-                          'Type',
-                          'Department / Ward',
-                          'Register Name',
-                          'From Date',
-                          'To Date',
-                          'Total Pages',
-                          'Size',
-                          'Register Maintained Allowed (Auto) No.',
-                          'Employee Name',
-                          'Designation',
-                          'Register Maintained Allowed Date',
-                          'Rack No.',
-                          'Shelf No.',
-                          'Retention Period (Years)',
-                          'Received Date',
-                          'Action'
-                        ].map((h) => (
-                          <th
-                            key={h}
-                            style={{
-                              padding: '0.55rem 0.55rem',
-                              border: '1px solid #334155',
-                              fontWeight: 800,
-                              textAlign: 'center',
-                              whiteSpace: 'nowrap',
-                              lineHeight: 1.25
-                            }}
-                          >
-                            {h}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {paginatedEntries.length === 0 ? (
-                        <tr>
-                          <td colSpan={18} style={{ padding: '1.8rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
-                            பதிவேடுகள் எதுவும் இல்லை. மேலே Auto Number உள்ளிட்டு "பெறு / Fetch" மூலம் சேர்க்கவும்.
-                          </td>
-                        </tr>
-                      ) : (
-                        paginatedEntries.map((row, idx) => {
-                          const sl = (safePage - 1) * pageSize + idx + 1;
-                          const displayAuto = row.autoNo || `REG-${String(sl).padStart(6, '0')}`;
-                          return (
-                            <tr key={row.id || sl} style={{ backgroundColor: fetchedRecord?.id === row.id ? '#eff6ff' : idx % 2 === 0 ? '#ffffff' : '#f8fafc', color: '#0f172a' }}>
-                              <td style={{ padding: '0.48rem 0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700 }}>{sl}</td>
-                              <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 900, color: '#1d4ed8', whiteSpace: 'nowrap' }}>{row.refNo || '—'}</td>
-                              <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{row.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'}</td>
-                              <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{row.department || row.departmentOrWard || '—'}</td>
-                              <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{row.registerName || '—'}</td>
-                              <td style={{ padding: '0.48rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, color: '#1e3a8a', whiteSpace: 'nowrap' }}>{formatDateDMY(row.periodFrom)}</td>
-                              <td style={{ padding: '0.48rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, color: '#1e3a8a', whiteSpace: 'nowrap' }}>{formatDateDMY(row.periodTo)}</td>
-                              <td style={{ padding: '0.48rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{Number(row.totalPages) || 0}</td>
-                              <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 600, whiteSpace: 'nowrap' }}>{row.bookSize || 'A4 Size Book'}</td>
-                              <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, fontFamily: 'monospace', color: '#0f2d5c', whiteSpace: 'nowrap' }}>{displayAuto}</td>
-                              <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap' }}>{row.employeeName || row.submittedBy || '—'}</td>
-                              <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #e2e8f0', fontWeight: 600, whiteSpace: 'nowrap' }}>{row.designation || '—'}</td>
-                              <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDateDMY(row.maintainedAllowedDate || row.receivedDate || row.createdAt)}</td>
-                              <td style={{ padding: '0.48rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, whiteSpace: 'nowrap', color: row.rackNo ? '#0f172a' : '#94a3b8' }}>{row.rackNo || '—'}</td>
-                              <td style={{ padding: '0.48rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, whiteSpace: 'nowrap', color: row.shelfNo ? '#0f172a' : '#94a3b8' }}>{row.shelfNo || '—'}</td>
-                              <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{row.retentionPeriod || '5 Years'}</td>
-                              <td style={{ padding: '0.48rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDateDMY(row.receivedDate || row.createdAt)}</td>
-                              <td style={{ padding: '0.45rem 0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                                <div style={{ display: 'inline-flex', gap: '0.3rem', alignItems: 'center' }}>
-                                  <button
-                                    type="button"
-                                    onClick={() => setViewingRecord({ ...row, displaySl: sl, displayAuto })}
-                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.32rem 0.65rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 800, fontSize: '0.76rem', cursor: 'pointer' }}
-                                    title="View All 17 Fields"
-                                  >
-                                    <Eye size={13} /> View
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setFetchAutoNoQuery(row.refNo || row.autoNo || '');
-                                      setFetchedRecord(row);
-                                      setRackEntry({
-                                        rackNo: row.rackNo || '',
-                                        shelfNo: row.shelfNo || '',
-                                        retentionPeriod: row.retentionPeriod || '5 Years'
-                                      });
-                                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                                    }}
-                                    style={{ display: 'inline-flex', alignItems: 'center', padding: '0.32rem 0.48rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#16a34a', color: '#ffffff', cursor: 'pointer' }}
-                                    title="Edit Rack / Shelf / Retention"
-                                  >
-                                    <Edit3 size={13} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteRow(row)}
-                                    style={{ display: 'inline-flex', alignItems: 'center', padding: '0.32rem 0.48rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', cursor: 'pointer' }}
-                                    title="Delete Record"
-                                  >
-                                    <Trash2 size={13} />
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Full Record Details Popup Modal (Triggered by View Button) */}
-                {viewingRecord && (
-                  <div
-                    role="dialog"
-                    aria-modal="true"
-                    onClick={() => setViewingRecord(null)}
-                    style={{
-                      position: 'fixed',
-                      inset: 0,
-                      zIndex: 100020,
-                      backgroundColor: 'rgba(15, 23, 42, 0.6)',
-                      backdropFilter: 'blur(3px)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      padding: '1rem'
-                    }}
-                  >
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      style={{ width: '100%', maxWidth: '580px', backgroundColor: '#ffffff', borderRadius: '0.9rem', border: '2px solid #1d4ed8', overflow: 'hidden', boxShadow: '0 24px 55px rgba(15, 23, 42, 0.35)' }}
-                    >
-                      <div style={{ background: 'linear-gradient(135deg, #071b44 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.8rem 1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 900, fontSize: '1rem' }}>
-                          <Eye size={18} />
-                          <span>Register Full Details — {viewingRecord.displayAuto}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setViewingRecord(null)}
-                          style={{ background: 'rgba(255,255,255,0.18)', border: 'none', color: '#ffffff', borderRadius: '0.35rem', padding: '0.25rem 0.45rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
-                        >
-                          <X size={18} />
-                        </button>
-                      </div>
-                      <div style={{ padding: '0.9rem 1.15rem', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.5rem', fontSize: '0.8rem', maxHeight: '68vh', overflowY: 'auto' }}>
-                        {[
-                          ['1. Sl. No.', String(viewingRecord.displaySl || '—')],
-                          ['2. Ref. No.', viewingRecord.refNo || '—'],
-                          ['3. Type', viewingRecord.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'],
-                          ['4. Department / Ward', viewingRecord.department || viewingRecord.departmentOrWard || '—'],
-                          ['5. Register Name', viewingRecord.registerName || '—'],
-                          ['6. From Date', formatDateDMY(viewingRecord.periodFrom)],
-                          ['7. To Date', formatDateDMY(viewingRecord.periodTo)],
-                          ['8. Total Pages', String(Number(viewingRecord.totalPages) || 0)],
-                          ['9. Size', viewingRecord.bookSize || 'A4 Size Book'],
-                          ['10. Register Maintained Allowed (Auto) No.', viewingRecord.autoNo || viewingRecord.displayAuto || '—'],
-                          ['11. Employee Name', viewingRecord.employeeName || viewingRecord.submittedBy || '—'],
-                          ['12. Designation', viewingRecord.designation || '—'],
-                          ['13. Register Maintained Allowed Date', formatDateDMY(viewingRecord.maintainedAllowedDate || viewingRecord.receivedDate || viewingRecord.createdAt)],
-                          ['14. Rack No.', viewingRecord.rackNo || '—'],
-                          ['15. Shelf No.', viewingRecord.shelfNo || '—'],
-                          ['16. Retention Period (Years)', viewingRecord.retentionPeriod || '5 Years'],
-                          ['17. Received Date', formatDateDMY(viewingRecord.receivedDate || viewingRecord.createdAt)]
-                        ].map(([lbl, val]) => (
-                          <div key={lbl} style={{ gridColumn: lbl === '5. Register Name' ? '1 / -1' : undefined, backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.4rem', padding: '0.45rem 0.65rem' }}>
-                            <div style={{ fontSize: '0.67rem', fontWeight: 800, color: '#64748b' }}>{lbl}</div>
-                            <div style={{ fontWeight: 800, color: '#0f172a', marginTop: '0.1rem', wordBreak: 'break-word' }}>{val}</div>
-                          </div>
-                        ))}
-                      </div>
-                      <div style={{ padding: '0.7rem 1.2rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setFetchAutoNoQuery(viewingRecord.refNo || viewingRecord.autoNo || '');
-                            setFetchedRecord(viewingRecord);
-                            setRackEntry({
-                              rackNo: viewingRecord.rackNo || '',
-                              shelfNo: viewingRecord.shelfNo || '',
-                              retentionPeriod: viewingRecord.retentionPeriod || '5 Years'
-                            });
-                            setViewingRecord(null);
-                          }}
-                          style={{ padding: '0.45rem 1rem', borderRadius: '0.45rem', border: '1.5px solid #2563eb', backgroundColor: '#eff6ff', color: '#1d4ed8', fontWeight: 800, cursor: 'pointer' }}
-                        >
-                          Assign / Update Rack &amp; Shelf
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setViewingRecord(null)}
-                          style={{ padding: '0.45rem 1.25rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#1e3a8a', color: '#ffffff', fontWeight: 800, cursor: 'pointer' }}
-                        >
-                          Close
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Pagination Footer */}
-                <div style={{ padding: '0.6rem 1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', fontSize: '0.82rem', fontWeight: 700, color: '#334155' }}>
-                  <div>
-                    Showing {filteredEntries.length === 0 ? 0 : (safePage - 1) * pageSize + 1} to {Math.min(safePage * pageSize, filteredEntries.length)} of {filteredEntries.length} entries
-                  </div>
-                  <div style={{ display: 'inline-flex', gap: '0.25rem' }}>
-                    <button type="button" disabled={safePage === 1} onClick={() => setCurrentPage(1)} style={{ padding: '0.28rem 0.55rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', cursor: safePage === 1 ? 'not-allowed' : 'pointer', fontWeight: 700 }}>«</button>
-                    <button type="button" disabled={safePage === 1} onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} style={{ padding: '0.28rem 0.55rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', cursor: safePage === 1 ? 'not-allowed' : 'pointer', fontWeight: 700 }}>‹</button>
-                    {Array.from({ length: Math.min(5, totalPages) }, (_, i) => i + 1).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => setCurrentPage(p)}
-                        style={{
-                          padding: '0.28rem 0.65rem',
-                          borderRadius: '0.3rem',
-                          border: '1px solid #cbd5e1',
-                          backgroundColor: safePage === p ? '#0284c7' : '#ffffff',
-                          color: safePage === p ? '#ffffff' : '#0f172a',
-                          cursor: 'pointer',
-                          fontWeight: 800
-                        }}
-                      >
-                        {p}
-                      </button>
-                    ))}
-                    <button type="button" disabled={safePage === totalPages} onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))} style={{ padding: '0.28rem 0.55rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', cursor: safePage === totalPages ? 'not-allowed' : 'pointer', fontWeight: 700 }}>›</button>
-                    <button type="button" disabled={safePage === totalPages} onClick={() => setCurrentPage(totalPages)} style={{ padding: '0.28rem 0.55rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', cursor: safePage === totalPages ? 'not-allowed' : 'pointer', fontWeight: 700 }}>»</button>
                   </div>
                 </div>
               </section>
+
+              {searchExecuted && (
+                <section
+                  style={{
+                    backgroundColor: '#ffffff',
+                    borderRadius: '0.85rem',
+                    border: '2px solid #60a5fa',
+                    overflow: 'hidden',
+                    boxShadow: '0 8px 24px rgba(15, 23, 42, 0.16)',
+                    marginTop: '1rem',
+                  }}
+                >
+                  <div
+                    style={{
+                      background: 'linear-gradient(90deg, #eff6ff 0%, #dbeafe 100%)',
+                      borderBottom: '1.5px solid #bfdbfe',
+                      padding: '0.65rem 1.1rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.6rem',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                      <div style={{ width: '30px', height: '30px', borderRadius: '0.45rem', backgroundColor: '#1d4ed8', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <List size={16} />
+                      </div>
+                      <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 900, color: '#0f294a' }}>
+                        Search Results – Registered Records (முடிவுகள்)
+                      </h3>
+                    </div>
+                    <span style={{ backgroundColor: '#2563eb', color: '#ffffff', padding: '0.28rem 0.85rem', borderRadius: '999px', fontSize: '0.78rem', fontWeight: 900 }}>
+                      Total Records: {rrSearchResults.length}
+                    </span>
+                  </div>
+
+                  {selectedSearchRegister && (
+                    <div
+                      style={{
+                        backgroundColor: '#f0fdf4',
+                        borderBottom: '1.5px solid #86efac',
+                        padding: '0.65rem 1.1rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '0.75rem',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.84rem', fontWeight: 900, color: '#14532d' }}>
+                        <CheckCircle size={18} style={{ color: '#16a34a' }} />
+                        <span>
+                          Selected Register : {selectedSearchRegister.refNo} – {selectedSearchRegister.registerName} | Department : {selectedSearchRegister.department || selectedSearchRegister.departmentOrWard} | Register No. : {selectedSearchRegister.autoNo || `REG-${String(selectedSearchRegister.id || 1).padStart(6, '0')}`}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => openTempIssueForm(selectedSearchRegister)}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.48rem 0.95rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#d97706', color: '#ffffff', fontWeight: 900, fontSize: '0.79rem', cursor: 'pointer', boxShadow: '0 2px 6px rgba(217,119,6,0.3)' }}
+                        >
+                          <Plus size={14} /> Temporary Register Issued (தற்காலிக வழங்கல்)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const refMatch = String(selectedSearchRegister.autoNo || selectedSearchRegister.refNo || '').trim().toLowerCase();
+                            const activeOut = activeTempOutList.find(
+                              (tx) => String(tx.referenceNo || '').trim().toLowerCase() === refMatch || String(tx.registerRecordId || '') === String(selectedSearchRegister.id || '')
+                            );
+                            if (!activeOut) {
+                              showToast('error', `Register ${selectedSearchRegister.autoNo || selectedSearchRegister.refNo} தற்போது Temporary Issued நிலையில் இல்லை.`);
+                              return;
+                            }
+                            setTempReturnTarget(activeOut);
+                            setTempReturnForm({
+                              returnedBy: activeOut.receiverName || '',
+                              receivedBy: localStorage.getItem('recordRoomName') || 'Record Room Officer',
+                              returnRemarks: '',
+                            });
+                          }}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.48rem 0.95rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 900, fontSize: '0.79rem', cursor: 'pointer', boxShadow: '0 2px 6px rgba(21,128,61,0.3)' }}
+                        >
+                          <RotateCcw size={14} /> Temporary Register Received (திரும்பப் பெறுதல்)
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', minWidth: '1150px' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#0f294a', color: '#ffffff', textAlign: 'left' }}>
+                          <th style={{ padding: '0.55rem 0.6rem', border: '1px solid #1e3a5f', width: '34px', textAlign: 'center' }}></th>
+                          {['Sl. No.', 'Ref. No.', 'Type', 'Department / Ward', 'Register Name', 'From Date', 'To Date', 'Total Pages', 'Size', 'Register No. (Auto)', 'Employee Name', 'Designation', 'Action'].map((h) => (
+                            <th key={h} style={{ padding: '0.55rem 0.6rem', border: '1px solid #1e3a5f', fontWeight: 800, whiteSpace: 'nowrap' }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rrSearchResults.length === 0 ? (
+                          <tr>
+                            <td colSpan={14} style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                              No matching records found in DP Database.
+                            </td>
+                          </tr>
+                        ) : (
+                          rrSearchResults.map((row, idx) => {
+                            const sl = idx + 1;
+                            const displayAuto = row.autoNo || `REG-${String(sl).padStart(6, '0')}`;
+                            const isSel = selectedSearchRegister && selectedSearchRegister.id === row.id;
+                            return (
+                              <tr
+                                key={row.id || sl}
+                                onClick={() => setSelectedSearchRegister(row)}
+                                style={{ backgroundColor: isSel ? '#dcfce7' : idx % 2 === 0 ? '#ffffff' : '#f8fafc', cursor: 'pointer' }}
+                              >
+                                <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                  <input
+                                    type="radio"
+                                    name="selectedSearchRegisterRadio"
+                                    checked={Boolean(isSel)}
+                                    onChange={() => setSelectedSearchRegister(row)}
+                                  />
+                                </td>
+                                <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', fontWeight: 800 }}>{sl}</td>
+                                <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', fontWeight: 900, color: '#1d4ed8', whiteSpace: 'nowrap' }}>{row.refNo}</td>
+                                <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{row.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'}</td>
+                                <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', fontWeight: 800 }}>{row.department || row.departmentOrWard}</td>
+                                <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', fontWeight: 800 }}>{row.registerName}</td>
+                                <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDateDMY(row.periodFrom)}</td>
+                                <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDateDMY(row.periodTo)}</td>
+                                <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 800 }}>{Number(row.totalPages) || 0}</td>
+                                <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{row.bookSize || 'A4 Size Book'}</td>
+                                <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#1e3a8a', whiteSpace: 'nowrap' }}>{displayAuto}</td>
+                                <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{row.employeeName || row.submittedBy}</td>
+                                <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{row.designation}</td>
+                                <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>
+                                  <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setViewingRecord({ ...row, displaySl: sl, displayAuto });
+                                      }}
+                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.22rem', padding: '0.3rem 0.6rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 800, fontSize: '0.74rem', cursor: 'pointer' }}
+                                    >
+                                      <Eye size={12} /> View
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setSelectedSearchRegister(row);
+                                      }}
+                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.22rem', padding: '0.3rem 0.6rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#16a34a', color: '#ffffff', fontWeight: 800, fontSize: '0.74rem', cursor: 'pointer' }}
+                                    >
+                                      ✓ Select
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
+
+              {viewingRecord && (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  onClick={() => setViewingRecord(null)}
+                  style={{
+                    position: 'fixed',
+                    inset: 0,
+                    zIndex: 100020,
+                    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+                    backdropFilter: 'blur(3px)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '1rem'
+                  }}
+                >
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    style={{ width: '100%', maxWidth: '580px', backgroundColor: '#ffffff', borderRadius: '0.9rem', border: '2px solid #1d4ed8', overflow: 'hidden', boxShadow: '0 24px 55px rgba(15, 23, 42, 0.35)' }}
+                  >
+                    <div style={{ background: 'linear-gradient(135deg, #071b44 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.8rem 1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 900, fontSize: '1rem' }}>
+                        <Eye size={18} />
+                        <span>Register Full Details — {viewingRecord.displayAuto}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setViewingRecord(null)}
+                        style={{ background: 'rgba(255,255,255,0.18)', border: 'none', color: '#ffffff', borderRadius: '0.35rem', padding: '0.25rem 0.45rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                      >
+                        <X size={18} />
+                      </button>
+                    </div>
+                    <div style={{ padding: '0.9rem 1.15rem', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.5rem', fontSize: '0.8rem', maxHeight: '68vh', overflowY: 'auto' }}>
+                      {[
+                        ['1. Sl. No.', String(viewingRecord.displaySl || '—')],
+                        ['2. Ref. No.', viewingRecord.refNo || '—'],
+                        ['3. Type', viewingRecord.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'],
+                        ['4. Department / Ward', viewingRecord.department || viewingRecord.departmentOrWard || '—'],
+                        ['5. Register Name', viewingRecord.registerName || '—'],
+                        ['6. From Date', formatDateDMY(viewingRecord.periodFrom)],
+                        ['7. To Date', formatDateDMY(viewingRecord.periodTo)],
+                        ['8. Total Pages', String(Number(viewingRecord.totalPages) || 0)],
+                        ['9. Size', viewingRecord.bookSize || 'A4 Size Book'],
+                        ['10. Register Maintained Allowed (Auto) No.', viewingRecord.autoNo || viewingRecord.displayAuto || '—'],
+                        ['11. Employee Name', viewingRecord.employeeName || viewingRecord.submittedBy || '—'],
+                        ['12. Designation', viewingRecord.designation || '—'],
+                        ['13. Register Maintained Allowed Date', formatDateDMY(viewingRecord.maintainedAllowedDate || viewingRecord.receivedDate || viewingRecord.createdAt)],
+                        ['14. Rack No.', viewingRecord.rackNo || '—'],
+                        ['15. Shelf No.', viewingRecord.shelfNo || '—'],
+                        ['16. Retention Period (Years)', viewingRecord.retentionPeriod || '5 Years'],
+                        ['17. Received Date', formatDateDMY(viewingRecord.receivedDate || viewingRecord.createdAt)]
+                      ].map(([lbl, val]) => (
+                        <div key={lbl} style={{ gridColumn: lbl === '5. Register Name' ? '1 / -1' : undefined, backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.4rem', padding: '0.45rem 0.65rem' }}>
+                          <div style={{ fontSize: '0.67rem', fontWeight: 800, color: '#64748b' }}>{lbl}</div>
+                          <div style={{ fontWeight: 800, color: '#0f172a', marginTop: '0.1rem', wordBreak: 'break-word' }}>{val}</div>
+                        </div>
+                      ))}
+                    </div>
+                    <div style={{ padding: '0.7rem 1.2rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        onClick={() => setViewingRecord(null)}
+                        style={{ padding: '0.45rem 1.1rem', borderRadius: '0.45rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, cursor: 'pointer' }}
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* CARD 3: TEMPORARY RECEIVED & ISSUED REGISTER REPORT + COUNT + AUDIT TRAIL */}
               <section
@@ -2146,13 +2233,6 @@ const RecordRoomDashboard = () => {
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      onClick={() => openTempIssueForm()}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.9rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#b45309', color: '#ffffff', fontWeight: 900, fontSize: '0.78rem', cursor: 'pointer' }}
-                    >
-                      <Plus size={14} /> + New Temporary Issue
-                    </button>
                     <button
                       type="button"
                       onClick={handleDownloadTempExcel}
