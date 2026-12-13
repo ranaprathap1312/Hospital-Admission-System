@@ -677,6 +677,7 @@ const RecordRoomDashboard = () => {
       </div></body></html>`);
     win.document.close();
   };
+  const rrDateInputRef = useRef(null);
   const rrBoxInputRef = useRef(null);
   const rrRackInputRef = useRef(null);
   const rrShelfInputRef = useRef(null);
@@ -926,24 +927,41 @@ const RecordRoomDashboard = () => {
         shelfNo: String(rackEntry.shelfNo).trim(),
         retentionPeriod: String(rackEntry.retentionPeriod).trim()
       };
-      const res = await fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: fetchedRecord.id,
-          receivedDate: updatedFields.receivedDate,
-          receivedIdNo: updatedFields.receivedIdNo,
-          inventoryReceived: true,
-          inventoryStatus: 'REMOVED',
-          boxNo: updatedFields.boxNo,
-          rackNo: updatedFields.rackNo,
-          shelfNo: updatedFields.shelfNo,
-          retentionPeriod: updatedFields.retentionPeriod
-        })
+      const reqPayload = JSON.stringify({
+        id: fetchedRecord.id,
+        receivedDate: updatedFields.receivedDate,
+        receivedIdNo: updatedFields.receivedIdNo,
+        inventoryReceived: true,
+        inventoryStatus: 'REMOVED',
+        boxNo: updatedFields.boxNo,
+        rackNo: updatedFields.rackNo,
+        shelfNo: updatedFields.shelfNo,
+        retentionPeriod: updatedFields.retentionPeriod
       });
+      let res = null;
+      let lastErr = null;
+      const endpoints = [
+        `${API_BASE_URL}/api/tenders-sql?route=record-room-inventory`,
+        `/api/tenders-sql?route=record-room-inventory`
+      ];
+      for (const ep of endpoints) {
+        try {
+          res = await fetch(ep, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: reqPayload
+          });
+          if (res.ok) break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (!res) {
+        throw lastErr || new Error('Network connection failed');
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.success) {
-        showToast('error', data?.error || 'Failed to save to Database. Please try again.');
+        showToast('error', data?.error || `Failed to save to Database (HTTP ${res.status}). Please try again.`);
         return;
       }
       const nextList = entries.map((item) =>
@@ -956,8 +974,8 @@ const RecordRoomDashboard = () => {
         receivedDateDmy: formatDateDMY(updatedFields.receivedDate),
         receivedIdNo: updatedFields.receivedIdNo,
       });
-    } catch {
-      showToast('error', 'Connection error. Please try again.');
+    } catch (err) {
+      showToast('error', `Connection error: ${err?.message || 'Please try again.'}`);
     } finally {
       setSavingRack(false);
     }
@@ -1912,11 +1930,12 @@ const RecordRoomDashboard = () => {
                                   </span>
                                 </div>
                               </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', backgroundColor: '#ffffff', border: '2px solid #be185d', borderRadius: '0.5rem', padding: '0.28rem 0.6rem' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', backgroundColor: '#ffffff', border: '2px solid #be185d', borderRadius: '0.5rem', padding: '0.28rem 0.65rem', position: 'relative' }}>
                                 <span style={{ fontSize: '1.15rem', fontWeight: 900, color: '#0f172a', letterSpacing: '0.03em', minWidth: '108px' }}>
                                   {formatDateDMY(rackEntry.receivedDate)}
                                 </span>
                                 <input
+                                  ref={rrDateInputRef}
                                   type="date"
                                   required
                                   aria-label="Received Date"
@@ -1930,15 +1949,36 @@ const RecordRoomDashboard = () => {
                                     }));
                                   }}
                                   style={{
-                                    border: 'none',
-                                    backgroundColor: 'transparent',
-                                    color: '#1d4ed8',
-                                    fontWeight: 900,
-                                    fontSize: '0.95rem',
-                                    cursor: 'pointer',
-                                    width: '28px',
+                                    position: 'absolute',
+                                    opacity: 0,
+                                    pointerEvents: 'none',
+                                    width: '1px',
+                                    height: '1px',
                                   }}
                                 />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (rrDateInputRef.current?.showPicker) {
+                                      rrDateInputRef.current.showPicker();
+                                    } else {
+                                      rrDateInputRef.current?.focus();
+                                      rrDateInputRef.current?.click();
+                                    }
+                                  }}
+                                  title="Select Received Date"
+                                  style={{
+                                    background: 'none',
+                                    border: 'none',
+                                    padding: '2px',
+                                    cursor: 'pointer',
+                                    color: '#1d4ed8',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                  }}
+                                >
+                                  <Calendar size={19} />
+                                </button>
                               </div>
                             </div>
 
