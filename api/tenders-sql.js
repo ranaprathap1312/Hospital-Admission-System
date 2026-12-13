@@ -6663,7 +6663,11 @@ export default async function handler(req, res) {
         await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS next_field_${nf} TEXT DEFAULT '';`);
       }
 
-      const action = String(req.query.action || req.body?.action || '').trim().toLowerCase();
+      let urlAction = '';
+      try {
+        urlAction = new URL(req.url || '', 'http://localhost').searchParams.get('action') || '';
+      } catch {}
+      const action = String(req.query.action || req.body?.action || urlAction || '').trim().toLowerCase();
       if (action === 'temporary_list' || action === 'temporary_issue' || action === 'temporary_return' || action === 'temporary_restore') {
         await safeExec(
           db,

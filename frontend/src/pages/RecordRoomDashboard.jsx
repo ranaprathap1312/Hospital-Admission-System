@@ -335,27 +335,25 @@ const RecordRoomDashboard = () => {
     returnRemarks: '',
   });
 
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/record-room-inventory?action=temporary_list`);
-        if (res.ok) {
-          const data = await res.json();
-          if (mounted && Array.isArray(data.records)) {
-            setTempTransactions(data.records);
-            localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(data.records));
-          }
-          if (mounted && Array.isArray(data.audit)) {
-            setTempAuditList(data.audit);
-            localStorage.setItem(TEMP_AUDIT_KEY, JSON.stringify(data.audit));
-          }
+  const refreshTempTransactions = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory&action=temporary_list`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.records) && Array.isArray(data.audit)) {
+          setTempTransactions(data.records);
+          localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(data.records));
+          setTempAuditList(data.audit);
+          localStorage.setItem(TEMP_AUDIT_KEY, JSON.stringify(data.audit));
+          return data.records;
         }
-      } catch {}
-    })();
-    return () => {
-      mounted = false;
-    };
+      }
+    } catch {}
+    return null;
+  };
+
+  useEffect(() => {
+    refreshTempTransactions();
   }, []);
 
   const computeTempStatus = (tx) => {
@@ -407,6 +405,7 @@ const RecordRoomDashboard = () => {
 
   const handleSubmitTempIssue = async (e) => {
     e.preventDefault();
+    if (tempSaving) return;
     setTempModalError('');
     const refClean = String(tempIssueForm.referenceNo || '').trim();
     if (!tempIssueForm.receiverName.trim() || !tempIssueForm.receiverDesignation.trim() || !tempIssueForm.receiverAddress.trim() || !tempIssueForm.receiverInstitution.trim() || !tempIssueForm.phoneNumber.trim()) {
@@ -451,32 +450,25 @@ const RecordRoomDashboard = () => {
     };
     setTempSaving(true);
     try {
-      let savedRec = payload;
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/record-room-inventory?action=temporary_issue`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        if (res.status === 409) {
-          const errData = await res.json();
-          const msg = errData.error || 'Register already issued out.';
-          setTempModalError(msg);
-          showToast('error', msg);
-          setTempSaving(false);
-          return;
-        }
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.record) savedRec = data.record;
-        }
-      } catch {}
+      const res = await fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory&action=temporary_issue`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'temporary_issue', ...payload }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data || !data.record || !data.record.transactionId) {
+        const msg = data?.error || `Database save failed (HTTP ${res.status}). Please try again.`;
+        setTempModalError(msg);
+        showToast('error', msg);
+        return;
+      }
+      const savedRec = data.record;
       const nextTx = [savedRec, ...tempTransactions];
       setTempTransactions(nextTx);
       localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(nextTx));
       const auditEntry = {
         id: Date.now(),
-        transactionId: txId,
+        transactionId: savedRec.transactionId || txId,
         action: 'TEMPORARY_ISSUE',
         actorName: payload.issuedBy,
         actorDesignation: payload.issuedByDesignation,
@@ -492,7 +484,11 @@ const RecordRoomDashboard = () => {
         type: 'ISSUED',
         record: savedRec,
       });
-      showToast('success', `✓ Temporary Register Issued (${txId}) — Issue Letter தயாராக உள்ளது.`);
+      showToast('success', `✓ Temporary Register Issued (${savedRec.transactionId}) — Database-ல் சேமிக்கப்பட்டது.`);
+    } catch (err) {
+      const msg = `Network / Server error while saving to Database: ${err?.message || 'Unknown error'}`;
+      setTempModalError(msg);
+      showToast('error', msg);
     } finally {
       setTempSaving(false);
     }
@@ -500,9 +496,12 @@ const RecordRoomDashboard = () => {
 
   const handleSubmitTempReturn = async (e) => {
     e.preventDefault();
-    if (!tempReturnTarget) return;
+    if (tempSaving || !tempReturnTarget) return;
+    setTempModalError('');
     if (!tempReturnForm.returnedBy.trim() || !tempReturnForm.receivedBy.trim()) {
-      showToast('error', 'Returned By மற்றும் Received By பெயர்களை உள்ளிடவும்.');
+      const msg = 'Returned By மற்றும் Received By பெயர்களை உள்ளிடவும்.';
+      setTempModalError(msg);
+      showToast('error', msg);
       return;
     }
     const returnedAt = formatNowIstStamp();
@@ -515,17 +514,21 @@ const RecordRoomDashboard = () => {
     };
     setTempSaving(true);
     try {
-      try {
-        await fetch(`${API_BASE_URL}/api/record-room-inventory?action=temporary_return`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-      } catch {}
+      const res = await fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory&action=temporary_return`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'temporary_return', ...payload }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data || !data.record) {
+        const msg = data?.error || `Database return update failed (HTTP ${res.status}). Please try again.`;
+        setTempModalError(msg);
+        showToast('error', msg);
+        return;
+      }
+      const savedRec = data.record;
       const nextTx = tempTransactions.map((tx) =>
-        tx.transactionId === tempReturnTarget.transactionId
-          ? { ...tx, ...payload, status: 'Returned' }
-          : tx
+        tx.transactionId === tempReturnTarget.transactionId ? savedRec : tx
       );
       setTempTransactions(nextTx);
       localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(nextTx));
@@ -542,12 +545,16 @@ const RecordRoomDashboard = () => {
       setTempAuditList(nextAudit);
       localStorage.setItem(TEMP_AUDIT_KEY, JSON.stringify(nextAudit));
       logAudit('TEMP_REGISTER_RETURN', auditEntry.details);
+      setTempReturnTarget(null);
       setTempSuccessModal({
         type: 'RETURNED',
-        record: { ...tempReturnTarget, ...payload, status: 'Returned' },
+        record: savedRec,
       });
-      setTempReturnTarget(null);
       showToast('success', `✓ Register ${tempReturnTarget.referenceNo} திரும்பப் பெறப்பட்டது (Available Status).`);
+    } catch (err) {
+      const msg = `Network / Server error while recording return: ${err?.message || 'Unknown error'}`;
+      setTempModalError(msg);
+      showToast('error', msg);
     } finally {
       setTempSaving(false);
     }
@@ -1259,10 +1266,10 @@ const RecordRoomDashboard = () => {
           }
           if (Array.isArray(parsed.temporaryTransactions) && parsed.temporaryTransactions.length > 0) {
             try {
-              const tRes = await fetch(`${API_BASE_URL}/api/record-room-inventory?action=temporary_restore`, {
+              const tRes = await fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory&action=temporary_restore`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ records: parsed.temporaryTransactions }),
+                body: JSON.stringify({ action: 'temporary_restore', records: parsed.temporaryTransactions }),
               });
               if (tRes.ok) {
                 const tData = await tRes.json();
@@ -2714,13 +2721,13 @@ const RecordRoomDashboard = () => {
                       </div>
                       <div style={{ fontSize: '1.15rem', fontWeight: 900, letterSpacing: '0.02em' }}>
                         {tempSuccessModal.type === 'ISSUED'
-                          ? 'REGISTER SUCCESSFULLY ISSUED!'
-                          : 'REGISTER SUCCESSFULLY RECEIVED!'}
+                          ? '🟢 REGISTER SUCCESSFULLY ISSUED!'
+                          : '🟢 REGISTER SUCCESSFULLY RECEIVED!'}
                       </div>
                       <div style={{ fontSize: '0.82rem', fontWeight: 700, opacity: 0.95, marginTop: '2px' }}>
                         {tempSuccessModal.type === 'ISSUED'
-                          ? 'Temporary Register Loan Recorded Successfully'
-                          : 'Temporary Register Return Recorded Successfully'}
+                          ? 'The register entry has been successfully saved in the DB Master and Database File.'
+                          : 'The register return entry has been successfully saved in the DB Master and Database File.'}
                       </div>
                     </div>
                     <div style={{ padding: '1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
@@ -2738,16 +2745,18 @@ const RecordRoomDashboard = () => {
                           {(tempSuccessModal.type === 'ISSUED'
                             ? [
                                 ['Register Name', tempSuccessModal.record?.registerName || '—'],
-                                ['Reference No.', tempSuccessModal.record?.referenceNo || '—'],
-                                ['Register Auto No.', tempSuccessModal.record?.registerAutoNo || '—'],
+                                ['Register Reference Number', tempSuccessModal.record?.referenceNo || '—'],
                                 ['Number of Registers', String(Number(tempSuccessModal.record?.numberOfRegisters) || 1)],
+                                ['Register Auto Number', tempSuccessModal.record?.registerAutoNo || '—'],
                                 ['Issue Date', formatDateDMY(tempSuccessModal.record?.issueDate)],
-                                ['Expected Return', formatDateDMY(tempSuccessModal.record?.expectedReturnDate)],
+                                ['Expected Return Date', formatDateDMY(tempSuccessModal.record?.expectedReturnDate)],
+                                ['Issued By', tempSuccessModal.record?.issuedBy || '—'],
+                                ['Issued Date & Time', tempSuccessModal.record?.issuedAt || '—'],
                                 ['Status', 'ISSUED'],
                               ]
                             : [
                                 ['Register Name', tempSuccessModal.record?.registerName || '—'],
-                                ['Reference No.', tempSuccessModal.record?.referenceNo || '—'],
+                                ['Register Reference Number', tempSuccessModal.record?.referenceNo || '—'],
                                 ['Returned By', tempSuccessModal.record?.returnedBy || '—'],
                                 ['Received By', tempSuccessModal.record?.receivedBy || '—'],
                                 ['Actual Return Date', tempSuccessModal.record?.returnedAt || '—'],
@@ -2770,18 +2779,16 @@ const RecordRoomDashboard = () => {
                       </div>
                       <p style={{ margin: 0, textAlign: 'center', fontSize: '0.86rem', fontWeight: 800, color: '#15803d' }}>
                         {tempSuccessModal.type === 'ISSUED'
-                          ? 'The register issue details have been successfully saved in the Database.'
-                          : 'The register return details have been successfully saved in the Database.'}
+                          ? 'The register entry has been successfully saved in the DB Master and Database File.'
+                          : 'The register return entry has been successfully saved in the DB Master and Database File.'}
                       </p>
                       <button
                         type="button"
                         onClick={() => {
-                          const rec = tempSuccessModal.record;
-                          const isIss = tempSuccessModal.type === 'ISSUED';
                           setTempSuccessModal(null);
-                          if (isIss && rec) {
-                            setTempLetterModalTx(rec);
-                          }
+                          setTempIssueModalOpen(false);
+                          setTempReturnTarget(null);
+                          refreshTempTransactions();
                         }}
                         style={{
                           width: '100%',
