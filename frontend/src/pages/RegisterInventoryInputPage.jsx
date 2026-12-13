@@ -1355,7 +1355,7 @@ const RegisterInventoryInputPage = () => {
             <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '2px solid #93c5fd', padding: '1rem', boxShadow: '0 4px 12px rgba(15,23,42,0.08)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
                 <div style={{ fontWeight: 900, fontSize: '1.05rem', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                  <Database size={18} /> Database Records &amp; Backup (PostgreSQL — {records.length} Records)
+                  <Database size={18} /> Database Records &amp; Backup (PostgreSQL — {activeInventoryRecords.length} Records)
                 </div>
                 <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
                   <button type="button" onClick={handleDownloadSqlBackup} style={{ backgroundColor: '#0f172a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.48rem 1rem', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
@@ -1369,7 +1369,7 @@ const RegisterInventoryInputPage = () => {
               {loading ? (
                 <div style={{ padding: '2rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>Loading database records...</div>
               ) : (
-                render17ColTable(records, backupTableScrollRef, false)
+                render17ColTable(activeInventoryRecords, backupTableScrollRef, false)
               )}
             </div>
           )}
