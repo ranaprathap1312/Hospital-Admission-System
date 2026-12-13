@@ -289,6 +289,7 @@ const RecordRoomDashboard = () => {
   const [tempReturnTarget, setTempReturnTarget] = useState(null);
   const [tempLetterModalTx, setTempLetterModalTx] = useState(null);
   const [tempSuccessModal, setTempSuccessModal] = useState(null);
+  const [tempDuplicateWarningModal, setTempDuplicateWarningModal] = useState(null);
   const [tempModalError, setTempModalError] = useState('');
   const [tempSaving, setTempSaving] = useState(false);
 
@@ -356,6 +357,12 @@ const RecordRoomDashboard = () => {
     refreshTempTransactions();
   }, []);
 
+  useEffect(() => {
+    if (activeTab === 'SEARCH' || activeTab === 'BACKUP') {
+      refreshTempTransactions();
+    }
+  }, [activeTab]);
+
   const computeTempStatus = (tx) => {
     if (!tx) return 'Issued';
     if (String(tx.status || '').toLowerCase() === 'returned') return 'Returned';
@@ -375,7 +382,31 @@ const RecordRoomDashboard = () => {
     [activeTempOutList]
   );
 
+  const findActiveTempOut = (row) => {
+    if (!row) return null;
+    const rRef = String(row.refNo || '').trim().toLowerCase();
+    const rAuto = String(row.autoNo || '').trim().toLowerCase();
+    const rId = String(row.id || '').trim();
+    return (
+      activeTempOutList.find((tx) => {
+        const txRef = String(tx.referenceNo || '').trim().toLowerCase();
+        const txAuto = String(tx.registerAutoNo || '').trim().toLowerCase();
+        const txId = String(tx.registerRecordId || '').trim();
+        return (
+          (rId && txId && rId === txId) ||
+          (rRef && txRef && rRef === txRef) ||
+          (rAuto && txAuto && rAuto === txAuto)
+        );
+      }) || null
+    );
+  };
+
   const openTempIssueForm = (prefillRow = null) => {
+    const alreadyOut = findActiveTempOut(prefillRow);
+    if (alreadyOut) {
+      setTempDuplicateWarningModal({ row: prefillRow, tx: alreadyOut });
+      return;
+    }
     const today = getTodayIso();
     const refVal = prefillRow ? (prefillRow.refNo || prefillRow.autoNo || '') : '';
     const idxInEntries = prefillRow ? entries.findIndex((x) => x.id === prefillRow.id) : -1;
@@ -426,6 +457,7 @@ const RecordRoomDashboard = () => {
     if (alreadyOut) {
       const msg = `Register ${refClean} ஏற்கனவே தற்காலிகமாக வழங்கப்பட்டுள்ளது (${alreadyOut.receiverName}). திரும்பப் பெற்ற பிறகே மீண்டும் வழங்க முடியும்.`;
       setTempModalError(msg);
+      setTempDuplicateWarningModal({ row: null, tx: alreadyOut });
       showToast('error', msg);
       return;
     }
@@ -2116,11 +2148,13 @@ const RecordRoomDashboard = () => {
                     </span>
                   </div>
 
-                  {selectedSearchRegister && (
+                  {selectedSearchRegister && (() => {
+                    const selectedActiveOut = findActiveTempOut(selectedSearchRegister);
+                    return (
                     <div
                       style={{
-                        backgroundColor: '#f0fdf4',
-                        borderBottom: '1.5px solid #86efac',
+                        backgroundColor: selectedActiveOut ? '#fff7ed' : '#f0fdf4',
+                        borderBottom: selectedActiveOut ? '2px solid #f97316' : '1.5px solid #86efac',
                         padding: '0.65rem 1.1rem',
                         display: 'flex',
                         alignItems: 'center',
@@ -2129,31 +2163,56 @@ const RecordRoomDashboard = () => {
                         gap: '0.75rem',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.84rem', fontWeight: 900, color: '#14532d' }}>
-                        <CheckCircle size={18} style={{ color: '#16a34a' }} />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.86rem', fontWeight: 900, color: selectedActiveOut ? '#9a3412' : '#14532d', flexWrap: 'wrap' }}>
+                        <CheckCircle size={18} style={{ color: selectedActiveOut ? '#ea580c' : '#16a34a' }} />
                         <span>
                           Selected Register : {selectedSearchRegister.refNo} – {selectedSearchRegister.registerName} | Department : {selectedSearchRegister.department || selectedSearchRegister.departmentOrWard} | Register No. : {selectedSearchRegister.autoNo || `REG-${String(selectedSearchRegister.id || 1).padStart(6, '0')}`}
                         </span>
+                        {selectedActiveOut && (
+                          <span style={{ backgroundColor: '#dc2626', color: '#ffffff', padding: '0.18rem 0.65rem', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 900 }}>
+                            ALREADY ISSUED TO: {selectedActiveOut.receiverName}
+                          </span>
+                        )}
                       </div>
                       <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
                         <button
                           type="button"
-                          onClick={() => openTempIssueForm(selectedSearchRegister)}
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.48rem 0.95rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#d97706', color: '#ffffff', fontWeight: 900, fontSize: '0.79rem', cursor: 'pointer', boxShadow: '0 2px 6px rgba(217,119,6,0.3)' }}
+                          aria-disabled={Boolean(selectedActiveOut)}
+                          title={selectedActiveOut ? `Already issued to ${selectedActiveOut.receiverName}` : 'Temporary Register Issued'}
+                          onClick={() => {
+                            if (selectedActiveOut) {
+                              setTempDuplicateWarningModal({ row: selectedSearchRegister, tx: selectedActiveOut });
+                              return;
+                            }
+                            openTempIssueForm(selectedSearchRegister);
+                          }}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                            padding: '0.48rem 0.95rem',
+                            borderRadius: '0.45rem',
+                            border: selectedActiveOut ? '1.5px solid #cbd5e1' : 'none',
+                            backgroundColor: selectedActiveOut ? '#94a3b8' : '#d97706',
+                            color: '#ffffff',
+                            fontWeight: 900,
+                            fontSize: '0.79rem',
+                            cursor: selectedActiveOut ? 'not-allowed' : 'pointer',
+                            opacity: selectedActiveOut ? 0.78 : 1,
+                            boxShadow: selectedActiveOut ? 'none' : '0 2px 6px rgba(217,119,6,0.3)',
+                          }}
                         >
                           <Plus size={14} /> Temporary Register Issued (தற்காலிக வழங்கல்)
                         </button>
                         <button
                           type="button"
                           onClick={() => {
-                            const refMatch = String(selectedSearchRegister.autoNo || selectedSearchRegister.refNo || '').trim().toLowerCase();
-                            const activeOut = activeTempOutList.find(
-                              (tx) => String(tx.referenceNo || '').trim().toLowerCase() === refMatch || String(tx.registerRecordId || '') === String(selectedSearchRegister.id || '')
-                            );
+                            const activeOut = findActiveTempOut(selectedSearchRegister);
                             if (!activeOut) {
                               showToast('error', `Register ${selectedSearchRegister.autoNo || selectedSearchRegister.refNo} தற்போது Temporary Issued நிலையில் இல்லை.`);
                               return;
                             }
+                            setTempModalError('');
                             setTempReturnTarget(activeOut);
                             setTempReturnForm({
                               returnedBy: activeOut.receiverName || '',
@@ -2167,7 +2226,8 @@ const RecordRoomDashboard = () => {
                         </button>
                       </div>
                     </div>
-                  )}
+                    );
+                  })()}
 
                   <div style={{ overflowX: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', minWidth: '1150px' }}>
@@ -2191,11 +2251,25 @@ const RecordRoomDashboard = () => {
                             const sl = idx + 1;
                             const displayAuto = row.autoNo || `REG-${String(sl).padStart(6, '0')}`;
                             const isSel = selectedSearchRegister && selectedSearchRegister.id === row.id;
+                            const rowActiveOut = findActiveTempOut(row);
+                            const rowBg = rowActiveOut
+                              ? isSel
+                                ? '#fde047'
+                                : '#fed7aa'
+                              : isSel
+                              ? '#dcfce7'
+                              : idx % 2 === 0
+                              ? '#ffffff'
+                              : '#f8fafc';
                             return (
                               <tr
                                 key={row.id || sl}
                                 onClick={() => setSelectedSearchRegister(row)}
-                                style={{ backgroundColor: isSel ? '#dcfce7' : idx % 2 === 0 ? '#ffffff' : '#f8fafc', cursor: 'pointer' }}
+                                style={{
+                                  backgroundColor: rowBg,
+                                  outline: rowActiveOut ? '2px solid #ea580c' : undefined,
+                                  cursor: 'pointer',
+                                }}
                               >
                                 <td style={{ padding: '0.48rem 0.6rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>
                                   <input
@@ -2251,7 +2325,20 @@ const RecordRoomDashboard = () => {
                 </section>
               )}
 
-              {viewingRecord && (
+              {viewingRecord && (() => {
+                const rRef = String(viewingRecord.refNo || '').trim().toLowerCase();
+                const rAuto = String(viewingRecord.autoNo || viewingRecord.displayAuto || '').trim().toLowerCase();
+                const rId = String(viewingRecord.id || '').trim();
+                const latestTx =
+                  tempTransactions.find((tx) => {
+                    const txRef = String(tx.referenceNo || '').trim().toLowerCase();
+                    const txAuto = String(tx.registerAutoNo || '').trim().toLowerCase();
+                    const txId = String(tx.registerRecordId || '').trim();
+                    return (rId && txId && rId === txId) || (rRef && txRef && rRef === txRef) || (rAuto && txAuto && rAuto === txAuto);
+                  }) || null;
+                const isIssuedOut = latestTx && String(latestTx.status || '').toLowerCase() !== 'returned';
+                const isReturnedTx = latestTx && String(latestTx.status || '').toLowerCase() === 'returned';
+                return (
                 <div
                   role="dialog"
                   aria-modal="true"
@@ -2260,65 +2347,422 @@ const RecordRoomDashboard = () => {
                     position: 'fixed',
                     inset: 0,
                     zIndex: 100020,
-                    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+                    backgroundColor: 'rgba(15, 23, 42, 0.7)',
                     backdropFilter: 'blur(3px)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    padding: '1rem'
+                    padding: '1rem',
                   }}
                 >
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    style={{ width: '100%', maxWidth: '580px', backgroundColor: '#ffffff', borderRadius: '0.9rem', border: '2px solid #1d4ed8', overflow: 'hidden', boxShadow: '0 24px 55px rgba(15, 23, 42, 0.35)' }}
+                    style={{
+                      width: '100%',
+                      maxWidth: '940px',
+                      backgroundColor: '#ffffff',
+                      borderRadius: '0.95rem',
+                      border: '2.5px solid #1d4ed8',
+                      overflow: 'hidden',
+                      boxShadow: '0 24px 60px rgba(15, 23, 42, 0.42)',
+                    }}
                   >
-                    <div style={{ background: 'linear-gradient(135deg, #071b44 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.8rem 1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 900, fontSize: '1rem' }}>
-                        <Eye size={18} />
-                        <span>Register Full Details — {viewingRecord.displayAuto}</span>
+                    <div
+                      style={{
+                        background: 'linear-gradient(135deg, #071b44 0%, #1d4ed8 100%)',
+                        color: '#ffffff',
+                        padding: '0.9rem 1.25rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontWeight: 900, fontSize: '1.15rem' }}>
+                        <Eye size={22} />
+                        <span>
+                          Register Details –{' '}
+                          <span style={{ color: '#fde047' }}>{viewingRecord.displayAuto || viewingRecord.refNo}</span>
+                        </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => setViewingRecord(null)}
-                        style={{ background: 'rgba(255,255,255,0.18)', border: 'none', color: '#ffffff', borderRadius: '0.35rem', padding: '0.25rem 0.45rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                        style={{
+                          backgroundColor: '#dc2626',
+                          border: '1.5px solid #ffffff',
+                          color: '#ffffff',
+                          borderRadius: '0.45rem',
+                          padding: '0.3rem 0.55rem',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                        }}
                       >
-                        <X size={18} />
+                        <X size={20} />
                       </button>
                     </div>
-                    <div style={{ padding: '0.9rem 1.15rem', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.5rem', fontSize: '0.8rem', maxHeight: '68vh', overflowY: 'auto' }}>
-                      {[
-                        ['1. Sl. No.', String(viewingRecord.displaySl || '—')],
-                        ['2. Ref. No.', viewingRecord.refNo || '—'],
-                        ['3. Type', viewingRecord.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'],
-                        ['4. Department / Ward', viewingRecord.department || viewingRecord.departmentOrWard || '—'],
-                        ['5. Register Name', viewingRecord.registerName || '—'],
-                        ['6. From Date', formatDateDMY(viewingRecord.periodFrom)],
-                        ['7. To Date', formatDateDMY(viewingRecord.periodTo)],
-                        ['8. Total Pages', String(Number(viewingRecord.totalPages) || 0)],
-                        ['9. Size', viewingRecord.bookSize || 'A4 Size Book'],
-                        ['10. Register Maintained Allowed (Auto) No.', viewingRecord.autoNo || viewingRecord.displayAuto || '—'],
-                        ['11. Employee Name', viewingRecord.employeeName || viewingRecord.submittedBy || '—'],
-                        ['12. Designation', viewingRecord.designation || '—'],
-                        ['13. Register Maintained Allowed Date', formatDateDMY(viewingRecord.maintainedAllowedDate || viewingRecord.receivedDate || viewingRecord.createdAt)],
-                        ['14. Rack No.', viewingRecord.rackNo || '—'],
-                        ['15. Shelf No.', viewingRecord.shelfNo || '—'],
-                        ['16. Retention Period (Years)', viewingRecord.retentionPeriod || '5 Years'],
-                        ['17. Received Date', formatDateDMY(viewingRecord.receivedDate || viewingRecord.createdAt)]
-                      ].map(([lbl, val]) => (
-                        <div key={lbl} style={{ gridColumn: lbl === '5. Register Name' ? '1 / -1' : undefined, backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.4rem', padding: '0.45rem 0.65rem' }}>
-                          <div style={{ fontSize: '0.67rem', fontWeight: 800, color: '#64748b' }}>{lbl}</div>
-                          <div style={{ fontWeight: 800, color: '#0f172a', marginTop: '0.1rem', wordBreak: 'break-word' }}>{val}</div>
+
+                    <div
+                      style={{
+                        padding: '1rem 1.2rem',
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
+                        gap: '1rem',
+                        maxHeight: '74vh',
+                        overflowY: 'auto',
+                        backgroundColor: '#f8fafc',
+                      }}
+                    >
+                      {/* LEFT COLUMN: REGISTER FULL DETAILS (17 FIELDS) */}
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          border: '2px solid #2563eb',
+                          borderRadius: '0.75rem',
+                          overflow: 'hidden',
+                          boxShadow: '0 4px 12px rgba(37, 99, 235, 0.1)',
+                        }}
+                      >
+                        <div
+                          style={{
+                            background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)',
+                            color: '#ffffff',
+                            padding: '0.65rem 1rem',
+                            fontWeight: 900,
+                            fontSize: '1.02rem',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                          }}
+                        >
+                          <BookOpen size={18} />
+                          <span>Register Full Details</span>
                         </div>
-                      ))}
+                        <div style={{ padding: '0.35rem 0' }}>
+                          {[
+                            ['1. Sl. No.', String(viewingRecord.displaySl || '—')],
+                            ['2. Ref. No.', viewingRecord.refNo || '—'],
+                            ['3. Type', viewingRecord.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'],
+                            ['4. Department / Ward', viewingRecord.department || viewingRecord.departmentOrWard || '—'],
+                            ['5. Register Name', viewingRecord.registerName || '—'],
+                            ['6. From Date', formatDateDMY(viewingRecord.periodFrom)],
+                            ['7. To Date', formatDateDMY(viewingRecord.periodTo)],
+                            ['8. Total Pages', String(Number(viewingRecord.totalPages) || 0)],
+                            ['9. Size', viewingRecord.bookSize || 'A4 Size Book'],
+                            ['10. Auto No.', viewingRecord.autoNo || viewingRecord.displayAuto || '—'],
+                            ['11. Employee Name', viewingRecord.employeeName || viewingRecord.submittedBy || '—'],
+                            ['12. Designation', viewingRecord.designation || '—'],
+                            ['13. Maintained Date', formatDateDMY(viewingRecord.maintainedAllowedDate || viewingRecord.receivedDate || viewingRecord.createdAt)],
+                            ['14. Rack No.', viewingRecord.rackNo || '—'],
+                            ['15. Shelf No.', viewingRecord.shelfNo || '—'],
+                            ['16. Retention Period (Years)', viewingRecord.retentionPeriod || '5 Years'],
+                            ['17. Received Date', formatDateDMY(viewingRecord.receivedDate || viewingRecord.createdAt)],
+                          ].map(([lbl, val], rIdx) => (
+                            <div
+                              key={lbl}
+                              style={{
+                                display: 'grid',
+                                gridTemplateColumns: '175px 1fr',
+                                gap: '0.5rem',
+                                padding: '0.45rem 0.9rem',
+                                backgroundColor: rIdx % 2 === 0 ? '#ffffff' : '#eff6ff',
+                                borderBottom: '1px solid #e2e8f0',
+                                fontSize: '0.9rem',
+                                alignItems: 'center',
+                              }}
+                            >
+                              <div style={{ fontWeight: 800, color: '#1e3a8a' }}>{lbl}</div>
+                              <div style={{ fontWeight: 900, color: '#0f172a', wordBreak: 'break-word' }}>: &nbsp;{val}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* RIGHT COLUMN: TEMPORARY REGISTER ISSUED + RECEIVED */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                        {/* TEMPORARY REGISTER ISSUED */}
+                        <div
+                          style={{
+                            backgroundColor: '#ffffff',
+                            border: '2px solid #ea580c',
+                            borderRadius: '0.75rem',
+                            overflow: 'hidden',
+                            boxShadow: '0 4px 12px rgba(234, 88, 12, 0.12)',
+                          }}
+                        >
+                          <div
+                            style={{
+                              background: 'linear-gradient(90deg, #c2410c 0%, #ea580c 100%)',
+                              color: '#ffffff',
+                              padding: '0.65rem 1rem',
+                              fontWeight: 900,
+                              fontSize: '1.02rem',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                            }}
+                          >
+                            <span>Temporary Register Issued</span>
+                            <span
+                              style={{
+                                backgroundColor: isIssuedOut ? '#fde047' : '#ffffff',
+                                color: isIssuedOut ? '#7c2d12' : '#475569',
+                                padding: '0.15rem 0.7rem',
+                                borderRadius: '999px',
+                                fontSize: '0.78rem',
+                                fontWeight: 900,
+                              }}
+                            >
+                              {isIssuedOut ? 'Issued' : latestTx ? 'Previously Issued' : 'Available'}
+                            </span>
+                          </div>
+                          <div style={{ padding: '0.4rem 0' }}>
+                            {[
+                              ['Received By', latestTx?.receiverName || '—', false],
+                              ['Designation', latestTx?.receiverDesignation || '—', false],
+                              ['Office / Address', latestTx?.receiverInstitution || latestTx?.receiverAddress || '—', false],
+                              ['Issued Date', latestTx ? formatDateDMY(latestTx.issueDate) : '—', false],
+                              ['Return Date', latestTx ? formatDateDMY(latestTx.expectedReturnDate) : '—', Boolean(isIssuedOut)],
+                              ['Phone', latestTx?.phoneNumber || '—', false],
+                            ].map(([lbl, val, highlightRed], idx2) => (
+                              <div
+                                key={lbl}
+                                style={{
+                                  display: 'grid',
+                                  gridTemplateColumns: '145px 1fr',
+                                  gap: '0.5rem',
+                                  padding: '0.48rem 0.9rem',
+                                  backgroundColor: idx2 % 2 === 0 ? '#ffffff' : '#fff7ed',
+                                  borderBottom: '1px solid #fed7aa',
+                                  fontSize: '0.9rem',
+                                }}
+                              >
+                                <div style={{ fontWeight: 800, color: '#9a3412' }}>{lbl}</div>
+                                <div style={{ fontWeight: 900, color: highlightRed ? '#dc2626' : '#0f172a' }}>: &nbsp;{val}</div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* TEMPORARY REGISTER RECEIVED */}
+                        <div
+                          style={{
+                            backgroundColor: '#ffffff',
+                            border: '2px solid #16a34a',
+                            borderRadius: '0.75rem',
+                            overflow: 'hidden',
+                            boxShadow: '0 4px 12px rgba(22, 163, 74, 0.12)',
+                          }}
+                        >
+                          <div
+                            style={{
+                              background: 'linear-gradient(90deg, #15803d 0%, #16a34a 100%)',
+                              color: '#ffffff',
+                              padding: '0.65rem 1rem',
+                              fontWeight: 900,
+                              fontSize: '1.02rem',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                            }}
+                          >
+                            <span>Temporary Register Received</span>
+                            <span
+                              style={{
+                                backgroundColor: isReturnedTx ? '#bbf7d0' : '#ffffff',
+                                color: isReturnedTx ? '#14532d' : '#475569',
+                                padding: '0.15rem 0.7rem',
+                                borderRadius: '999px',
+                                fontSize: '0.78rem',
+                                fontWeight: 900,
+                              }}
+                            >
+                              {isReturnedTx ? 'Received' : isIssuedOut ? 'Pending Return' : 'In Stock'}
+                            </span>
+                          </div>
+                          <div style={{ padding: '0.4rem 0' }}>
+                            {[
+                              ['Issued By', latestTx?.issuedBy || '—'],
+                              ['Returned By', latestTx?.returnedBy || '—'],
+                              ['Received By', latestTx?.receivedBy || '—'],
+                              ['Received Date', latestTx?.returnedAt || '—'],
+                              ['Remarks', latestTx?.returnRemarks || latestTx?.remarks || '—'],
+                            ].map(([lbl, val], idx3) => (
+                              <div
+                                key={lbl}
+                                style={{
+                                  display: 'grid',
+                                  gridTemplateColumns: '145px 1fr',
+                                  gap: '0.5rem',
+                                  padding: '0.48rem 0.9rem',
+                                  backgroundColor: idx3 % 2 === 0 ? '#ffffff' : '#f0fdf4',
+                                  borderBottom: '1px solid #bbf7d0',
+                                  fontSize: '0.9rem',
+                                }}
+                              >
+                                <div style={{ fontWeight: 800, color: '#166534' }}>{lbl}</div>
+                                <div style={{ fontWeight: 900, color: '#0f172a' }}>: &nbsp;{val}</div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                    <div style={{ padding: '0.7rem 1.2rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'flex-end' }}>
+
+                    <div
+                      style={{
+                        padding: '0.75rem 1.25rem',
+                        borderTop: '1.5px solid #cbd5e1',
+                        backgroundColor: '#f1f5f9',
+                        display: 'flex',
+                        justifyContent: 'flex-end',
+                      }}
+                    >
                       <button
                         type="button"
                         onClick={() => setViewingRecord(null)}
-                        style={{ padding: '0.45rem 1.1rem', borderRadius: '0.45rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, cursor: 'pointer' }}
+                        style={{
+                          padding: '0.55rem 1.75rem',
+                          borderRadius: '0.5rem',
+                          border: 'none',
+                          backgroundColor: '#1d4ed8',
+                          color: '#ffffff',
+                          fontWeight: 900,
+                          fontSize: '0.92rem',
+                          cursor: 'pointer',
+                          boxShadow: '0 4px 10px rgba(29, 78, 216, 0.25)',
+                        }}
                       >
-                        Close
+                        ✕ Close
                       </button>
+                    </div>
+                  </div>
+                </div>
+                );
+              })()}
+
+              {/* DUPLICATE ISSUE WARNING MODAL: REGISTER NOT AVAILABLE! */}
+              {tempDuplicateWarningModal && (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  style={{
+                    position: 'fixed',
+                    inset: 0,
+                    zIndex: 100060,
+                    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+                    backdropFilter: 'blur(3px)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '1rem',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '100%',
+                      maxWidth: '610px',
+                      backgroundColor: '#fff5f5',
+                      borderRadius: '0.95rem',
+                      border: '3px solid #dc2626',
+                      boxShadow: '0 24px 60px rgba(185, 28, 28, 0.45)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        background: 'linear-gradient(135deg, #b91c1c 0%, #ef4444 100%)',
+                        color: '#ffffff',
+                        padding: '0.95rem 1.25rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.65rem',
+                      }}
+                    >
+                      <AlertTriangle size={28} />
+                      <span style={{ fontSize: '1.25rem', fontWeight: 900, letterSpacing: '0.02em' }}>
+                        ⚠️ REGISTER NOT AVAILABLE!
+                      </span>
+                    </div>
+                    <div style={{ padding: '1.1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                      <p style={{ margin: 0, textAlign: 'center', fontSize: '0.98rem', fontWeight: 900, color: '#0f172a' }}>
+                        This register has already been temporarily issued to another person.
+                      </p>
+
+                      <div
+                        style={{
+                          backgroundColor: '#eff6ff',
+                          border: '1.5px solid #93c5fd',
+                          borderRadius: '0.65rem',
+                          padding: '0.85rem 1rem',
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+                          gap: '0.55rem 1rem',
+                          fontSize: '0.88rem',
+                          color: '#0f172a',
+                        }}
+                      >
+                        <div>
+                          <span style={{ fontWeight: 800, color: '#1e3a8a' }}>Register Name: </span>
+                          <strong>{tempDuplicateWarningModal.tx?.registerName || tempDuplicateWarningModal.row?.registerName || '—'}</strong>
+                        </div>
+                        <div>
+                          <span style={{ fontWeight: 800, color: '#1e3a8a' }}>Previously Issued To: </span>
+                          <strong>{tempDuplicateWarningModal.tx?.receiverName || '—'}</strong>
+                        </div>
+                        <div>
+                          <span style={{ fontWeight: 800, color: '#1e3a8a' }}>Register Reference No.: </span>
+                          <strong>{tempDuplicateWarningModal.tx?.referenceNo || tempDuplicateWarningModal.row?.refNo || '—'}</strong>
+                        </div>
+                        <div>
+                          <span style={{ fontWeight: 800, color: '#1e3a8a' }}>Issue Date: </span>
+                          <strong>{formatDateDMY(tempDuplicateWarningModal.tx?.issueDate)}</strong>
+                        </div>
+                        <div>
+                          <span style={{ fontWeight: 800, color: '#1e3a8a' }}>Register Auto Number: </span>
+                          <strong>{tempDuplicateWarningModal.tx?.registerAutoNo || tempDuplicateWarningModal.row?.autoNo || '—'}</strong>
+                        </div>
+                        <div>
+                          <span style={{ fontWeight: 800, color: '#1e3a8a' }}>Expected Return Date: </span>
+                          <strong style={{ color: '#dc2626' }}>{formatDateDMY(tempDuplicateWarningModal.tx?.expectedReturnDate)}</strong>
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          backgroundColor: '#dc2626',
+                          color: '#ffffff',
+                          borderRadius: '0.5rem',
+                          padding: '0.55rem 0.9rem',
+                          textAlign: 'center',
+                          fontWeight: 900,
+                          fontSize: '0.9rem',
+                          letterSpacing: '0.02em',
+                        }}
+                      >
+                        🔴 CURRENT STATUS: <span style={{ color: '#fde047' }}>ALREADY ISSUED</span> – NOT AVAILABLE IN STOCK.
+                      </div>
+
+                      <div style={{ textAlign: 'center', paddingTop: '0.15rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => setTempDuplicateWarningModal(null)}
+                          style={{
+                            backgroundColor: '#1d4ed8',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '0.5rem',
+                            padding: '0.6rem 2.6rem',
+                            fontSize: '0.95rem',
+                            fontWeight: 900,
+                            cursor: 'pointer',
+                            boxShadow: '0 4px 12px rgba(29, 78, 216, 0.35)',
+                          }}
+                        >
+                          ✓ OK
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
