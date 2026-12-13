@@ -202,6 +202,12 @@ const RecordRoomDashboard = () => {
     setTimeout(() => setToast({ type: '', text: '' }), 3800);
   };
 
+  const safeSetStorage = (key, value) => {
+    try {
+      localStorage.setItem(key, value);
+    } catch {}
+  };
+
   const logAudit = (action, details) => {
     const entry = {
       id: Date.now() + Math.random(),
@@ -212,7 +218,7 @@ const RecordRoomDashboard = () => {
     };
     setAuditTrails((prev) => {
       const next = [entry, ...prev].slice(0, 500);
-      localStorage.setItem(STORAGE_KEYS.AUDIT, JSON.stringify(next));
+      safeSetStorage(STORAGE_KEYS.AUDIT, JSON.stringify(next));
       return next;
     });
   };
@@ -238,7 +244,7 @@ const RecordRoomDashboard = () => {
       .then((data) => {
         if (data && Array.isArray(data.records)) {
           setEntries(data.records);
-          localStorage.setItem(STORAGE_KEYS.ENTRIES, JSON.stringify(data.records));
+          safeSetStorage(STORAGE_KEYS.ENTRIES, JSON.stringify(data.records));
         }
       })
       .catch(() => {});
@@ -253,7 +259,7 @@ const RecordRoomDashboard = () => {
 
   const persistEntries = (nextList) => {
     setEntries(nextList);
-    localStorage.setItem(STORAGE_KEYS.ENTRIES, JSON.stringify(nextList));
+    safeSetStorage(STORAGE_KEYS.ENTRIES, JSON.stringify(nextList));
   };
 
   // B – Record Room Receive & Rack Entry (Strict 3-Screen Sequential Workflow: SEARCH -> RESULTS -> INPUT)
@@ -343,9 +349,9 @@ const RecordRoomDashboard = () => {
         const data = await res.json();
         if (Array.isArray(data.records) && Array.isArray(data.audit)) {
           setTempTransactions(data.records);
-          localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(data.records));
+          safeSetStorage(TEMP_STORAGE_KEY, JSON.stringify(data.records));
           setTempAuditList(data.audit);
-          localStorage.setItem(TEMP_AUDIT_KEY, JSON.stringify(data.audit));
+          safeSetStorage(TEMP_AUDIT_KEY, JSON.stringify(data.audit));
           return data.records;
         }
       }
@@ -497,7 +503,7 @@ const RecordRoomDashboard = () => {
       const savedRec = data.record;
       const nextTx = [savedRec, ...tempTransactions];
       setTempTransactions(nextTx);
-      localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(nextTx));
+      safeSetStorage(TEMP_STORAGE_KEY, JSON.stringify(nextTx));
       const auditEntry = {
         id: Date.now(),
         transactionId: savedRec.transactionId || txId,
@@ -509,7 +515,7 @@ const RecordRoomDashboard = () => {
       };
       const nextAudit = [auditEntry, ...tempAuditList];
       setTempAuditList(nextAudit);
-      localStorage.setItem(TEMP_AUDIT_KEY, JSON.stringify(nextAudit));
+      safeSetStorage(TEMP_AUDIT_KEY, JSON.stringify(nextAudit));
       logAudit('TEMP_REGISTER_ISSUE', auditEntry.details);
       setTempIssueModalOpen(false);
       setTempSuccessModal({
@@ -563,7 +569,7 @@ const RecordRoomDashboard = () => {
         tx.transactionId === tempReturnTarget.transactionId ? savedRec : tx
       );
       setTempTransactions(nextTx);
-      localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(nextTx));
+      safeSetStorage(TEMP_STORAGE_KEY, JSON.stringify(nextTx));
       const auditEntry = {
         id: Date.now(),
         transactionId: tempReturnTarget.transactionId,
@@ -575,7 +581,7 @@ const RecordRoomDashboard = () => {
       };
       const nextAudit = [auditEntry, ...tempAuditList];
       setTempAuditList(nextAudit);
-      localStorage.setItem(TEMP_AUDIT_KEY, JSON.stringify(nextAudit));
+      safeSetStorage(TEMP_AUDIT_KEY, JSON.stringify(nextAudit));
       logAudit('TEMP_REGISTER_RETURN', auditEntry.details);
       setTempReturnTarget(null);
       setTempSuccessModal({
