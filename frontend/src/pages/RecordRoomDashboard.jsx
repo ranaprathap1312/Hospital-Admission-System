@@ -704,8 +704,11 @@ const RecordRoomDashboard = () => {
     sizes: Array.from(new Set(['A4 Size Book', 'A3 Size Book', 'Legal Size Book', 'Foolscap', ...entries.map((e) => e.bookSize).filter(Boolean)]))
   }), [entries]);
 
+  const isInventoryRemoved = (r) =>
+    Boolean(r?.inventoryReceived) || String(r?.inventoryStatus || '').toUpperCase() === 'REMOVED';
+
   const rrInventoryPendingEntries = useMemo(
-    () => entries.filter((e) => !e.inventoryReceived),
+    () => entries.filter((e) => !isInventoryRemoved(e)),
     [entries]
   );
 
@@ -726,7 +729,7 @@ const RecordRoomDashboard = () => {
 
   const rrSearchResults = useMemo(() => {
     return entries.filter((r) => {
-      if (activeTab === 'REGISTER_RECEIVING' && r.inventoryReceived) return false;
+      if (activeTab === 'REGISTER_RECEIVING' && isInventoryRemoved(r)) return false;
       if (rrFilter.department && (r.department || r.departmentOrWard) !== rrFilter.department) return false;
       if (rrFilter.employeeName && (r.employeeName || r.submittedBy) !== rrFilter.employeeName) return false;
       if (rrFilter.designation && r.designation !== rrFilter.designation) return false;
@@ -917,6 +920,7 @@ const RecordRoomDashboard = () => {
         receivedDate: finalReceivedDate,
         receivedIdNo: finalReceivedIdNo,
         inventoryReceived: true,
+        inventoryStatus: 'REMOVED',
         boxNo: String(rackEntry.boxNo || '').trim(),
         rackNo: String(rackEntry.rackNo).trim(),
         shelfNo: String(rackEntry.shelfNo).trim(),
@@ -930,6 +934,7 @@ const RecordRoomDashboard = () => {
           receivedDate: updatedFields.receivedDate,
           receivedIdNo: updatedFields.receivedIdNo,
           inventoryReceived: true,
+          inventoryStatus: 'REMOVED',
           boxNo: updatedFields.boxNo,
           rackNo: updatedFields.rackNo,
           shelfNo: updatedFields.shelfNo,
@@ -2071,44 +2076,64 @@ const RecordRoomDashboard = () => {
                   {/* SUCCESS CONFIRMATION MODAL */}
                   {rrShowSuccessModal && (
                     <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(3px)', zIndex: 100050, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-                      <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '2.5px solid #22c55e', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', maxWidth: '520px', width: '100%', padding: '1.35rem 1.5rem', position: 'relative' }}>
+                      <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '2.5px solid #22c55e', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', maxWidth: '580px', width: '100%', padding: '1.25rem 1.4rem', position: 'relative', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
                         <button
                           type="button"
                           onClick={handleRrSuccessOk}
-                          style={{ position: 'absolute', top: '0.75rem', right: '0.85rem', background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', padding: '0.2rem' }}
+                          style={{ position: 'absolute', top: '0.7rem', right: '0.8rem', background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', padding: '0.2rem' }}
                         >
                           <X size={20} />
                         </button>
-                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
-                          <div style={{ width: '48px', height: '48px', borderRadius: '999px', backgroundColor: '#16a34a', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: '0.15rem' }}>
-                            <CheckCircle size={28} />
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.75rem' }}>
+                          <div style={{ width: '44px', height: '44px', borderRadius: '999px', backgroundColor: '#16a34a', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                            <CheckCircle size={26} />
                           </div>
-                          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-                            <div style={{ fontSize: '1.32rem', fontWeight: 900, color: '#15803d' }}>
-                              Register Saved Successfully!
-                            </div>
-                            <div style={{ fontSize: '0.94rem', fontWeight: 700, color: '#0f172a', lineHeight: 1.5 }}>
-                              Register No. <strong>{rrShowSuccessModal.refNo}</strong> has been updated with{' '}
-                              <span style={{ color: '#dc2626', fontWeight: 900 }}>Received Date: {rrShowSuccessModal.receivedDateDmy}</span> and{' '}
-                              <span style={{ color: '#dc2626', fontWeight: 900 }}>Received ID No.: {rrShowSuccessModal.receivedIdNo}</span>.
-                            </div>
-                            <div style={{ backgroundColor: '#dbeafe', border: '1.5px solid #93c5fd', borderRadius: '0.55rem', padding: '0.65rem 0.85rem', fontSize: '0.84rem', fontWeight: 700, color: '#1e3a8a', display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
-                              <span style={{ fontWeight: 900, color: '#1d4ed8' }}>ℹ️</span>
-                              <span>
-                                <strong>Action Completed:</strong> This register has been removed from the{' '}
-                                <strong>&ldquo;Record Room – Register Inventory&rdquo;</strong> list.
-                              </span>
-                            </div>
-                            <div style={{ textAlign: 'center', paddingTop: '0.25rem' }}>
-                              <button
-                                type="button"
-                                onClick={handleRrSuccessOk}
-                                style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.58rem 2.4rem', fontWeight: 900, fontSize: '0.95rem', cursor: 'pointer', boxShadow: '0 4px 12px rgba(21, 128, 61, 0.35)' }}
-                              >
-                                ✓ OK
-                              </button>
+                          <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#15803d' }}>
+                            Register Saved Successfully!
+                          </div>
+                        </div>
+
+                        <div style={{ backgroundColor: '#fefce8', border: '1.5px solid #fde047', borderRadius: '0.6rem', padding: '0.65rem 0.9rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', alignItems: 'center' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', borderRight: '1.5px solid #cbd5e1', paddingRight: '0.5rem' }}>
+                            <Calendar size={22} style={{ color: '#1d4ed8', flexShrink: 0 }} />
+                            <div>
+                              <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#1e3a8a' }}>Received Date :</div>
+                              <div style={{ fontSize: '1.12rem', fontWeight: 900, color: '#dc2626' }}>{rrShowSuccessModal.receivedDateDmy}</div>
                             </div>
                           </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                            <FileText size={22} style={{ color: '#15803d', flexShrink: 0 }} />
+                            <div>
+                              <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#1e3a8a' }}>Received ID No. :</div>
+                              <div style={{ fontSize: '1.12rem', fontWeight: 900, color: '#dc2626' }}>{rrShowSuccessModal.receivedIdNo}</div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ backgroundColor: '#dbeafe', border: '1.5px solid #93c5fd', borderRadius: '0.6rem', padding: '0.75rem 0.9rem', fontSize: '0.86rem', color: '#0f172a', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                          <div style={{ fontWeight: 800 }}>
+                            <span style={{ color: '#1d4ed8', marginRight: '0.35rem' }}>ℹ️</span>
+                            <strong>Action Completed:</strong> The register{' '}
+                            <span style={{ color: '#dc2626', fontWeight: 900 }}>({rrShowSuccessModal.refNo})</span> has been successfully saved.
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, paddingLeft: '1.1rem' }}>
+                            <CheckCircle size={15} style={{ color: '#16a34a', flexShrink: 0 }} />
+                            <span>The selected register has been removed from the <strong style={{ color: '#1d4ed8' }}>Register Inventory</strong> list only.</span>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, paddingLeft: '1.1rem' }}>
+                            <CheckCircle size={15} style={{ color: '#16a34a', flexShrink: 0 }} />
+                            <span>It will continue to be available in the <strong style={{ color: '#1d4ed8' }}>Record Room Dashboard</strong>.</span>
+                          </div>
+                        </div>
+
+                        <div style={{ textAlign: 'center', paddingTop: '0.15rem' }}>
+                          <button
+                            type="button"
+                            onClick={handleRrSuccessOk}
+                            style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.58rem 2.6rem', fontWeight: 900, fontSize: '0.96rem', cursor: 'pointer', boxShadow: '0 4px 12px rgba(21, 128, 61, 0.35)' }}
+                          >
+                            ✓ OK
+                          </button>
                         </div>
                       </div>
                     </div>

@@ -6662,6 +6662,7 @@ export default async function handler(req, res) {
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS box_no VARCHAR(64) DEFAULT '';`);
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS received_id_no VARCHAR(64) DEFAULT '';`);
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS inventory_received BOOLEAN DEFAULT FALSE;`);
+      await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS inventory_status VARCHAR(32) DEFAULT 'ACTIVE';`);
       for (let nf = 1; nf <= 8; nf++) {
         await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS next_field_${nf} TEXT DEFAULT '';`);
       }
@@ -6926,7 +6927,8 @@ export default async function handler(req, res) {
           lockStatus: r.lock_status || 'Unlocked',
           receivedDate: r.received_date || '',
           receivedIdNo: r.received_id_no || '',
-          inventoryReceived: Boolean(r.inventory_received),
+          inventoryReceived: Boolean(r.inventory_received) || String(r.inventory_status || '').toUpperCase() === 'REMOVED',
+          inventoryStatus: r.inventory_status || (r.inventory_received ? 'REMOVED' : 'ACTIVE'),
           periodFrom: r.period_from || '',
           periodTo: r.period_to || '',
           boxNo: r.box_no || '',
@@ -6968,6 +6970,12 @@ export default async function handler(req, res) {
             `  employee_name VARCHAR(255) NOT NULL,`,
             `  designation VARCHAR(255) DEFAULT '',`,
             `  received_date VARCHAR(32) DEFAULT '',`,
+            `  received_id_no VARCHAR(64) DEFAULT '',`,
+            `  box_no VARCHAR(64) DEFAULT '',`,
+            `  rack_no VARCHAR(64) DEFAULT '',`,
+            `  shelf_no VARCHAR(64) DEFAULT '',`,
+            `  retention_period VARCHAR(64) DEFAULT '5 Years',`,
+            `  inventory_status VARCHAR(32) DEFAULT 'ACTIVE',`,
             `  lock_status VARCHAR(32) DEFAULT 'Unlocked',`,
             `  source VARCHAR(64) DEFAULT 'REGISTER_INPUT',`,
             `  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP`,
@@ -6976,7 +6984,7 @@ export default async function handler(req, res) {
           ];
           rows.forEach((r) => {
             lines.push(
-              `INSERT INTO record_room_register_inventory (ref_no, record_type, department_or_ward, register_name, period_from, period_to, total_pages, book_size, auto_no, employee_name, designation, received_date, lock_status, source) VALUES (${esc(r.refNo)}, ${esc(r.recordType)}, ${esc(r.departmentOrWard)}, ${esc(r.registerName)}, ${esc(r.periodFrom)}, ${esc(r.periodTo)}, ${Number(r.totalPages) || 0}, ${esc(r.bookSize)}, ${esc(r.autoNo)}, ${esc(r.employeeName)}, ${esc(r.designation)}, ${esc(r.receivedDate)}, ${esc(r.lockStatus)}, ${esc(r.source)});`
+              `INSERT INTO record_room_register_inventory (ref_no, record_type, department_or_ward, register_name, period_from, period_to, total_pages, book_size, auto_no, employee_name, designation, received_date, received_id_no, box_no, rack_no, shelf_no, retention_period, inventory_status, lock_status, source) VALUES (${esc(r.refNo)}, ${esc(r.recordType)}, ${esc(r.departmentOrWard)}, ${esc(r.registerName)}, ${esc(r.periodFrom)}, ${esc(r.periodTo)}, ${Number(r.totalPages) || 0}, ${esc(r.bookSize)}, ${esc(r.autoNo)}, ${esc(r.employeeName)}, ${esc(r.designation)}, ${esc(r.receivedDate)}, ${esc(r.receivedIdNo)}, ${esc(r.boxNo)}, ${esc(r.rackNo)}, ${esc(r.shelfNo)}, ${esc(r.retentionPeriod)}, ${esc(r.inventoryStatus)}, ${esc(r.lockStatus)}, ${esc(r.source)});`
             );
           });
           res.setHeader('Content-Type', 'application/sql; charset=utf-8');
@@ -7081,7 +7089,8 @@ export default async function handler(req, res) {
                retention_period = COALESCE(NULLIF($14, ''), retention_period),
                box_no = COALESCE(NULLIF($15, ''), box_no),
                received_id_no = COALESCE(NULLIF($16, ''), received_id_no),
-               inventory_received = CASE WHEN $17 IS TRUE THEN TRUE ELSE inventory_received END,
+               inventory_received = CASE WHEN $17 IS TRUE OR UPPER(COALESCE($18, '')) = 'REMOVED' THEN TRUE ELSE inventory_received END,
+               inventory_status = COALESCE(NULLIF($18, ''), CASE WHEN $17 IS TRUE THEN 'REMOVED' ELSE inventory_status END),
                updated_at = NOW()
            WHERE id = $1
            RETURNING *`,
@@ -7102,7 +7111,8 @@ export default async function handler(req, res) {
             String(body.retentionPeriod || '').trim(),
             String(body.boxNo || '').trim(),
             String(body.receivedIdNo || '').trim(),
-            Boolean(body.inventoryReceived)
+            Boolean(body.inventoryReceived),
+            String(body.inventoryStatus || '').trim().toUpperCase()
           ]
         );
         const ur = upd.rows[0] || null;
@@ -7118,7 +7128,8 @@ export default async function handler(req, res) {
             retentionPeriod: ur.retention_period || '5 Years',
             receivedDate: ur.received_date || '',
             receivedIdNo: ur.received_id_no || '',
-            inventoryReceived: Boolean(ur.inventory_received),
+            inventoryReceived: Boolean(ur.inventory_received) || String(ur.inventory_status || '').toUpperCase() === 'REMOVED',
+            inventoryStatus: ur.inventory_status || (ur.inventory_received ? 'REMOVED' : 'ACTIVE'),
           } : null
         });
       }
