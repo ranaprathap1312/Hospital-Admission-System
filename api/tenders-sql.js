@@ -7301,6 +7301,12 @@ export default async function handler(req, res) {
       }
 
       if (req.method === 'DELETE') {
+        if (action === 'purge_all_testing') {
+          await safeExec(db, `TRUNCATE TABLE record_room_register_inventory RESTART IDENTITY`);
+          await safeExec(db, `TRUNCATE TABLE record_room_temporary_registers RESTART IDENTITY`);
+          await safeExec(db, `TRUNCATE TABLE record_room_temporary_audit RESTART IDENTITY`);
+          return res.status(200).json({ success: true, message: 'All Testing Data Permanently Deleted Successfully!' });
+        }
         const id = Number(req.query.id || (req.body && req.body.id));
         if (!id) return res.status(400).json({ success: false, error: 'Record ID is required.' });
         await db.query(`DELETE FROM record_room_register_inventory WHERE id = $1`, [id]);
