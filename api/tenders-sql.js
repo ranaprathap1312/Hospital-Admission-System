@@ -6997,6 +6997,93 @@ export default async function handler(req, res) {
 
       if (req.method === 'POST') {
         const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+        if (Array.isArray(body.volumes) && body.volumes.length > 0) {
+          const employeeName = String(body.employeeName || body.submittedBy || '').trim();
+          const designation = String(body.designation || '').trim();
+          const departmentOrWard = String(body.departmentOrWard || body.department || '').trim();
+          const registerName = String(body.registerName || '').trim();
+          const manualRefNo = String(body.refNo || '').trim();
+          const source = String(body.source || 'REGISTER_INVENTORY_PORTAL').trim();
+          const receivedDate = String(body.receivedDate || new Date().toISOString().slice(0, 10)).trim();
+          if (!employeeName || !departmentOrWard || !registerName) {
+            return res.status(400).json({ success: false, error: 'Employee Name, Department/Ward, and Register Name are required.' });
+          }
+          const seqRes = await db.query(
+            `SELECT
+              COALESCE(MAX(id), 0)::int AS max_id,
+              COUNT(*)::int AS cnt,
+              COALESCE(MAX(CASE WHEN auto_no ~ '^REG-[0-9]+$' THEN SUBSTRING(auto_no FROM 5)::int ELSE 0 END), 0)::int AS max_reg
+             FROM record_room_register_inventory`
+          );
+          const sRow = seqRes.rows[0] || {};
+          let seqCursor = Math.max(Number(sRow.max_id) || 0, Number(sRow.cnt) || 0, Number(sRow.max_reg) || 0);
+          const year = new Date().getFullYear();
+          const inserted = [];
+          await db.query('BEGIN');
+          try {
+            for (let vi = 0; vi < body.volumes.length; vi++) {
+              const v = body.volumes[vi] || {};
+              seqCursor += 1;
+              const autoNo = `REG-${String(seqCursor).padStart(6, '0')}`;
+              const refNo = manualRefNo
+                ? (body.volumes.length > 1 ? `${manualRefNo}/V${String(vi + 1).padStart(2, '0')}` : manualRefNo)
+                : `INV/${year}/${String(seqCursor).padStart(4, '0')}`;
+              const totalPagesRaw = Number(v.totalPages);
+              const totalPages = Number.isInteger(totalPagesRaw) && totalPagesRaw >= 1 ? totalPagesRaw : 0;
+              if (totalPages < 1) {
+                throw new Error(`Volume ${vi + 1}: Total Pages must be at least 1.`);
+              }
+              const recType = String(v.recordType || body.recordType || 'In Use').trim();
+              const periodFrom = String(v.fromDate || v.periodFrom || '').trim();
+              const periodTo = String(v.toDate || v.periodTo || '').trim();
+              if (!periodFrom) {
+                throw new Error(`Volume ${vi + 1}: From Date is required.`);
+              }
+              if ((recType === 'Completed' || recType === 'Closed') && !periodTo) {
+                throw new Error(`Volume ${vi + 1}: To Date is mandatory when Record Type is ${recType}.`);
+              }
+              const bookSize = String(v.bookSize || v.size || 'A4 Size Book').trim();
+              const retentionPeriod = String(v.retentionPeriod || body.retentionPeriod || '5 Years').trim();
+              const ins = await db.query(
+                `INSERT INTO record_room_register_inventory
+                  (ref_no, record_type, employee_name, designation, department_or_ward, register_name, total_pages, book_size, auto_no, lock_status, received_date, period_from, period_to, rack_no, shelf_no, retention_period, source, created_at, updated_at)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,NOW(),NOW())
+                 RETURNING *`,
+                [refNo, recType, employeeName, designation, departmentOrWard, registerName, totalPages, bookSize, autoNo, 'Unlocked', receivedDate, periodFrom, periodTo, '', '', retentionPeriod, source]
+              );
+              const r = ins.rows[0];
+              inserted.push({
+                id: Number(r.id),
+                refNo: r.ref_no,
+                recordType: r.record_type,
+                submittedBy: r.employee_name,
+                employeeName: r.employee_name,
+                designation: r.designation,
+                department: r.department_or_ward,
+                departmentOrWard: r.department_or_ward,
+                registerName: r.register_name,
+                totalPages: Number(r.total_pages) || 0,
+                bookSize: r.book_size || 'A4 Size Book',
+                autoNo: r.auto_no,
+                lockStatus: r.lock_status || 'Unlocked',
+                receivedDate: r.received_date,
+                periodFrom: r.period_from,
+                periodTo: r.period_to,
+                rackNo: r.rack_no || '',
+                shelfNo: r.shelf_no || '',
+                retentionPeriod: r.retention_period,
+                source: r.source,
+                createdAt: r.created_at
+              });
+            }
+            await db.query('COMMIT');
+          } catch (txErr) {
+            await db.query('ROLLBACK');
+            return res.status(400).json({ success: false, error: txErr.message || 'Failed to save volumes.' });
+          }
+          return res.status(200).json({ success: true, records: inserted, record: inserted[0] || null });
+        }
+
         const recordType = String(body.recordType || 'DEPARTMENT').toUpperCase() === 'WARD' ? 'WARD' : 'DEPARTMENT';
         const employeeName = String(body.employeeName || body.submittedBy || '').trim();
         const designation = String(body.designation || '').trim();

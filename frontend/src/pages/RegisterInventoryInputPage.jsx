@@ -281,15 +281,17 @@ const RegisterInventoryInputPage = () => {
   const [designationOther, setDesignationOther] = useState('');
   const [registerName, setRegisterName] = useState('');
   const [registerOther, setRegisterOther] = useState('');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
-  const [totalPages, setTotalPages] = useState('');
-  const [bookSize, setBookSize] = useState('');
+  const [manualRefNo, setManualRefNo] = useState('');
+  const [numVolumes, setNumVolumes] = useState('1');
   const [recordType, setRecordType] = useState('In Use');
-  const [retentionPeriod, setRetentionPeriod] = useState('');
+  const [retentionPeriod, setRetentionPeriod] = useState('5 Years');
+  const [volumeRows, setVolumeRows] = useState([
+    { fromDate: '', toDate: '', totalPages: '200', bookSize: 'A4 Size Book', recordType: 'In Use', retentionPeriod: '5 Years' }
+  ]);
+  const [volumePage, setVolumePage] = useState(1);
 
   // Saved Success Modal & Error Alert Modal
-  const [savedModal, setSavedModal] = useState({ open: false, registerNo: '', refNo: '' });
+  const [savedModal, setSavedModal] = useState({ open: false, registerNo: '', registerRange: '', refNo: '', count: 0 });
   const [errorModal, setErrorModal] = useState({ open: false, title: 'Unable to Save Record!', message: 'Please check the entered details and try again.' });
 
   // Search / View Tab State
@@ -362,12 +364,41 @@ const RegisterInventoryInputPage = () => {
   const nextNumbers = useMemo(() => {
     const year = new Date().getFullYear();
     const maxId = records.reduce((mx, r) => Math.max(mx, Number(r.id) || 0), 0);
-    const nextSeq = Math.max(maxId, records.length) + 1;
+    const maxReg = records.reduce((mx, r) => {
+      const m = String(r.autoNo || '').match(/^REG-(\d+)$/i);
+      return m ? Math.max(mx, parseInt(m[1], 10) || 0) : mx;
+    }, 0);
+    const baseSeq = Math.max(maxId, maxReg, records.length);
+    const nextSeq = baseSeq + 1;
     return {
+      baseSeq,
       refNo: `INV/${year}/${String(nextSeq).padStart(4, '0')}`,
       registerNo: `REG-${String(nextSeq).padStart(6, '0')}`
     };
   }, [records]);
+
+  const syncVolumeRowsCount = (rawVal, defaultRt = recordType, defaultRet = retentionPeriod) => {
+    const clean = String(rawVal || '').replace(/\D/g, '');
+    setNumVolumes(clean);
+    const targetCount = Math.max(1, parseInt(clean, 10) || 1);
+    setVolumeRows((prev) => {
+      if (prev.length === targetCount) return prev;
+      if (prev.length > targetCount) return prev.slice(0, targetCount);
+      const next = [...prev];
+      while (next.length < targetCount) {
+        next.push({
+          fromDate: '',
+          toDate: '',
+          totalPages: '200',
+          bookSize: 'A4 Size Book',
+          recordType: defaultRt || 'In Use',
+          retentionPeriod: defaultRet || '5 Years',
+        });
+      }
+      return next;
+    });
+    setVolumePage((p) => Math.min(p, Math.max(1, Math.ceil(targetCount / 10))));
+  };
 
   const handleRevertForm = () => {
     setDepartment('');
@@ -378,16 +409,19 @@ const RegisterInventoryInputPage = () => {
     setDesignationOther('');
     setRegisterName('');
     setRegisterOther('');
-    setFromDate('');
-    setToDate('');
-    setTotalPages('');
-    setBookSize('');
+    setManualRefNo('');
+    setNumVolumes('1');
     setRecordType('In Use');
-    setRetentionPeriod('');
+    setRetentionPeriod('5 Years');
+    setVolumeRows([
+      { fromDate: '', toDate: '', totalPages: '200', bookSize: 'A4 Size Book', recordType: 'In Use', retentionPeriod: '5 Years' }
+    ]);
+    setVolumePage(1);
   };
 
   const handleSaveNewRegister = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
+    if (saving) return;
 
     const finalDept = department === '__OTHER__' ? departmentOther.trim() : department.trim();
     const finalEmp = employeeName === '__OTHER__' ? employeeOther.trim() : employeeName.trim();
@@ -398,63 +432,96 @@ const RegisterInventoryInputPage = () => {
     if (!finalEmp) { showError('Please select or enter Employee Name.'); return; }
     if (!finalDesig) { showError('Please select or enter Designation.'); return; }
     if (!finalReg) { showError('Please select or enter Register Name.'); return; }
-    if (!fromDate) { showError('Please select From Date.'); return; }
-    if (!toDate) { showError('Please select To Date.'); return; }
-    if (!totalPages || Number(totalPages) <= 0) { showError('Please enter Total Pages.'); return; }
-    if (!bookSize) { showError('Please select Size.'); return; }
-    if (!retentionPeriod) { showError('Please select Retention Period (Years).'); return; }
+    const volCount = parseInt(numVolumes, 10);
+    if (!volCount || volCount < 1) { showError('Please enter valid No. of Volumes (at least 1).'); return; }
+
+    for (let i = 0; i < volumeRows.length; i++) {
+      const row = volumeRows[i];
+      const volLabel = `Vol - ${String(i + 1).padStart(2, '0')}`;
+      if (!row.fromDate) { showError(`${volLabel}: Please select From Date.`); return; }
+      if ((row.recordType === 'Completed' || row.recordType === 'Closed') && !row.toDate) {
+        showError(`${volLabel}: To Date is mandatory when Record Type is "${row.recordType}".`);
+        return;
+      }
+      if (!row.totalPages || Number(row.totalPages) <= 0) { showError(`${volLabel}: Please enter Total Pages.`); return; }
+      if (!row.bookSize) { showError(`${volLabel}: Please select Size.`); return; }
+      if (!row.retentionPeriod) { showError(`${volLabel}: Please select Retention Period.`); return; }
+    }
 
     setSaving(true);
     try {
       const payload = {
-        refNo: nextNumbers.refNo,
-        autoNo: nextNumbers.registerNo,
-        recordType,
+        refNo: manualRefNo.trim(),
         departmentOrWard: finalDept,
         department: finalDept,
         employeeName: finalEmp,
         submittedBy: finalEmp,
         designation: finalDesig,
         registerName: finalReg,
-        periodFrom: fromDate,
-        periodTo: toDate,
-        totalPages: Number(totalPages),
-        bookSize,
+        recordType,
         retentionPeriod,
         receivedDate: new Date().toISOString().split('T')[0],
-        maintainedAllowedDate: new Date().toISOString().split('T')[0],
-        source: 'REGISTER_INVENTORY_PORTAL'
+        source: 'REGISTER_INVENTORY_PORTAL',
+        volumes: volumeRows.map((v) => ({
+          fromDate: v.fromDate,
+          toDate: v.toDate || '',
+          totalPages: Number(v.totalPages),
+          bookSize: v.bookSize,
+          recordType: v.recordType,
+          retentionPeriod: v.retentionPeriod,
+        })),
       };
 
-      const res = await fetch(`${API_BASE_URL}/api/record-room-inventory`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
+      let res = null;
+      let lastErr = null;
+      for (const ep of [
+        `${API_BASE_URL}/api/tenders-sql?route=record-room-inventory`,
+        `/api/tenders-sql?route=record-room-inventory`,
+      ]) {
+        try {
+          res = await fetch(ep, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (res.ok) break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        showError(errData.error || 'Failed to save register record to database.');
+      if (!res) {
+        throw lastErr || new Error('Connection error while saving to database.');
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        showError(data?.error || 'Failed to save register record(s) to database.');
         return;
       }
 
-      const data = await res.json();
-      const saved = data.record || payload;
-      setRecords((prev) => [...prev, saved]);
+      const savedList = Array.isArray(data.records) && data.records.length > 0
+        ? data.records
+        : (data.record ? [data.record] : []);
+      setRecords((prev) => [...prev, ...savedList]);
+      const firstReg = savedList[0]?.autoNo || nextNumbers.registerNo;
+      const lastReg = savedList[savedList.length - 1]?.autoNo || firstReg;
       setSavedModal({
         open: true,
-        registerNo: saved.autoNo || nextNumbers.registerNo,
-        refNo: saved.refNo || nextNumbers.refNo
+        registerNo: firstReg,
+        registerRange: savedList.length > 1 ? `${firstReg} to ${lastReg}` : firstReg,
+        refNo: savedList[0]?.refNo || manualRefNo.trim() || nextNumbers.refNo,
+        count: savedList.length,
       });
-    } catch {
-      showError('Connection error while saving to database.');
+    } catch (err) {
+      showError(err?.message || 'Connection error while saving to database.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleSavedOk = () => {
-    setSavedModal({ open: false, registerNo: '', refNo: '' });
+    setSavedModal({ open: false, registerNo: '', registerRange: '', refNo: '', count: 0 });
     handleRevertForm();
   };
 
@@ -765,10 +832,10 @@ const RegisterInventoryInputPage = () => {
               </div>
 
               <div style={{ padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                {/* Purple Subheader */}
+                {/* 1. Register Details – Select Basic Information (Dropdown Only) */}
                 <div style={{ background: 'linear-gradient(90deg, #ede9fe 0%, #e0e7ff 100%)', border: '1.5px solid #c4b5fd', borderRadius: '8px', padding: '0.5rem 0.85rem', display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: 900, fontSize: '0.92rem', color: '#1e1b4b' }}>
-                  <Search size={16} color="#4338ca" />
-                  <span>Register Details – Enter Register Information</span>
+                  <span style={{ width: '22px', height: '22px', borderRadius: '50%', backgroundColor: '#1d4ed8', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.78rem', fontWeight: 900 }}>1</span>
+                  <span>Register Details – Select Basic Information (Dropdown Only)</span>
                 </div>
 
                 {/* ROW 1: 4 Color-Coded Searchable Dropdowns with Mandatory "Other" */}
@@ -815,79 +882,68 @@ const RegisterInventoryInputPage = () => {
                   />
                 </div>
 
-                {/* ROW 2: Reference No, From Date, To Date, Total Pages, Size, Auto Register Number */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 1fr 1fr 0.85fr 1fr 1.1fr', gap: '0.8rem', alignItems: 'end' }}>
+                {/* 2. Entry Details */}
+                <div style={{ background: 'linear-gradient(90deg, #ede9fe 0%, #e0e7ff 100%)', border: '1.5px solid #c4b5fd', borderRadius: '8px', padding: '0.5rem 0.85rem', display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: 900, fontSize: '0.92rem', color: '#1e1b4b' }}>
+                  <span style={{ width: '22px', height: '22px', borderRadius: '50%', backgroundColor: '#1d4ed8', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.78rem', fontWeight: 900 }}>2</span>
+                  <span>Entry Details</span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.55fr', gap: '0.9rem', alignItems: 'center' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>
-                      Reference Number <span style={{ fontWeight: 600, color: '#475569' }}>(Auto – Display Only)</span>
-                    </label>
-                    <input
-                      disabled
-                      value={nextNumbers.refNo}
-                      style={{ ...fieldStyle, backgroundColor: '#e2e8f0', color: '#0f172a', fontWeight: 900, cursor: 'not-allowed' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>
-                      From Date <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} style={fieldStyle} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>
-                      To Date <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} style={fieldStyle} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>
-                      Total Pages <span style={{ color: '#dc2626' }}>*</span>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>
+                      Reference Number (Manual)
                     </label>
                     <input
                       type="text"
-                      placeholder="Enter"
-                      value={totalPages}
-                      onChange={(e) => setTotalPages(e.target.value.replace(/\D/g, ''))}
-                      style={{ ...fieldStyle, backgroundColor: '#ecfeff', borderColor: '#06b6d4', textAlign: 'center', fontWeight: 900 }}
+                      placeholder={nextNumbers.refNo}
+                      value={manualRefNo}
+                      onChange={(e) => setManualRefNo(e.target.value)}
+                      style={{ ...fieldStyle, fontWeight: 800 }}
                     />
                   </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>
-                      Size <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <select value={bookSize} onChange={(e) => setBookSize(e.target.value)} style={fieldStyle}>
-                      <option value="">Select</option>
-                      {SIZE_OPTIONS.map((sz) => <option key={sz} value={sz}>{sz}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>
-                      Register Number <span style={{ fontWeight: 600, color: '#6d28d9' }}>(Auto – Generate)</span>
-                    </label>
-                    <input
-                      disabled
-                      value={nextNumbers.registerNo}
-                      style={{ ...fieldStyle, backgroundColor: '#f3e8ff', borderColor: '#a855f7', color: '#4c1d95', fontWeight: 900, textAlign: 'center', cursor: 'not-allowed' }}
-                    />
+                  <div style={{ border: '2px solid #ef4444', borderRadius: '10px', padding: '0.5rem 0.8rem', backgroundColor: '#fff5f5', display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+                    <div style={{ flex: '1 1 130px' }}>
+                      <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 900, color: '#0f172a', marginBottom: '3px' }}>
+                        No. of Volumes <span style={{ color: '#dc2626' }}>*</span>
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Enter"
+                        value={numVolumes}
+                        onChange={(e) => syncVolumeRowsCount(e.target.value)}
+                        style={{ ...fieldStyle, fontWeight: 900, fontSize: '1.05rem', border: '2px solid #3b82f6', backgroundColor: '#ffffff' }}
+                      />
+                    </div>
+                    <div style={{ flex: '1 1 170px', backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '8px', padding: '0.42rem 0.7rem', display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8rem', fontWeight: 800, color: '#1e3a8a' }}>
+                      <Info size={16} color="#2563eb" style={{ flexShrink: 0 }} />
+                      <div>
+                        <div>Enter number of volumes</div>
+                        <div style={{ color: '#dc2626', fontWeight: 900 }}>(No Limit)</div>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                {/* ROW 3: Record Type (Radio) + Retention Period (Years) */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.2rem', alignItems: 'center', border: '1.5px solid #cbd5e1', borderRadius: '10px', padding: '0.85rem 1rem', backgroundColor: '#f8fafc' }}>
+                {/* ROW 3: Record Type (Radio) + To Date Rules + Retention Period (Years) */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.25fr 0.9fr', gap: '0.85rem', alignItems: 'center', border: '1.5px solid #cbd5e1', borderRadius: '10px', padding: '0.75rem 0.95rem', backgroundColor: '#f8fafc' }}>
                   <div>
-                    <div style={{ fontSize: '0.84rem', fontWeight: 900, color: '#0f172a', marginBottom: '8px' }}>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 900, color: '#0f172a', marginBottom: '6px' }}>
                       Record Type <span style={{ color: '#dc2626' }}>*</span>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
                       {RECORD_TYPES.map((rt) => (
-                        <label key={rt} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontWeight: 800, fontSize: '0.9rem', color: '#0f172a' }}>
+                        <label key={rt} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: 'pointer', fontWeight: 800, fontSize: '0.86rem', color: '#0f172a' }}>
                           <input
                             type="radio"
                             name="recordType"
                             value={rt}
                             checked={recordType === rt}
-                            onChange={() => setRecordType(rt)}
-                            style={{ width: '17px', height: '17px', accentColor: '#1d4ed8', cursor: 'pointer' }}
+                            onChange={() => {
+                              setRecordType(rt);
+                              setVolumeRows((prev) => prev.map((r) => ({ ...r, recordType: rt })));
+                            }}
+                            style={{ width: '16px', height: '16px', accentColor: '#1d4ed8', cursor: 'pointer' }}
                           />
                           <span>{rt}</span>
                         </label>
@@ -895,14 +951,25 @@ const RegisterInventoryInputPage = () => {
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', borderLeft: '1.5px solid #cbd5e1', paddingLeft: '1rem' }}>
-                    <label style={{ fontSize: '0.86rem', fontWeight: 900, color: '#0f172a', whiteSpace: 'nowrap' }}>
+                  <div style={{ backgroundColor: '#fffbeb', border: '1.5px solid #fde68a', borderRadius: '8px', padding: '0.45rem 0.75rem', fontSize: '0.76rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.45 }}>
+                    <div style={{ fontWeight: 900, color: '#1e3a8a', marginBottom: '2px' }}>ⓘ To Date – Applicable Rules</div>
+                    <div>• <strong>In Use</strong> – To Date <span style={{ color: '#15803d', fontWeight: 900 }}>Optional</span></div>
+                    <div>• <strong>Completed</strong> – To Date <span style={{ color: '#dc2626', fontWeight: 900 }}>Mandatory</span></div>
+                    <div>• <strong>Closed</strong> – To Date <span style={{ color: '#dc2626', fontWeight: 900 }}>Mandatory</span></div>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 900, color: '#0f172a', marginBottom: '4px' }}>
                       Retention Period (Years) <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <select
                       value={retentionPeriod}
-                      onChange={(e) => setRetentionPeriod(e.target.value)}
-                      style={{ ...fieldStyle, flex: 1, borderColor: '#3b82f6' }}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setRetentionPeriod(val);
+                        setVolumeRows((prev) => prev.map((r) => ({ ...r, retentionPeriod: val })));
+                      }}
+                      style={{ ...fieldStyle, borderColor: '#3b82f6' }}
                     >
                       <option value="">Select</option>
                       {RETENTION_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
@@ -910,29 +977,210 @@ const RegisterInventoryInputPage = () => {
                   </div>
                 </div>
 
-                {/* Mandatory Notice */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <div style={{ backgroundColor: '#fef9c3', border: '1.5px solid #facc15', borderRadius: '8px', padding: '0.35rem 1.2rem', fontSize: '0.82rem', fontWeight: 800, color: '#854d0e', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    <Info size={15} color="#2563eb" />
-                    <span>Fields marked with <strong style={{ color: '#dc2626' }}>*</strong> are mandatory.</span>
-                  </div>
-                </div>
+                {/* 3. Volume-wise Register Entry Table */}
+                {(() => {
+                  const VOL_PAGE_SIZE = 10;
+                  const totalVolPages = Math.max(1, Math.ceil(volumeRows.length / VOL_PAGE_SIZE));
+                  const safeVolPage = Math.min(volumePage, totalVolPages);
+                  const startIdx = (safeVolPage - 1) * VOL_PAGE_SIZE;
+                  const pagedVols = volumeRows.slice(startIdx, startIdx + VOL_PAGE_SIZE);
+                  return (
+                    <div style={{ border: '1.5px solid #c4b5fd', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                      <div style={{ background: 'linear-gradient(90deg, #ede9fe 0%, #e0e7ff 100%)', borderBottom: '1.5px solid #c4b5fd', padding: '0.5rem 0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: 900, fontSize: '0.92rem', color: '#1e1b4b' }}>
+                          <span style={{ width: '22px', height: '22px', borderRadius: '50%', backgroundColor: '#1d4ed8', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.78rem', fontWeight: 900 }}>3</span>
+                          <span>Volume-wise Register Entry (Total Volumes : {volumeRows.length})</span>
+                        </div>
+                        <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#4c1d95', backgroundColor: '#f3e8ff', padding: '0.2rem 0.65rem', borderRadius: '999px', border: '1px solid #d8b4fe' }}>
+                          Sequential Series: REG-{String(nextNumbers.baseSeq + 1).padStart(6, '0')} … REG-{String(nextNumbers.baseSeq + volumeRows.length).padStart(6, '0')}
+                        </span>
+                      </div>
 
-                {/* Action Buttons: Save | Revert */}
-                <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', paddingTop: '0.3rem' }}>
+                      <div style={{ overflowX: 'auto', maxHeight: '460px', overflowY: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', minWidth: '1080px' }}>
+                          <thead style={{ position: 'sticky', top: 0, zIndex: 4 }}>
+                            <tr style={{ backgroundColor: '#4338ca', color: '#ffffff', textAlign: 'center' }}>
+                              <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>Sl.No.</th>
+                              <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>Volume No.</th>
+                              <th style={{ padding: '0.52rem 0.55rem', border: '1px solid #6366f1', whiteSpace: 'nowrap', backgroundColor: '#5b21b6' }}>Register Number<br /><span style={{ fontSize: '0.67rem', fontWeight: 700 }}>(Auto – Sequential)</span></th>
+                              <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>From Date <span style={{ color: '#fca5a5' }}>*</span></th>
+                              <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>To Date<br /><span style={{ fontSize: '0.67rem', fontWeight: 700 }}>(As per Record Type)</span></th>
+                              <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>Total Pages <span style={{ color: '#fca5a5' }}>*</span></th>
+                              <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>Size <span style={{ color: '#fca5a5' }}>*</span></th>
+                              <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>Record Type <span style={{ color: '#fca5a5' }}>*</span></th>
+                              <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>Retention<br />(Years) <span style={{ color: '#fca5a5' }}>*</span></th>
+                              <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pagedVols.map((vRow, pIdx) => {
+                              const absIdx = startIdx + pIdx;
+                              const seqRegNo = `REG-${String(nextNumbers.baseSeq + absIdx + 1).padStart(6, '0')}`;
+                              const toDateRequired = vRow.recordType === 'Completed' || vRow.recordType === 'Closed';
+                              const isReady = Boolean(
+                                vRow.fromDate &&
+                                (!toDateRequired || vRow.toDate) &&
+                                Number(vRow.totalPages) > 0 &&
+                                vRow.bookSize &&
+                                vRow.retentionPeriod
+                              );
+                              const updateVolField = (field, val) => {
+                                setVolumeRows((prev) =>
+                                  prev.map((item, idx2) => (idx2 === absIdx ? { ...item, [field]: val } : item))
+                                );
+                              };
+                              return (
+                                <tr key={absIdx} style={{ backgroundColor: pIdx % 2 === 0 ? '#ffffff' : '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                                  <td style={{ padding: '0.4rem 0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{absIdx + 1}</td>
+                                  <td style={{ padding: '0.4rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 900, whiteSpace: 'nowrap', color: '#0f172a' }}>
+                                    Vol – {String(absIdx + 1).padStart(2, '0')}
+                                  </td>
+                                  <td style={{ padding: '0.4rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 900, color: '#4c1d95', backgroundColor: '#f3e8ff', whiteSpace: 'nowrap' }}>
+                                    {seqRegNo}
+                                  </td>
+                                  <td style={{ padding: '0.35rem 0.4rem', border: '1px solid #e2e8f0' }}>
+                                    <input
+                                      type="date"
+                                      value={vRow.fromDate}
+                                      onChange={(e) => updateVolField('fromDate', e.target.value)}
+                                      style={{ ...fieldStyle, padding: '0.28rem 0.4rem', fontSize: '0.77rem' }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: '0.35rem 0.4rem', border: '1px solid #e2e8f0' }}>
+                                    <input
+                                      type="date"
+                                      value={vRow.toDate}
+                                      onChange={(e) => updateVolField('toDate', e.target.value)}
+                                      style={{
+                                        ...fieldStyle,
+                                        padding: '0.28rem 0.4rem',
+                                        fontSize: '0.77rem',
+                                        borderColor: toDateRequired && !vRow.toDate ? '#ef4444' : '#cbd5e1',
+                                      }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: '0.35rem 0.4rem', border: '1px solid #e2e8f0' }}>
+                                    <input
+                                      type="text"
+                                      value={vRow.totalPages}
+                                      onChange={(e) => updateVolField('totalPages', e.target.value.replace(/\D/g, ''))}
+                                      style={{ ...fieldStyle, padding: '0.28rem 0.4rem', fontSize: '0.78rem', textAlign: 'center', fontWeight: 800, width: '68px' }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: '0.35rem 0.4rem', border: '1px solid #e2e8f0' }}>
+                                    <select
+                                      value={vRow.bookSize}
+                                      onChange={(e) => updateVolField('bookSize', e.target.value)}
+                                      style={{ ...fieldStyle, padding: '0.28rem 0.35rem', fontSize: '0.76rem', minWidth: '105px' }}
+                                    >
+                                      {SIZE_OPTIONS.map((sz) => <option key={sz} value={sz}>{sz}</option>)}
+                                    </select>
+                                  </td>
+                                  <td style={{ padding: '0.35rem 0.45rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>
+                                    <div style={{ display: 'inline-flex', gap: '0.45rem', alignItems: 'center' }}>
+                                      {RECORD_TYPES.map((rt) => (
+                                        <label key={rt} style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', cursor: 'pointer', fontSize: '0.73rem', fontWeight: 700 }}>
+                                          <input
+                                            type="radio"
+                                            name={`vol_rt_${absIdx}`}
+                                            checked={vRow.recordType === rt}
+                                            onChange={() => updateVolField('recordType', rt)}
+                                          />
+                                          <span>{rt}</span>
+                                        </label>
+                                      ))}
+                                    </div>
+                                  </td>
+                                  <td style={{ padding: '0.35rem 0.4rem', border: '1px solid #e2e8f0' }}>
+                                    <select
+                                      value={vRow.retentionPeriod}
+                                      onChange={(e) => updateVolField('retentionPeriod', e.target.value)}
+                                      style={{ ...fieldStyle, padding: '0.28rem 0.35rem', fontSize: '0.76rem', minWidth: '82px' }}
+                                    >
+                                      {RETENTION_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                                    </select>
+                                  </td>
+                                  <td style={{ padding: '0.35rem 0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                    <span style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '3px',
+                                      padding: '2px 8px',
+                                      borderRadius: '999px',
+                                      fontWeight: 900,
+                                      fontSize: '0.72rem',
+                                      backgroundColor: isReady ? '#dcfce7' : '#fef3c7',
+                                      color: isReady ? '#15803d' : '#b45309',
+                                      border: `1px solid ${isReady ? '#86efac' : '#fcd34d'}`,
+                                    }}>
+                                      {isReady ? '✓ Ready' : 'Pending'}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Volume Table Pagination */}
+                      <div style={{ padding: '0.55rem 0.85rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', fontSize: '0.78rem', fontWeight: 700, color: '#334155' }}>
+                        <span>
+                          Showing {startIdx + 1} – {Math.min(startIdx + VOL_PAGE_SIZE, volumeRows.length)} of {volumeRows.length} Volumes
+                        </span>
+                        {totalVolPages > 1 && (
+                          <div style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}>
+                            <button type="button" disabled={safeVolPage === 1} onClick={() => setVolumePage(1)} style={{ padding: '0.22rem 0.5rem', borderRadius: '4px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', cursor: safeVolPage === 1 ? 'not-allowed' : 'pointer', fontWeight: 800 }}>«</button>
+                            <button type="button" disabled={safeVolPage === 1} onClick={() => setVolumePage((p) => Math.max(1, p - 1))} style={{ padding: '0.22rem 0.5rem', borderRadius: '4px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', cursor: safeVolPage === 1 ? 'not-allowed' : 'pointer', fontWeight: 800 }}>‹</button>
+                            {Array.from({ length: totalVolPages }, (_, i) => i + 1).slice(Math.max(0, safeVolPage - 3), safeVolPage + 2).map((p) => (
+                              <button
+                                key={p}
+                                type="button"
+                                onClick={() => setVolumePage(p)}
+                                style={{
+                                  padding: '0.22rem 0.6rem',
+                                  borderRadius: '4px',
+                                  border: '1px solid #cbd5e1',
+                                  backgroundColor: safeVolPage === p ? '#1e3a8a' : '#ffffff',
+                                  color: safeVolPage === p ? '#ffffff' : '#0f172a',
+                                  cursor: 'pointer',
+                                  fontWeight: 900,
+                                }}
+                              >
+                                {p}
+                              </button>
+                            ))}
+                            <button type="button" disabled={safeVolPage === totalVolPages} onClick={() => setVolumePage((p) => Math.min(totalVolPages, p + 1))} style={{ padding: '0.22rem 0.5rem', borderRadius: '4px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', cursor: safeVolPage === totalVolPages ? 'not-allowed' : 'pointer', fontWeight: 800 }}>›</button>
+                            <button type="button" disabled={safeVolPage === totalVolPages} onClick={() => setVolumePage(totalVolPages)} style={{ padding: '0.22rem 0.5rem', borderRadius: '4px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', cursor: safeVolPage === totalVolPages ? 'not-allowed' : 'pointer', fontWeight: 800 }}>»</button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Action Buttons: Save | Reset | Cancel */}
+                <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', paddingTop: '0.3rem', flexWrap: 'wrap' }}>
                   <button
                     type="submit"
                     disabled={saving}
-                    style={{ minWidth: '175px', backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '9px', padding: '0.7rem 2rem', fontWeight: 900, fontSize: '0.98rem', cursor: saving ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', boxShadow: '0 4px 12px rgba(21,128,61,0.3)' }}
+                    style={{ minWidth: '165px', backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '9px', padding: '0.7rem 2rem', fontWeight: 900, fontSize: '0.98rem', cursor: saving ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', boxShadow: '0 4px 12px rgba(21,128,61,0.3)' }}
                   >
                     <Save size={18} /> {saving ? 'Saving...' : 'Save'}
                   </button>
                   <button
                     type="button"
                     onClick={handleRevertForm}
-                    style={{ minWidth: '175px', backgroundColor: '#ffffff', color: '#1e40af', border: '2px solid #93c5fd', borderRadius: '9px', padding: '0.68rem 2rem', fontWeight: 900, fontSize: '0.98rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                    style={{ minWidth: '150px', backgroundColor: '#ffffff', color: '#1e40af', border: '2px solid #93c5fd', borderRadius: '9px', padding: '0.68rem 1.8rem', fontWeight: 900, fontSize: '0.98rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
                   >
-                    <RotateCcw size={17} /> Revert
+                    <RotateCcw size={17} /> Reset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRevertForm}
+                    style={{ minWidth: '150px', backgroundColor: '#ffffff', color: '#dc2626', border: '2px solid #fca5a5', borderRadius: '9px', padding: '0.68rem 1.8rem', fontWeight: 900, fontSize: '0.98rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                  >
+                    <X size={17} /> Cancel
                   </button>
                 </div>
               </div>
@@ -1130,11 +1378,13 @@ const RegisterInventoryInputPage = () => {
               </div>
               <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#14532d' }}>Record Saved Successfully!</div>
               <div style={{ width: '100%', backgroundColor: '#dcfce7', borderRadius: '8px', padding: '0.5rem 0.9rem', fontSize: '0.92rem', fontWeight: 800, color: '#14532d' }}>
-                The Register details have been saved.
+                {savedModal.count > 1
+                  ? `All ${savedModal.count} volume registers have been saved with sequential Register Numbers.`
+                  : 'The Register details have been saved.'}
               </div>
-              {savedModal.registerNo && (
+              {(savedModal.registerRange || savedModal.registerNo) && (
                 <div style={{ width: '100%', backgroundColor: '#fef9c3', border: '1.5px solid #eab308', borderRadius: '8px', padding: '0.45rem 0.9rem', fontSize: '0.95rem', fontWeight: 900, color: '#0f172a' }}>
-                  Register Number : <span style={{ color: '#1d4ed8' }}>{savedModal.registerNo}</span>
+                  Register Number{savedModal.count > 1 ? 's' : ''} : <span style={{ color: '#1d4ed8' }}>{savedModal.registerRange || savedModal.registerNo}</span>
                 </div>
               )}
               <button
