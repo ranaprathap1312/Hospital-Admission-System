@@ -259,10 +259,10 @@ const RecordRoomDashboard = () => {
   // B – Record Room Receive & Rack Entry (Strict 3-Screen Sequential Workflow: SEARCH -> RESULTS -> INPUT)
   const [rrStep, setRrStep] = useState('SEARCH');
   const [rrShowNoDataModal, setRrShowNoDataModal] = useState(false);
-  const [rrShowSuccessModal, setRrShowSuccessModal] = useState(false);
+  const [rrShowSuccessModal, setRrShowSuccessModal] = useState(null);
   const [fetchAutoNoQuery, setFetchAutoNoQuery] = useState('');
   const [fetchedRecord, setFetchedRecord] = useState(null);
-  const [rackEntry, setRackEntry] = useState({ boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
+  const [rackEntry, setRackEntry] = useState({ receivedDate: '', receivedIdNo: '', boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
   const [savingRack, setSavingRack] = useState(false);
   const [viewingRecord, setViewingRecord] = useState(null);
 
@@ -704,8 +704,29 @@ const RecordRoomDashboard = () => {
     sizes: Array.from(new Set(['A4 Size Book', 'A3 Size Book', 'Legal Size Book', 'Foolscap', ...entries.map((e) => e.bookSize).filter(Boolean)]))
   }), [entries]);
 
+  const rrInventoryPendingEntries = useMemo(
+    () => entries.filter((e) => !e.inventoryReceived),
+    [entries]
+  );
+
+  const generateNextReceivedIdNo = (isoDateStr) => {
+    const cleanIso = String(isoDateStr || getTodayIso()).slice(0, 10);
+    const parts = cleanIso.split('-');
+    const ddmmyyyy = parts.length === 3 ? `${parts[2]}${parts[1]}${parts[0]}` : '01012026';
+    let maxSeq = 0;
+    entries.forEach((item) => {
+      const m = String(item.receivedIdNo || '').trim().match(/^(\d+)\/\d{8}$/);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (!isNaN(n) && n > maxSeq) maxSeq = n;
+      }
+    });
+    return `${String(maxSeq + 1).padStart(2, '0')}/${ddmmyyyy}`;
+  };
+
   const rrSearchResults = useMemo(() => {
     return entries.filter((r) => {
+      if (activeTab === 'REGISTER_RECEIVING' && r.inventoryReceived) return false;
       if (rrFilter.department && (r.department || r.departmentOrWard) !== rrFilter.department) return false;
       if (rrFilter.employeeName && (r.employeeName || r.submittedBy) !== rrFilter.employeeName) return false;
       if (rrFilter.designation && r.designation !== rrFilter.designation) return false;
@@ -727,7 +748,7 @@ const RecordRoomDashboard = () => {
       }
       return true;
     });
-  }, [entries, rrFilter]);
+  }, [entries, rrFilter, activeTab]);
 
   const handleRrSearch = (e) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -742,7 +763,13 @@ const RecordRoomDashboard = () => {
   const handleSelectSearchRow = (row) => {
     setFetchedRecord(row);
     setFetchAutoNoQuery(row.refNo || row.autoNo || '');
+    const initDate = (row.receivedDate && /^\d{4}-\d{2}-\d{2}/.test(String(row.receivedDate)))
+      ? String(row.receivedDate).slice(0, 10)
+      : getTodayIso();
+    const initIdNo = row.receivedIdNo || generateNextReceivedIdNo(initDate);
     setRackEntry({
+      receivedDate: initDate,
+      receivedIdNo: initIdNo,
       boxNo: row.boxNo || '',
       rackNo: row.rackNo || '',
       shelfNo: row.shelfNo || '',
@@ -839,23 +866,32 @@ const RecordRoomDashboard = () => {
   const handleClearRackEntry = () => {
     setFetchAutoNoQuery('');
     setFetchedRecord(null);
-    setRackEntry({ boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
+    setRackEntry({ receivedDate: '', receivedIdNo: '', boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
     setRrStep('SEARCH');
   };
 
   const handleRrSuccessOk = () => {
-    setRrShowSuccessModal(false);
+    setRrShowSuccessModal(null);
     setFetchAutoNoQuery('');
     setFetchedRecord(null);
-    setRackEntry({ boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
+    setRackEntry({ receivedDate: '', receivedIdNo: '', boxNo: '', rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
     setRrFilter({ department: '', employeeName: '', designation: '', registerName: '', fromDate: '', toDate: '', totalPages: '', bookSize: '', registerNo: '' });
     setRrStep('SEARCH');
   };
 
   const handleSaveRackEntry = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
+    if (savingRack) return;
     if (!fetchedRecord) {
       showToast('error', 'Please select a Register from Search Results first.');
+      return;
+    }
+    if (!String(rackEntry.receivedDate || '').trim()) {
+      showToast('error', 'Please select Received Date (DD/MM/YYYY).');
+      return;
+    }
+    if (!String(rackEntry.boxNo || '').trim()) {
+      showToast('error', 'Please enter Box Number.');
       return;
     }
     if (!String(rackEntry.rackNo || '').trim()) {
@@ -871,36 +907,50 @@ const RecordRoomDashboard = () => {
       return;
     }
 
+    const finalReceivedDate = String(rackEntry.receivedDate).trim();
+    const finalReceivedIdNo = String(rackEntry.receivedIdNo || generateNextReceivedIdNo(finalReceivedDate)).trim();
+
     setSavingRack(true);
     try {
       const updatedFields = {
         ...fetchedRecord,
+        receivedDate: finalReceivedDate,
+        receivedIdNo: finalReceivedIdNo,
+        inventoryReceived: true,
         boxNo: String(rackEntry.boxNo || '').trim(),
         rackNo: String(rackEntry.rackNo).trim(),
         shelfNo: String(rackEntry.shelfNo).trim(),
         retentionPeriod: String(rackEntry.retentionPeriod).trim()
       };
-      const res = await fetch(`${API_BASE_URL}/api/record-room-inventory/${fetchedRecord.id}`, {
+      const res = await fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: fetchedRecord.id,
+          receivedDate: updatedFields.receivedDate,
+          receivedIdNo: updatedFields.receivedIdNo,
+          inventoryReceived: true,
           boxNo: updatedFields.boxNo,
           rackNo: updatedFields.rackNo,
           shelfNo: updatedFields.shelfNo,
           retentionPeriod: updatedFields.retentionPeriod
         })
       });
-      if (!res.ok) {
-        showToast('error', 'Failed to save to Database. Please try again.');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        showToast('error', data?.error || 'Failed to save to Database. Please try again.');
         return;
       }
       const nextList = entries.map((item) =>
         item.id === fetchedRecord.id ? updatedFields : item
       );
       persistEntries(nextList);
-      logAudit('RECEIVE_RACK', `${updatedFields.refNo || updatedFields.autoNo} — Box: ${updatedFields.boxNo}, Rack: ${updatedFields.rackNo}, Shelf: ${updatedFields.shelfNo}, Retention: ${updatedFields.retentionPeriod}`);
-      setRrShowSuccessModal(true);
+      logAudit('RECEIVE_RACK', `${updatedFields.refNo || updatedFields.autoNo} — Received Date: ${formatDateDMY(updatedFields.receivedDate)}, Received ID: ${updatedFields.receivedIdNo}, Box: ${updatedFields.boxNo}, Rack: ${updatedFields.rackNo}, Shelf: ${updatedFields.shelfNo}, Retention: ${updatedFields.retentionPeriod}`);
+      setRrShowSuccessModal({
+        refNo: updatedFields.refNo || updatedFields.autoNo,
+        receivedDateDmy: formatDateDMY(updatedFields.receivedDate),
+        receivedIdNo: updatedFields.receivedIdNo,
+      });
     } catch {
       showToast('error', 'Connection error. Please try again.');
     } finally {
@@ -1656,7 +1706,7 @@ const RecordRoomDashboard = () => {
                           <span>Search – Register Inventory</span>
                         </div>
                         <span style={{ fontSize: '0.8rem', fontWeight: 800, backgroundColor: 'rgba(255,255,255,0.18)', padding: '0.22rem 0.7rem', borderRadius: '999px' }}>
-                          Total Records: {entries.length}
+                          Total Records: {rrInventoryPendingEntries.length}
                         </span>
                       </div>
 
@@ -1831,6 +1881,106 @@ const RecordRoomDashboard = () => {
                             ))}
                           </div>
 
+                          {/* RECEIVED DATE (PINK) & RECEIVED ID NO. (GREEN AUTO GENERATED) */}
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '0.95rem' }}>
+                            <div
+                              style={{
+                                backgroundColor: '#fdf2f8',
+                                border: '2px solid #ec4899',
+                                borderRadius: '0.7rem',
+                                padding: '0.65rem 0.9rem',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '0.75rem',
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                <Calendar size={22} style={{ color: '#db2777', flexShrink: 0 }} />
+                                <div>
+                                  <span style={{ fontSize: '0.95rem', fontWeight: 900, color: '#1e293b' }}>
+                                    Received Date <span style={{ color: '#dc2626' }}>*</span>
+                                  </span>
+                                  <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#475569', marginLeft: '0.35rem' }}>
+                                    (DD/MM/YYYY)
+                                  </span>
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', backgroundColor: '#ffffff', border: '2px solid #be185d', borderRadius: '0.5rem', padding: '0.28rem 0.6rem' }}>
+                                <span style={{ fontSize: '1.15rem', fontWeight: 900, color: '#0f172a', letterSpacing: '0.03em', minWidth: '108px' }}>
+                                  {formatDateDMY(rackEntry.receivedDate)}
+                                </span>
+                                <input
+                                  type="date"
+                                  required
+                                  aria-label="Received Date"
+                                  value={rackEntry.receivedDate}
+                                  onChange={(e) => {
+                                    const nextIso = e.target.value;
+                                    setRackEntry((p) => ({
+                                      ...p,
+                                      receivedDate: nextIso,
+                                      receivedIdNo: fetchedRecord?.receivedIdNo || generateNextReceivedIdNo(nextIso),
+                                    }));
+                                  }}
+                                  style={{
+                                    border: 'none',
+                                    backgroundColor: 'transparent',
+                                    color: '#1d4ed8',
+                                    fontWeight: 900,
+                                    fontSize: '0.95rem',
+                                    cursor: 'pointer',
+                                    width: '28px',
+                                  }}
+                                />
+                              </div>
+                            </div>
+
+                            <div
+                              style={{
+                                backgroundColor: '#dcfce7',
+                                border: '2px solid #22c55e',
+                                borderRadius: '0.7rem',
+                                padding: '0.65rem 0.9rem',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '0.75rem',
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                <FileText size={22} style={{ color: '#15803d', flexShrink: 0 }} />
+                                <div>
+                                  <span style={{ fontSize: '0.95rem', fontWeight: 900, color: '#14532d' }}>
+                                    Received ID No. <span style={{ color: '#dc2626' }}>*</span>
+                                  </span>
+                                  <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#166534', marginLeft: '0.35rem' }}>
+                                    (Auto Generated)
+                                  </span>
+                                </div>
+                              </div>
+                              <input
+                                type="text"
+                                readOnly
+                                value={rackEntry.receivedIdNo || generateNextReceivedIdNo(rackEntry.receivedDate)}
+                                style={{
+                                  backgroundColor: '#ffffff',
+                                  border: '2px solid #16a34a',
+                                  borderRadius: '0.5rem',
+                                  padding: '0.32rem 0.9rem',
+                                  fontSize: '1.15rem',
+                                  fontWeight: 900,
+                                  color: '#b91c1c',
+                                  textAlign: 'center',
+                                  width: '155px',
+                                  cursor: 'not-allowed',
+                                }}
+                              />
+                            </div>
+                          </div>
+
                           <div style={{ fontSize: '0.9rem', fontWeight: 900, color: '#3730a3', backgroundColor: '#ede9fe', border: '1.5px solid #c4b5fd', padding: '0.5rem 0.85rem', borderRadius: '8px' }}>
                             Update Location &amp; Retention (Editable Fields)
                           </div>
@@ -1920,18 +2070,45 @@ const RecordRoomDashboard = () => {
 
                   {/* SUCCESS CONFIRMATION MODAL */}
                   {rrShowSuccessModal && (
-                    <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.58)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-                      <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '2px solid #93c5fd', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', maxWidth: '440px', width: '100%', overflow: 'hidden' }}>
-                        <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.7rem 1.1rem', fontWeight: 900, fontSize: '1rem' }}>
-                          Confirmation Message
-                        </div>
-                        <div style={{ padding: '1.6rem 1.4rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.1rem' }}>
-                          <div style={{ width: '100%', backgroundColor: '#dcfce7', border: '2px solid #86efac', borderRadius: '12px', padding: '1.4rem 1rem', textAlign: 'center', fontSize: '1.22rem', fontWeight: 900, color: '#14532d' }}>
-                            Record Successfully Saved
+                    <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(3px)', zIndex: 100050, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                      <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '2.5px solid #22c55e', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', maxWidth: '520px', width: '100%', padding: '1.35rem 1.5rem', position: 'relative' }}>
+                        <button
+                          type="button"
+                          onClick={handleRrSuccessOk}
+                          style={{ position: 'absolute', top: '0.75rem', right: '0.85rem', background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', padding: '0.2rem' }}
+                        >
+                          <X size={20} />
+                        </button>
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
+                          <div style={{ width: '48px', height: '48px', borderRadius: '999px', backgroundColor: '#16a34a', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: '0.15rem' }}>
+                            <CheckCircle size={28} />
                           </div>
-                          <button type="button" onClick={handleRrSuccessOk} style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.65rem 2.8rem', fontWeight: 900, fontSize: '0.98rem', cursor: 'pointer' }}>
-                            OK
-                          </button>
+                          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                            <div style={{ fontSize: '1.32rem', fontWeight: 900, color: '#15803d' }}>
+                              Register Saved Successfully!
+                            </div>
+                            <div style={{ fontSize: '0.94rem', fontWeight: 700, color: '#0f172a', lineHeight: 1.5 }}>
+                              Register No. <strong>{rrShowSuccessModal.refNo}</strong> has been updated with{' '}
+                              <span style={{ color: '#dc2626', fontWeight: 900 }}>Received Date: {rrShowSuccessModal.receivedDateDmy}</span> and{' '}
+                              <span style={{ color: '#dc2626', fontWeight: 900 }}>Received ID No.: {rrShowSuccessModal.receivedIdNo}</span>.
+                            </div>
+                            <div style={{ backgroundColor: '#dbeafe', border: '1.5px solid #93c5fd', borderRadius: '0.55rem', padding: '0.65rem 0.85rem', fontSize: '0.84rem', fontWeight: 700, color: '#1e3a8a', display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
+                              <span style={{ fontWeight: 900, color: '#1d4ed8' }}>ℹ️</span>
+                              <span>
+                                <strong>Action Completed:</strong> This register has been removed from the{' '}
+                                <strong>&ldquo;Record Room – Register Inventory&rdquo;</strong> list.
+                              </span>
+                            </div>
+                            <div style={{ textAlign: 'center', paddingTop: '0.25rem' }}>
+                              <button
+                                type="button"
+                                onClick={handleRrSuccessOk}
+                                style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.58rem 2.4rem', fontWeight: 900, fontSize: '0.95rem', cursor: 'pointer', boxShadow: '0 4px 12px rgba(21, 128, 61, 0.35)' }}
+                              >
+                                ✓ OK
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     </div>

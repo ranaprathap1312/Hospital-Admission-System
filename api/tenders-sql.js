@@ -6659,6 +6659,9 @@ export default async function handler(req, res) {
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS book_size VARCHAR(64) DEFAULT 'A4 Size Book';`);
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS auto_no VARCHAR(64) DEFAULT '';`);
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS lock_status VARCHAR(32) DEFAULT 'Unlocked';`);
+      await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS box_no VARCHAR(64) DEFAULT '';`);
+      await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS received_id_no VARCHAR(64) DEFAULT '';`);
+      await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS inventory_received BOOLEAN DEFAULT FALSE;`);
       for (let nf = 1; nf <= 8; nf++) {
         await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS next_field_${nf} TEXT DEFAULT '';`);
       }
@@ -6922,8 +6925,11 @@ export default async function handler(req, res) {
           autoNo: r.auto_no || `REG-${String(idx + 1).padStart(6, '0')}`,
           lockStatus: r.lock_status || 'Unlocked',
           receivedDate: r.received_date || '',
+          receivedIdNo: r.received_id_no || '',
+          inventoryReceived: Boolean(r.inventory_received),
           periodFrom: r.period_from || '',
           periodTo: r.period_to || '',
+          boxNo: r.box_no || '',
           rackNo: r.rack_no || '',
           shelfNo: r.shelf_no || '',
           retentionPeriod: r.retention_period || '5 Years',
@@ -7073,6 +7079,9 @@ export default async function handler(req, res) {
                rack_no = $12,
                shelf_no = $13,
                retention_period = COALESCE(NULLIF($14, ''), retention_period),
+               box_no = COALESCE(NULLIF($15, ''), box_no),
+               received_id_no = COALESCE(NULLIF($16, ''), received_id_no),
+               inventory_received = CASE WHEN $17 IS TRUE THEN TRUE ELSE inventory_received END,
                updated_at = NOW()
            WHERE id = $1
            RETURNING *`,
@@ -7090,10 +7099,28 @@ export default async function handler(req, res) {
             String(body.periodTo || '').trim(),
             String(body.rackNo || '').trim(),
             String(body.shelfNo || '').trim(),
-            String(body.retentionPeriod || '').trim()
+            String(body.retentionPeriod || '').trim(),
+            String(body.boxNo || '').trim(),
+            String(body.receivedIdNo || '').trim(),
+            Boolean(body.inventoryReceived)
           ]
         );
-        return res.status(200).json({ success: true, record: upd.rows[0] || null });
+        const ur = upd.rows[0] || null;
+        return res.status(200).json({
+          success: true,
+          record: ur ? {
+            id: Number(ur.id),
+            refNo: ur.ref_no || '',
+            autoNo: ur.auto_no || '',
+            boxNo: ur.box_no || '',
+            rackNo: ur.rack_no || '',
+            shelfNo: ur.shelf_no || '',
+            retentionPeriod: ur.retention_period || '5 Years',
+            receivedDate: ur.received_date || '',
+            receivedIdNo: ur.received_id_no || '',
+            inventoryReceived: Boolean(ur.inventory_received),
+          } : null
+        });
       }
 
       if (req.method === 'DELETE') {
