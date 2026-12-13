@@ -12,7 +12,7 @@ import tnLogo from '../../asserts/tn_logo.jpg';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 const DEFAULT_DEPARTMENTS = [
-  'Administration', 'Accounts', 'Stores', 'Pharmacy', 'Laboratory', 'Blood Bank',
+  'Administration', 'Office', 'Stores', 'Pharmacy', 'Laboratory', 'Blood Bank',
   'X-Ray / Radiology', 'ECG', 'Casualty / Emergency', 'OPD', 'Medical Records',
   'M1 Ward', 'M2 Ward', 'F1 Ward', 'F2 Ward', 'Labour Ward', 'PS1 Ward', 'PS2 Ward',
   'Children Ward', 'Eye Ward', 'HD Unit', 'Maternity Ward', 'Operation Theatre', 'Diet Section'
@@ -84,7 +84,7 @@ const DateDMYInput = ({ value, onChange, invalid = false, autoFilled = false, pl
           border: `1.5px solid ${invalid ? '#ef4444' : autoFilled ? '#22c55e' : '#94a3b8'}`,
           borderRadius: '6px',
           padding: '0.2rem 0.35rem',
-          width: '126px',
+          width: '142px',
           boxSizing: 'border-box',
         }}
       >

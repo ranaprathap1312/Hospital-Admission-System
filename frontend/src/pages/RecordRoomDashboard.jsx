@@ -19,7 +19,7 @@ const DEFAULT_DEPARTMENTS = [
   'Pharmacy',
   'Nursing',
   'Administration',
-  'Accounts',
+  'Office',
   'Medical Records',
   'Casualty / Emergency',
   'Operation Theatre',
