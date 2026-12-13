@@ -73,7 +73,7 @@ const STORAGE_KEYS = {
   ENTRIES: 'ghvdm_rr_register_receiving_entries_v1',
   DEPARTMENTS: 'ghvdm_rr_departments_v1',
   REGISTERS: 'ghvdm_rr_registers_v1',
-  AUDIT: 'ghvdm_rr_audit_trails_v1'
+  AUDIT: 'ghvdm_rr_audit_trails_v2'
 };
 
 const formatDateDMY = (val) => {
@@ -238,6 +238,10 @@ const RecordRoomDashboard = () => {
     setToken(savedToken);
     setUser({ username: savedUsername, role: savedRole, name: savedName });
 
+    try {
+      localStorage.removeItem('ghvdm_rr_audit_trails_v1');
+      localStorage.removeItem('ghvdm_rr_audit_v1');
+    } catch {}
     // Sync with Shared Master PostgreSQL DB (/api/tenders-sql?route=record-room-inventory)
     fetch(`/api/tenders-sql?route=record-room-inventory`)
       .then((r) => (r.ok ? r.json() : fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory`).then((r2) => (r2.ok ? r2.json() : null))))
