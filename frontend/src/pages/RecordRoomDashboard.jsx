@@ -935,6 +935,8 @@ const RecordRoomDashboard = () => {
       };
       const reqPayload = JSON.stringify({
         id: fetchedRecord.id,
+        autoNo: fetchedRecord.autoNo || '',
+        registerNumber: fetchedRecord.autoNo || fetchedRecord.refNo || '',
         receivedDate: updatedFields.receivedDate,
         receivedIdNo: updatedFields.receivedIdNo,
         inventoryReceived: true,

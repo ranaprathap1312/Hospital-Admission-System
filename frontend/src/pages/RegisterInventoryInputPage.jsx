@@ -333,6 +333,12 @@ const RegisterInventoryInputPage = () => {
   }, []);
 
   useEffect(() => {
+    if (activeTab === 'SEARCH' || activeTab === 'REPORTS' || activeTab === 'BACKUP') {
+      fetchRecords();
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
     if (savedModal.open) {
       setTimeout(() => okBtnRef.current?.focus(), 60);
     }
@@ -525,9 +531,17 @@ const RegisterInventoryInputPage = () => {
     handleRevertForm();
   };
 
-  // Filtered records for Search / View tab
+  const isRemovedFromInventory = (r) =>
+    Boolean(r?.inventoryReceived) || String(r?.inventoryStatus || '').toUpperCase() === 'REMOVED';
+
+  const activeInventoryRecords = useMemo(
+    () => records.filter((r) => !isRemovedFromInventory(r)),
+    [records]
+  );
+
+  // Filtered records for Search / View tab (excludes records already received & removed from Inventory)
   const filteredSearchRecords = useMemo(() => {
-    return records.filter((r) => {
+    return activeInventoryRecords.filter((r) => {
       if (appliedSearch.department && (r.departmentOrWard || r.department) !== appliedSearch.department) return false;
       if (appliedSearch.employeeName && (r.employeeName || r.submittedBy) !== appliedSearch.employeeName) return false;
       if (appliedSearch.designation && r.designation !== appliedSearch.designation) return false;
@@ -547,7 +561,7 @@ const RegisterInventoryInputPage = () => {
       }
       return true;
     });
-  }, [records, appliedSearch]);
+  }, [activeInventoryRecords, appliedSearch]);
 
   const scrollTable = (ref, delta) => {
     if (ref.current) {
@@ -1323,7 +1337,7 @@ const RegisterInventoryInputPage = () => {
               <div style={{ fontWeight: 900, fontSize: '1.05rem', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '7px' }}>
                 <BarChart3 size={18} /> Register Inventory – Complete Reports (17 Columns)
               </div>
-              {render17ColTable(records, reportTableScrollRef, false)}
+              {render17ColTable(activeInventoryRecords, reportTableScrollRef, false)}
             </div>
           )}
 

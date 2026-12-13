@@ -7156,8 +7156,9 @@ export default async function handler(req, res) {
 
       if (req.method === 'PUT') {
         const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-        const id = Number(body.id || req.query.id);
-        if (!id) return res.status(400).json({ success: false, error: 'Record ID is required.' });
+        const id = Number(body.id || req.query.id) || 0;
+        const regNoMatch = String(body.autoNo || body.registerNumber || '').trim();
+        if (!id && !regNoMatch) return res.status(400).json({ success: false, error: 'Record ID or Register Number is required.' });
         const tpVal = body.totalPages !== undefined && body.totalPages !== '' ? Math.max(0, parseInt(body.totalPages, 10) || 0) : null;
         const upd = await db.query(
           `UPDATE record_room_register_inventory
@@ -7179,7 +7180,7 @@ export default async function handler(req, res) {
                inventory_received = CASE WHEN $17 IS TRUE OR UPPER(COALESCE($18, '')) = 'REMOVED' THEN TRUE ELSE inventory_received END,
                inventory_status = COALESCE(NULLIF($18, ''), CASE WHEN $17 IS TRUE THEN 'REMOVED' ELSE inventory_status END),
                updated_at = NOW()
-           WHERE id = $1
+           WHERE ($1 > 0 AND id = $1) OR ($1 = 0 AND $19 != '' AND UPPER(TRIM(auto_no)) = UPPER(TRIM($19)))
            RETURNING *`,
           [
             id,
@@ -7199,7 +7200,8 @@ export default async function handler(req, res) {
             String(body.boxNo || '').trim(),
             String(body.receivedIdNo || '').trim(),
             Boolean(body.inventoryReceived),
-            String(body.inventoryStatus || '').trim().toUpperCase()
+            String(body.inventoryStatus || '').trim().toUpperCase(),
+            regNoMatch
           ]
         );
         const ur = upd.rows[0] || null;
