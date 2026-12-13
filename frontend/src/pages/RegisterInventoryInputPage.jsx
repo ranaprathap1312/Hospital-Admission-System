@@ -2,7 +2,7 @@
 import {
   FilePlus2, Search, BarChart3, Database, Save, RotateCcw, CheckCircle,
   AlertTriangle, Check, ChevronDown, ChevronLeft, ChevronRight, Printer,
-  FileSpreadsheet, FileText, Download, ArrowLeft, Info
+  FileSpreadsheet, FileText, Download, ArrowLeft, Info, X
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
