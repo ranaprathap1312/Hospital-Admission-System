@@ -7008,6 +7008,83 @@ export default async function handler(req, res) {
           if (!employeeName || !departmentOrWard || !registerName) {
             return res.status(400).json({ success: false, error: 'Employee Name, Department/Ward, and Register Name are required.' });
           }
+          const parseDmyStrict = (val) => {
+            const s = String(val || '').trim();
+            const m = s.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+            if (!m) return null;
+            const dd = Number(m[1]);
+            const mm = Number(m[2]);
+            const yyyy = Number(m[3]);
+            const dt = new Date(Date.UTC(yyyy, mm - 1, dd));
+            if (dt.getUTCFullYear() !== yyyy || dt.getUTCMonth() !== mm - 1 || dt.getUTCDate() !== dd) return null;
+            return dt;
+          };
+          const addOneDayStr = (dt) => {
+            const nxt = new Date(dt.getTime() + 86400000);
+            return `${String(nxt.getUTCDate()).padStart(2, '0')}-${String(nxt.getUTCMonth() + 1).padStart(2, '0')}-${nxt.getUTCFullYear()}`;
+          };
+
+          const existingRegRes = await db.query(
+            `SELECT period_from, period_to FROM record_room_register_inventory WHERE LOWER(TRIM(register_name)) = LOWER(TRIM($1))`,
+            [registerName]
+          );
+          const existingPeriods = (existingRegRes.rows || [])
+            .map((er) => ({
+              from: parseDmyStrict(er.period_from) || (() => {
+                const iso = String(er.period_from || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                return iso ? new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))) : null;
+              })(),
+              to: parseDmyStrict(er.period_to) || (() => {
+                const iso = String(er.period_to || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                return iso ? new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))) : null;
+              })(),
+            }))
+            .filter((p) => p.from);
+
+          for (let vi = 0; vi < body.volumes.length; vi++) {
+            const v = body.volumes[vi] || {};
+            const recType = String(v.recordType || body.recordType || 'In Use').trim();
+            const fStr = String(v.fromDate || v.periodFrom || '').trim();
+            const tStr = String(v.toDate || v.periodTo || '').trim();
+            if (!fStr || ((recType === 'Completed' || vi < body.volumes.length - 1) && !tStr)) {
+              return res.status(400).json({ success: false, error: 'From Date and To Date Are Required!' });
+            }
+            const fDt = parseDmyStrict(fStr);
+            if (!fDt) {
+              return res.status(400).json({ success: false, error: 'Please Enter Date in DD-MM-YYYY Format!' });
+            }
+            let tDt = null;
+            if (tStr) {
+              tDt = parseDmyStrict(tStr);
+              if (!tDt) {
+                return res.status(400).json({ success: false, error: 'Please Enter Date in DD-MM-YYYY Format!' });
+              }
+              if (tDt.getTime() < fDt.getTime()) {
+                return res.status(400).json({ success: false, error: 'Date Overlap Not Allowed Between Volumes!' });
+              }
+            }
+            if (vi > 0) {
+              const prevV = body.volumes[vi - 1] || {};
+              const prevToDt = parseDmyStrict(String(prevV.toDate || prevV.periodTo || '').trim());
+              if (!prevToDt) {
+                return res.status(400).json({ success: false, error: 'From Date and To Date Are Required!' });
+              }
+              if (fDt.getTime() <= prevToDt.getTime()) {
+                return res.status(400).json({ success: false, error: 'Date Overlap Not Allowed Between Volumes!' });
+              }
+              if (fStr !== addOneDayStr(prevToDt)) {
+                return res.status(400).json({ success: false, error: 'From Date Must Be the Next Day of Previous Volume To Date!' });
+              }
+            }
+            for (const ep of existingPeriods) {
+              const epEnd = ep.to || ep.from;
+              const vEnd = tDt || fDt;
+              if (fDt.getTime() <= epEnd.getTime() && vEnd.getTime() >= ep.from.getTime()) {
+                return res.status(409).json({ success: false, error: 'This Register Name and Period Already Exists!' });
+              }
+            }
+          }
+
           const seqRes = await db.query(
             `SELECT
               COALESCE(MAX(id), 0)::int AS max_id,

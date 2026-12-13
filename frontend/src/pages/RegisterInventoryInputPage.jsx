@@ -35,7 +35,104 @@ const DEFAULT_REGISTERS = [
 
 const SIZE_OPTIONS = ['A4 Size Book', 'A3 Size Book', 'Legal Size Book', 'Foolscap'];
 const RETENTION_OPTIONS = ['1 Year', '2 Years', '3 Years', '5 Years', '10 Years', 'Permanent'];
-const RECORD_TYPES = ['In Use', 'Completed', 'Closed'];
+const RECORD_TYPES = ['In Use', 'Completed'];
+
+const parseDMYDash = (val) => {
+  const s = String(val || '').trim();
+  const m = s.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  if (!m) return null;
+  const dd = Number(m[1]);
+  const mm = Number(m[2]);
+  const yyyy = Number(m[3]);
+  const dt = new Date(Date.UTC(yyyy, mm - 1, dd));
+  if (dt.getUTCFullYear() !== yyyy || dt.getUTCMonth() !== mm - 1 || dt.getUTCDate() !== dd) return null;
+  return dt;
+};
+
+const addOneDayDMYDash = (dmy) => {
+  const dt = parseDMYDash(dmy);
+  if (!dt) return '';
+  const nxt = new Date(dt.getTime() + 86400000);
+  return `${String(nxt.getUTCDate()).padStart(2, '0')}-${String(nxt.getUTCMonth() + 1).padStart(2, '0')}-${nxt.getUTCFullYear()}`;
+};
+
+const isoToDMYDash = (iso) => {
+  const m = String(iso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+};
+
+const dmyDashToIso = (dmy) => {
+  const dt = parseDMYDash(dmy);
+  if (!dt) return '';
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+};
+
+const DateDMYInput = ({ value, onChange, invalid = false, autoFilled = false, placeholder = 'DD-MM-YYYY' }) => {
+  const pickerRef = useRef(null);
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '3px', position: 'relative' }}>
+      {autoFilled && (
+        <span title="Auto-filled from previous Volume To Date + 1 Day" style={{ color: '#ea580c', fontWeight: 900, fontSize: '0.88rem', lineHeight: 1 }}>
+          ↻
+        </span>
+      )}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          backgroundColor: autoFilled ? '#dcfce7' : '#ffffff',
+          border: `1.5px solid ${invalid ? '#ef4444' : autoFilled ? '#22c55e' : '#94a3b8'}`,
+          borderRadius: '6px',
+          padding: '0.2rem 0.35rem',
+          width: '126px',
+          boxSizing: 'border-box',
+        }}
+      >
+        <input
+          type="text"
+          maxLength={10}
+          placeholder={placeholder}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          style={{
+            border: 'none',
+            outline: 'none',
+            backgroundColor: 'transparent',
+            width: '100%',
+            fontSize: '0.77rem',
+            fontWeight: 800,
+            color: '#0f172a',
+          }}
+        />
+        <input
+          ref={pickerRef}
+          type="date"
+          value={dmyDashToIso(value)}
+          onChange={(e) => {
+            const dmy = isoToDMYDash(e.target.value);
+            if (dmy) onChange(dmy);
+          }}
+          style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: '1px', height: '1px' }}
+        />
+        <button
+          type="button"
+          onClick={() => {
+            if (pickerRef.current?.showPicker) {
+              pickerRef.current.showPicker();
+            } else {
+              pickerRef.current?.focus();
+              pickerRef.current?.click();
+            }
+          }}
+          title="Pick Date (DD-MM-YYYY)"
+          style={{ background: 'none', border: 'none', padding: '1px', cursor: 'pointer', color: '#1d4ed8', fontSize: '0.8rem', lineHeight: 1 }}
+        >
+          📅
+        </button>
+      </div>
+    </div>
+  );
+};
 
 const formatDateDMY = (val) => {
   if (!val) return '—';
@@ -450,13 +547,64 @@ const RegisterInventoryInputPage = () => {
     const volCount = parseInt(numVolumes, 10);
     if (!volCount || volCount < 1) { showError('Please enter valid No. of Volumes (at least 1).'); return; }
 
+    const existingRegPeriods = records
+      .filter((r) => String(r.registerName || '').trim().toLowerCase() === finalReg.toLowerCase())
+      .map((r) => ({
+        from: parseDMYDash(formatDateDMY(r.periodFrom)),
+        to: parseDMYDash(formatDateDMY(r.periodTo)),
+      }))
+      .filter((p) => p.from);
+
     for (let i = 0; i < volumeRows.length; i++) {
       const row = volumeRows[i];
       const volLabel = `Vol - ${String(i + 1).padStart(2, '0')}`;
-      if (!row.fromDate) { showError(`${volLabel}: Please select From Date.`); return; }
-      if ((row.recordType === 'Completed' || row.recordType === 'Closed') && !row.toDate) {
-        showError(`${volLabel}: To Date is mandatory when Record Type is "${row.recordType}".`);
+      const fStr = String(row.fromDate || '').trim();
+      const tStr = String(row.toDate || '').trim();
+      const needToDate = row.recordType === 'Completed' || i < volumeRows.length - 1;
+      if (!fStr || (needToDate && !tStr)) {
+        showError('From Date and To Date Are Required!', `${volLabel}: Missing Date`);
         return;
+      }
+      const fDt = parseDMYDash(fStr);
+      if (!fDt) {
+        showError('Please Enter Date in DD-MM-YYYY Format!', `${volLabel}: Invalid Date Format`);
+        return;
+      }
+      let tDt = null;
+      if (tStr) {
+        tDt = parseDMYDash(tStr);
+        if (!tDt) {
+          showError('Please Enter Date in DD-MM-YYYY Format!', `${volLabel}: Invalid Date Format`);
+          return;
+        }
+        if (tDt.getTime() < fDt.getTime()) {
+          showError('Date Overlap Not Allowed Between Volumes!', `${volLabel}: Invalid Period`);
+          return;
+        }
+      }
+      if (i > 0) {
+        const prevRow = volumeRows[i - 1];
+        const prevToDt = parseDMYDash(String(prevRow.toDate || '').trim());
+        if (!prevToDt) {
+          showError('From Date and To Date Are Required!', `Vol - ${String(i).padStart(2, '0')}: Missing Date`);
+          return;
+        }
+        if (fDt.getTime() <= prevToDt.getTime()) {
+          showError('Date Overlap Not Allowed Between Volumes!', `${volLabel}: Date Overlap`);
+          return;
+        }
+        if (fStr !== addOneDayDMYDash(String(prevRow.toDate || '').trim())) {
+          showError('From Date Must Be the Next Day of Previous Volume To Date!', `${volLabel}: Continuity Error`);
+          return;
+        }
+      }
+      for (const ep of existingRegPeriods) {
+        const epEnd = ep.to || ep.from;
+        const vEnd = tDt || fDt;
+        if (fDt.getTime() <= epEnd.getTime() && vEnd.getTime() >= ep.from.getTime()) {
+          showError('This Register Name and Period Already Exists!', `${volLabel}: Duplicate Period`);
+          return;
+        }
       }
       if (!row.totalPages || Number(row.totalPages) <= 0) { showError(`${volLabel}: Please enter Total Pages.`); return; }
       if (!row.bookSize) { showError(`${volLabel}: Please select Size.`); return; }
@@ -976,9 +1124,8 @@ const RegisterInventoryInputPage = () => {
 
                   <div style={{ backgroundColor: '#fffbeb', border: '1.5px solid #fde68a', borderRadius: '8px', padding: '0.45rem 0.75rem', fontSize: '0.76rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.45 }}>
                     <div style={{ fontWeight: 900, color: '#1e3a8a', marginBottom: '2px' }}>ⓘ To Date – Applicable Rules</div>
-                    <div>• <strong>In Use</strong> – To Date <span style={{ color: '#15803d', fontWeight: 900 }}>Optional</span></div>
+                    <div>• <strong>In Use</strong> – To Date <span style={{ color: '#15803d', fontWeight: 900 }}>Optional (Last Volume)</span></div>
                     <div>• <strong>Completed</strong> – To Date <span style={{ color: '#dc2626', fontWeight: 900 }}>Mandatory</span></div>
-                    <div>• <strong>Closed</strong> – To Date <span style={{ color: '#dc2626', fontWeight: 900 }}>Mandatory</span></div>
                   </div>
 
                   <div>
@@ -1026,8 +1173,8 @@ const RegisterInventoryInputPage = () => {
                               <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>Sl.No.</th>
                               <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>Volume No.</th>
                               <th style={{ padding: '0.52rem 0.55rem', border: '1px solid #6366f1', whiteSpace: 'nowrap', backgroundColor: '#5b21b6' }}>Register Number<br /><span style={{ fontSize: '0.67rem', fontWeight: 700 }}>(Auto – Sequential)</span></th>
-                              <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>From Date <span style={{ color: '#fca5a5' }}>*</span></th>
-                              <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>To Date<br /><span style={{ fontSize: '0.67rem', fontWeight: 700 }}>(As per Record Type)</span></th>
+                              <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>From Date <span style={{ color: '#fca5a5' }}>*</span><br /><span style={{ fontSize: '0.67rem', fontWeight: 700 }}>(DD-MM-YYYY)</span></th>
+                              <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>To Date<br /><span style={{ fontSize: '0.67rem', fontWeight: 700 }}>(DD-MM-YYYY)</span></th>
                               <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>Total Pages <span style={{ color: '#fca5a5' }}>*</span></th>
                               <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>Size <span style={{ color: '#fca5a5' }}>*</span></th>
                               <th style={{ padding: '0.52rem 0.45rem', border: '1px solid #6366f1', whiteSpace: 'nowrap' }}>Record Type <span style={{ color: '#fca5a5' }}>*</span></th>
@@ -1039,18 +1186,35 @@ const RegisterInventoryInputPage = () => {
                             {pagedVols.map((vRow, pIdx) => {
                               const absIdx = startIdx + pIdx;
                               const seqRegNo = `REG-${String(nextNumbers.baseSeq + absIdx + 1).padStart(6, '0')}`;
-                              const toDateRequired = vRow.recordType === 'Completed' || vRow.recordType === 'Closed';
+                              const toDateRequired = vRow.recordType === 'Completed' || absIdx < volumeRows.length - 1;
+                              const isFromValid = Boolean(parseDMYDash(vRow.fromDate));
+                              const isToValid = !vRow.toDate ? !toDateRequired : Boolean(parseDMYDash(vRow.toDate));
                               const isReady = Boolean(
-                                vRow.fromDate &&
-                                (!toDateRequired || vRow.toDate) &&
+                                isFromValid &&
+                                isToValid &&
                                 Number(vRow.totalPages) > 0 &&
                                 vRow.bookSize &&
                                 vRow.retentionPeriod
                               );
                               const updateVolField = (field, val) => {
-                                setVolumeRows((prev) =>
-                                  prev.map((item, idx2) => (idx2 === absIdx ? { ...item, [field]: val } : item))
-                                );
+                                setVolumeRows((prev) => {
+                                  const next = prev.map((item, idx2) => {
+                                    if (idx2 !== absIdx) return item;
+                                    if (field === 'fromDate') return { ...item, fromDate: val, autoFilledFrom: false };
+                                    return { ...item, [field]: val };
+                                  });
+                                  if (field === 'toDate' && absIdx + 1 < next.length) {
+                                    const nextDay = addOneDayDMYDash(val);
+                                    if (nextDay) {
+                                      next[absIdx + 1] = {
+                                        ...next[absIdx + 1],
+                                        fromDate: nextDay,
+                                        autoFilledFrom: true,
+                                      };
+                                    }
+                                  }
+                                  return next;
+                                });
                               };
                               return (
                                 <tr key={absIdx} style={{ backgroundColor: pIdx % 2 === 0 ? '#ffffff' : '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
@@ -1062,24 +1226,18 @@ const RegisterInventoryInputPage = () => {
                                     {seqRegNo}
                                   </td>
                                   <td style={{ padding: '0.35rem 0.4rem', border: '1px solid #e2e8f0' }}>
-                                    <input
-                                      type="date"
+                                    <DateDMYInput
                                       value={vRow.fromDate}
-                                      onChange={(e) => updateVolField('fromDate', e.target.value)}
-                                      style={{ ...fieldStyle, padding: '0.28rem 0.4rem', fontSize: '0.77rem' }}
+                                      autoFilled={Boolean(vRow.autoFilledFrom)}
+                                      invalid={Boolean(vRow.fromDate) && !parseDMYDash(vRow.fromDate)}
+                                      onChange={(val) => updateVolField('fromDate', val)}
                                     />
                                   </td>
                                   <td style={{ padding: '0.35rem 0.4rem', border: '1px solid #e2e8f0' }}>
-                                    <input
-                                      type="date"
+                                    <DateDMYInput
                                       value={vRow.toDate}
-                                      onChange={(e) => updateVolField('toDate', e.target.value)}
-                                      style={{
-                                        ...fieldStyle,
-                                        padding: '0.28rem 0.4rem',
-                                        fontSize: '0.77rem',
-                                        borderColor: toDateRequired && !vRow.toDate ? '#ef4444' : '#cbd5e1',
-                                      }}
+                                      invalid={(toDateRequired && !vRow.toDate) || (Boolean(vRow.toDate) && !parseDMYDash(vRow.toDate))}
+                                      onChange={(val) => updateVolField('toDate', val)}
                                     />
                                   </td>
                                   <td style={{ padding: '0.35rem 0.4rem', border: '1px solid #e2e8f0' }}>
