@@ -1484,3 +1484,11 @@
   border-color: #0284c7;
   box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
 }
+
+/* Cursor-based full-row Yellow Highlight across all Cash Balance Tally tables */
+.tally-dash-container table tbody tr:hover,
+.tally-dash-container table tbody tr:hover > td,
+.tally-dash-container table tbody tr:hover > th {
+  background-color: #fef08a !important;
+  background-image: none !important;
+}

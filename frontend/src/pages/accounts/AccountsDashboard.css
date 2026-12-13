@@ -107,6 +107,17 @@
   background-color: #f1f5f9;
 }
 
+/* Cursor-based full-row Yellow Highlight across ALL Accounts Dashboard tables & modules */
+.accounts-dashboard-container table tbody tr:hover,
+.accounts-dashboard-container table tbody tr:hover > td,
+.accounts-dashboard-container table tbody tr:hover > th,
+.tally-dash-container table tbody tr:hover,
+.tally-dash-container table tbody tr:hover > td,
+.tally-dash-container table tbody tr:hover > th {
+  background-color: #fef08a !important;
+  background-image: none !important;
+}
+
 /* Print Rules for Accounts Dashboard, Ledgers, and Daily Abstract */
 @media print {
   @page {
