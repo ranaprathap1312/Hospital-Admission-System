@@ -238,9 +238,9 @@ const RecordRoomDashboard = () => {
     setToken(savedToken);
     setUser({ username: savedUsername, role: savedRole, name: savedName });
 
-    // Sync with Shared Master PostgreSQL DB (/api/record-room-inventory)
-    fetch(`${API_BASE_URL}/api/record-room-inventory`)
-      .then((r) => (r.ok ? r.json() : null))
+    // Sync with Shared Master PostgreSQL DB (/api/tenders-sql?route=record-room-inventory)
+    fetch(`/api/tenders-sql?route=record-room-inventory`)
+      .then((r) => (r.ok ? r.json() : fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory`).then((r2) => (r2.ok ? r2.json() : null))))
       .then((data) => {
         if (data && Array.isArray(data.records)) {
           setEntries(data.records);
@@ -847,7 +847,7 @@ const RecordRoomDashboard = () => {
     let matched = findInList(entries);
     if (!matched) {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/record-room-inventory`);
+        const res = await fetch(`/api/tenders-sql?route=record-room-inventory`);
         if (res.ok) {
           const data = await res.json();
           if (data && Array.isArray(data.records)) {

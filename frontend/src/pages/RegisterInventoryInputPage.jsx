@@ -314,8 +314,17 @@ const RegisterInventoryInputPage = () => {
   const fetchRecords = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/record-room-inventory`);
-      if (res.ok) {
+      let res = null;
+      for (const ep of [
+        `/api/tenders-sql?route=record-room-inventory`,
+        `${API_BASE_URL}/api/tenders-sql?route=record-room-inventory`,
+      ]) {
+        try {
+          res = await fetch(ep);
+          if (res.ok) break;
+        } catch {}
+      }
+      if (res && res.ok) {
         const data = await res.json();
         if (data && Array.isArray(data.records)) {
           setRecords(data.records);
@@ -654,7 +663,7 @@ const RegisterInventoryInputPage = () => {
   };
 
   const handleDownloadSqlBackup = () => {
-    window.open(`${API_BASE_URL}/api/record-room-inventory?format=sql`, '_blank');
+    window.open(`/api/tenders-sql?route=record-room-inventory&format=sql`, '_blank');
   };
 
   const fieldStyle = {
