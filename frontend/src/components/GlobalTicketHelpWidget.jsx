@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   LifeBuoy,
@@ -13,6 +13,8 @@ import {
   Eye,
   ShieldCheck,
   RefreshCw,
+  Mic,
+  MicOff,
 } from 'lucide-react';
 import { captureTicketContext } from '../utils/ticketContextDetector';
 
@@ -77,6 +79,79 @@ const GlobalTicketHelpWidget = () => {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [submitSuccess, setSubmitSuccess] = useState(null);
+  const [isListening, setIsListening] = useState(false);
+  const [micLang, setMicLang] = useState('en-IN'); // 'en-IN' | 'ta-IN'
+  const recognitionRef = useRef(null);
+
+  const stopVoiceInput = useCallback(() => {
+    try {
+      if (recognitionRef.current) {
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.onend = null;
+        recognitionRef.current.stop();
+        recognitionRef.current = null;
+      }
+    } catch {}
+    setIsListening(false);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) stopVoiceInput();
+  }, [isOpen, stopVoiceInput]);
+
+  useEffect(() => () => stopVoiceInput(), [stopVoiceInput]);
+
+  const toggleVoiceInput = () => {
+    if (isListening) {
+      stopVoiceInput();
+      return;
+    }
+    const SpeechRecognition =
+      typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (!SpeechRecognition) {
+      setSubmitError('Voice input is not supported in this browser. Please use Chrome or Edge.');
+      return;
+    }
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.lang = micLang;
+      recognition.continuous = true;
+      recognition.interimResults = false;
+      recognition.onresult = (event) => {
+        let spoken = '';
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          if (event.results[i].isFinal) {
+            spoken += `${event.results[i][0].transcript} `;
+          }
+        }
+        const cleanSpoken = spoken.trim();
+        if (cleanSpoken) {
+          setCorrectionRequest((prev) => {
+            const combined = prev ? `${prev.trimEnd()} ${cleanSpoken}` : cleanSpoken;
+            return combined.slice(0, 500);
+          });
+        }
+      };
+      recognition.onerror = (ev) => {
+        if (ev.error === 'not-allowed') {
+          setSubmitError('Microphone permission denied. Please allow microphone access in your browser.');
+        }
+        stopVoiceInput();
+      };
+      recognition.onend = () => {
+        setIsListening(false);
+        recognitionRef.current = null;
+      };
+      recognitionRef.current = recognition;
+      setSubmitError('');
+      recognition.start();
+      setIsListening(true);
+    } catch (err) {
+      setSubmitError(err.message || 'Could not start microphone.');
+      stopVoiceInput();
+    }
+  };
 
   // Tracking state
   const [tickets, setTickets] = useState([]);
@@ -530,38 +605,88 @@ const GlobalTicketHelpWidget = () => {
                     }}
                   >
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
-                      <label style={{ fontSize: '0.8rem', fontWeight: '800', color: '#b91c1c', marginBottom: '4px' }}>
-                        தங்களின் எதிர்பார்ப்பு / கோரிக்கை (Max 500 letters)
-                      </label>
-                      <textarea
-                        rows={5}
-                        maxLength={500}
-                        value={correctionRequest}
-                        onChange={(e) => setCorrectionRequest(e.target.value)}
-                        placeholder="Describe your correction or requirement (maximum 500 characters)..."
-                        style={{
-                          width: '100%',
-                          flex: 1,
-                          padding: '8px 10px',
-                          borderRadius: '8px',
-                          border: '2px solid #dc2626',
-                          fontSize: '0.85rem',
-                          lineHeight: '1.45',
-                          resize: 'vertical',
-                          boxSizing: 'border-box',
-                          fontFamily: 'inherit',
-                        }}
-                      />
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', gap: '6px' }}>
+                        <label style={{ fontSize: '0.8rem', fontWeight: '800', color: '#b91c1c' }}>
+                          தங்களின் எதிர்பார்ப்பு / கோரிக்கை (Max 500 letters)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setMicLang((l) => (l === 'en-IN' ? 'ta-IN' : 'en-IN'))}
+                          title="Switch Voice Language (English / Tamil)"
+                          style={{
+                            backgroundColor: '#eff6ff',
+                            color: '#1d4ed8',
+                            border: '1px solid #93c5fd',
+                            borderRadius: '5px',
+                            padding: '2px 7px',
+                            fontSize: '0.68rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          🎤 {micLang === 'en-IN' ? 'EN' : 'தமிழ்'}
+                        </button>
+                      </div>
+                      <div style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column' }}>
+                        <textarea
+                          rows={5}
+                          maxLength={500}
+                          value={correctionRequest}
+                          onChange={(e) => setCorrectionRequest(e.target.value)}
+                          placeholder="Describe your correction or requirement (maximum 500 characters)..."
+                          style={{
+                            width: '100%',
+                            flex: 1,
+                            padding: '8px 46px 8px 10px',
+                            borderRadius: '8px',
+                            border: '2px solid #dc2626',
+                            fontSize: '0.85rem',
+                            lineHeight: '1.45',
+                            resize: 'vertical',
+                            boxSizing: 'border-box',
+                            fontFamily: 'inherit',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={toggleVoiceInput}
+                          title={isListening ? 'Stop Voice Recording' : `Speak in ${micLang === 'en-IN' ? 'English' : 'Tamil'} (Voice to Text)`}
+                          aria-label={isListening ? 'Stop Mic' : 'Start Mic'}
+                          style={{
+                            position: 'absolute',
+                            bottom: '8px',
+                            right: '8px',
+                            width: '34px',
+                            height: '34px',
+                            borderRadius: '50%',
+                            border: isListening ? '2px solid #ffffff' : '1.5px solid #dc2626',
+                            backgroundColor: isListening ? '#dc2626' : '#fff1f2',
+                            color: isListening ? '#ffffff' : '#0f172a',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                            boxShadow: isListening ? '0 0 0 4px rgba(220, 38, 38, 0.25)' : '0 1px 4px rgba(0,0,0,0.12)',
+                          }}
+                        >
+                          {isListening ? <MicOff size={17} /> : <Mic size={17} />}
+                        </button>
+                      </div>
                       <div
                         style={{
-                          textAlign: 'right',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
                           fontSize: '0.72rem',
                           fontWeight: '700',
                           color: correctionRequest.length >= 480 ? '#dc2626' : '#64748b',
                           marginTop: '3px',
                         }}
                       >
-                        {correctionRequest.length} / 500
+                        <span style={{ color: isListening ? '#dc2626' : '#64748b' }}>
+                          {isListening ? `● Listening (${micLang === 'en-IN' ? 'English' : 'தமிழ்'})...` : 'Click 🎤 mic to speak'}
+                        </span>
+                        <span>{correctionRequest.length} / 500</span>
                       </div>
                     </div>
 
