@@ -4,7 +4,7 @@ import { sendGmailWithFallback } from './send-vendor-otp.js';
 
 const { Pool } = pg;
 
-const FIXED_LETTERS_EMAIL = 'Rajaji.gvChat@gmail.com';
+const FIXED_LETTERS_EMAIL = 'rajaji.gh@gmail.com';
 const OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
 const SERVER_SECRET =
   process.env.OTP_HMAC_SECRET ||
@@ -46,7 +46,7 @@ async function ensureLettersSchema(db) {
       department VARCHAR(120) DEFAULT '',
       subject_summary TEXT DEFAULT '',
       payload_json TEXT NOT NULL,
-      created_by VARCHAR(200) DEFAULT 'Rajaji.gvChat@gmail.com',
+      created_by VARCHAR(200) DEFAULT 'rajaji.gh@gmail.com',
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );

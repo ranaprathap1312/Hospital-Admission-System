@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import './LoginPage.css';
 
-const FIXED_USERNAME = 'Rajaji.gvChat@gmail.com';
+const FIXED_USERNAME = 'rajaji.gh@gmail.com';
 const LETTERS_OTP_API = '/api/letters-otp';
 
 const LettersLoginPage = () => {
