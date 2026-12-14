@@ -1372,7 +1372,7 @@ export default async function handler(req, res) {
                 }
 
                 const paddedSerial = String(allocatedSerial).padStart(3, '0');
-                const cleanPermanentRef = `R.No:${paddedSerial}/Indent/${wardCode}/${year}`;
+                const cleanPermanentRef = `R.No:${paddedSerial}/Indent/${year}`;
                 const datePart = String(requirementDate || '').replace(/\//g, '-');
                 refNo = datePart ? `${cleanPermanentRef} Dated:${datePart}` : cleanPermanentRef;
 
@@ -1763,7 +1763,7 @@ export default async function handler(req, res) {
       }
     }
 
-    // 5. Workflow Transition & Forward to Assistant
+    // 5. Workflow Transition & Atomic Forward to Assistant (Transaction-safe, Zero Partial Forwarding)
     if ((route === 'workflow-transition' || route === 'forward-to-assistant') && req.method === 'POST') {
       const reqId = String(req.query?.id || body.requirementId || '').trim();
       const origRef = String(body.originalRequirementRefNo || reqId).trim();
@@ -1772,43 +1772,163 @@ export default async function handler(req, res) {
           ? 'ASSISTANT_PENDING'
           : String(body.targetStage || 'PHARMACIST_PENDING').trim();
 
-      const existingQ = await db.query(
-        `SELECT * FROM etender_requirements WHERE requirement_id = $1 OR original_requirement_ref_no = $2 OR LOWER(SPLIT_PART(original_requirement_ref_no, ' Dated:', 1)) = LOWER(SPLIT_PART($2, ' Dated:', 1)) LIMIT 1`,
-        [reqId, origRef]
-      );
-      const existing = existingQ.rows[0] || null;
-      const cpForwarded =
-        targetStage === 'ASSISTANT_PENDING' ||
-        targetStage === 'QUOTATION_CALL' ||
-        targetStage === 'SUPERINTENDENT_PENDING' ||
-        targetStage === 'JAO_PENDING' ||
-        targetStage === 'APPROVED' ||
-        Boolean(existing?.chief_pharmacist_forwarded);
+      const client = await db.connect();
+      try {
+        await client.query('BEGIN');
 
-      if (existing) {
-        await db.query(
-          `UPDATE etender_requirements
-           SET workflow_status = $2,
-               chief_pharmacist_forwarded = $3,
-               pharmacist_recommendation = COALESCE($4, pharmacist_recommendation),
-               updated_at = NOW()
-           WHERE id = $1`,
-          [existing.id, targetStage, cpForwarded, body.remarks || body.pharmacistRecommendation || null]
+        const existingQ = await client.query(
+          `SELECT * FROM etender_requirements
+           WHERE requirement_id = $1
+              OR original_requirement_ref_no = $2
+              OR LOWER(SPLIT_PART(original_requirement_ref_no, ' Dated:', 1)) = LOWER(SPLIT_PART($2, ' Dated:', 1))
+           LIMIT 1
+           FOR UPDATE`,
+          [reqId, origRef]
         );
-      }
+        const existing = existingQ.rows[0] || null;
+        const canonicalRef = String(existing?.original_requirement_ref_no || origRef || reqId).trim();
 
-      if (cpForwarded && origRef) {
-        await safeExec(
-          db,
-          `UPDATE ward_medical_officer_requisitions
-           SET workflow_status = $2,
-               forwarded_to_pharmacist = TRUE,
-               updated_at = NOW()
-           WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER(SPLIT_PART($1, ' Dated:', 1))`,
-          [origRef, targetStage === 'QUOTATION_CALL' ? 'ASSISTANT_PENDING' : targetStage]
-        );
+        const cpForwarded =
+          targetStage === 'ASSISTANT_PENDING' ||
+          targetStage === 'QUOTATION_CALL' ||
+          targetStage === 'SUPERINTENDENT_PENDING' ||
+          targetStage === 'JAO_PENDING' ||
+          targetStage === 'APPROVED' ||
+          Boolean(existing?.chief_pharmacist_forwarded);
+
+        if (route === 'forward-to-assistant') {
+          if (!existing) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({
+              success: false,
+              error: `Reference ${canonicalRef} not found in database. Please Save & Lock first.`,
+            });
+          }
+          if (Boolean(existing.chief_pharmacist_forwarded) && String(existing.workflow_status || '').toUpperCase() === 'ASSISTANT_PENDING') {
+            await client.query('ROLLBACK');
+            return res.status(409).json({
+              success: false,
+              error: `Reference ${canonicalRef} is already forwarded to Tender Assistant. Duplicate forwarding prevented.`,
+            });
+          }
+
+          let rawItems = Array.isArray(body.items) && body.items.length > 0 ? body.items : null;
+          if (!rawItems && existing.item_details_json) {
+            try {
+              rawItems = typeof existing.item_details_json === 'string'
+                ? JSON.parse(existing.item_details_json)
+                : existing.item_details_json;
+            } catch {
+              rawItems = [];
+            }
+          }
+          rawItems = Array.isArray(rawItems) ? rawItems : [];
+
+          // Deduplicate & keep only non-removed items for this single Reference Number
+          const seenKeys = new Set();
+          const nowIso = new Date().toISOString();
+          const stampedItems = [];
+          for (const it of rawItems) {
+            if (!it || it.removedByPharmacist) continue;
+            const dedupeKey = String(it.id || `${it.batchNo || ''}|${it.itemName || ''}`).trim().toLowerCase();
+            if (dedupeKey && seenKeys.has(dedupeKey)) continue;
+            if (dedupeKey) seenKeys.add(dedupeKey);
+            stampedItems.push({
+              ...it,
+              cpSelected: true,
+              verifiedByPharmacist: true,
+              cpRowLocked: true,
+              forwardStatus: 'FORWARDED',
+              forwardedRefNo: canonicalRef,
+              forwardedAt: nowIso,
+            });
+          }
+
+          if (stampedItems.length === 0) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({
+              success: false,
+              error: `No verified items found to forward for ${canonicalRef}. Partial or empty forwarding is not allowed.`,
+            });
+          }
+
+          const itemsJsonStr = JSON.stringify(stampedItems);
+          const recNote = body.remarks || body.pharmacistRecommendation || existing.pharmacist_recommendation || null;
+
+          await client.query(
+            `UPDATE etender_requirements
+             SET workflow_status = 'ASSISTANT_PENDING',
+                 chief_pharmacist_forwarded = TRUE,
+                 item_details_json = $2,
+                 pharmacist_recommendation = COALESCE($3, pharmacist_recommendation),
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [existing.id, itemsJsonStr, recNote]
+          );
+
+          await client.query(
+            `UPDATE ward_medical_officer_requisitions
+             SET workflow_status = 'ASSISTANT_PENDING',
+                 forwarded_to_pharmacist = TRUE,
+                 items_json = $2,
+                 updated_at = NOW()
+             WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER(SPLIT_PART($1, ' Dated:', 1))`,
+            [canonicalRef, itemsJsonStr]
+          );
+
+          await appendAuditRecord(client, {
+            referenceNo: canonicalRef,
+            userName: body.forwardedByUser || 'Chief Pharmacist',
+            userRole: 'Chief Pharmacist',
+            actionType: 'CP_ATOMIC_FORWARD_TO_TA',
+            previousData: `Status: ${existing.workflow_status || 'PHARMACIST_PENDING'}`,
+            updatedData: `Status: ASSISTANT_PENDING | Forwarded Items: ${stampedItems.length}`,
+            remarks: recNote || `All ${stampedItems.length} verified item(s) atomically forwarded under ${canonicalRef}`,
+            status: 'Forwarded',
+          });
+
+          await client.query('COMMIT');
+          return res.status(200).json({
+            success: true,
+            requirementId: reqId,
+            referenceNo: canonicalRef,
+            workflowStatus: 'ASSISTANT_PENDING',
+            forwardedCount: stampedItems.length,
+            items: stampedItems,
+          });
+        }
+
+        if (existing) {
+          await client.query(
+            `UPDATE etender_requirements
+             SET workflow_status = $2,
+                 chief_pharmacist_forwarded = $3,
+                 pharmacist_recommendation = COALESCE($4, pharmacist_recommendation),
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [existing.id, targetStage, cpForwarded, body.remarks || body.pharmacistRecommendation || null]
+          );
+        }
+
+        if (cpForwarded && origRef) {
+          await client.query(
+            `UPDATE ward_medical_officer_requisitions
+             SET workflow_status = $2,
+                 forwarded_to_pharmacist = TRUE,
+                 updated_at = NOW()
+             WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER(SPLIT_PART($1, ' Dated:', 1))`,
+            [origRef, targetStage === 'QUOTATION_CALL' ? 'ASSISTANT_PENDING' : targetStage]
+          );
+        }
+
+        await client.query('COMMIT');
+        return res.status(200).json({ success: true, requirementId: reqId, workflowStatus: targetStage });
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw txErr;
+      } finally {
+        client.release();
       }
-      return res.status(200).json({ success: true, requirementId: reqId, workflowStatus: targetStage });
     }
 
     // 6. Chief Pharmacist Verification

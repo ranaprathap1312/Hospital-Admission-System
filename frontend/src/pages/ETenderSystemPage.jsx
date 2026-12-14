@@ -3007,7 +3007,7 @@ export default function ETenderSystemPage() {
         : wmoLockedIndentRef?.seqNum || getNextGlobalSerialNumber(tenders);
     const paddedSeq = String(rawSeq).padStart(3, '0');
     const datePart = wmoLockedIndentRef?.dateStr || `${dd}-${mm}-${yyyy}`;
-    return `R.No:${paddedSeq}/Indent/${wardCode}/${yyyy} Dated:${datePart}`;
+    return `R.No:${paddedSeq}/Indent/${yyyy} Dated:${datePart}`;
   };
 
   // Allocate a New Locked Indent Reference Number using the single Global Serial Number Generator
@@ -3023,7 +3023,7 @@ export default function ETenderSystemPage() {
     const seqNum = explicitSeqNum
       ? String(explicitSeqNum).padStart(3, '0')
       : getNextGlobalSerialNumber(list);
-    const refNo = `R.No:${seqNum}/Indent/${wardCode}/${yyyy}`;
+    const refNo = `R.No:${seqNum}/Indent/${yyyy}`;
     const fullLine = `${refNo} Dated:${dateStr}`;
     const obj = { seqNum, wardCode, fullWardName, year: yyyy, dateStr, refNo, fullLine };
     setWmoLockedIndentRef(obj);
@@ -3407,7 +3407,7 @@ export default function ETenderSystemPage() {
       const seqNum = prev?.seqNum || getNextGlobalSerialNumber(tenders);
       const dateStr = prev?.dateStr || defaultDate;
       const year = prev?.year || yyyy;
-      const refNo = `R.No:${seqNum}/Indent/${wardCode}/${year}`;
+      const refNo = `R.No:${seqNum}/Indent/${year}`;
       const fullLine = `${refNo} Dated:${dateStr}`;
       const nextObj = { seqNum, wardCode, fullWardName, year, dateStr, refNo, fullLine };
       try {
@@ -4685,7 +4685,7 @@ export default function ETenderSystemPage() {
         ? String(customTender.originalRefNo || customTender.indentRefNo || customTender.tenderFileNo).split(/\s+Dated:/i)[0]
         : '') ||
       wmoLockedIndentRef?.refNo ||
-      `R.No:${paddedSeq}/Indent/${wardShort}/${yyyy}`;
+      `R.No:${paddedSeq}/Indent/${yyyy}`;
     const rawDateStr = customTender
       ? (customTender.requisitionDate ||
           /\bDated:\s*([0-9/-]+)/i.exec(String(customTender.originalRefNo || customTender.tenderFileNo || ''))?.[1] ||
@@ -16440,8 +16440,8 @@ export default function ETenderSystemPage() {
                             const indentDateIso = toIsoDateForPicker(indentDateDot);
                             const indentYearVal = Number(indentDateDot.split('.')[2]) || new Date().getFullYear();
                             const previewIndentRef = typedCore
-                              ? `R.No:${typedCore}/Indent/${activeWardCode}/${indentYearVal}`
-                              : `R.No:XXXX/Indent/${activeWardCode}/${indentYearVal}`;
+                              ? `R.No:${typedCore}/Indent/${indentYearVal}`
+                              : `R.No:XXXX/Indent/${indentYearVal}`;
                             return (
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                                 {/* Red + New Entry Button (Image 1) */}
@@ -18198,7 +18198,7 @@ export default function ETenderSystemPage() {
                           const fullWardName = resolveFullWardName(indentSelectedWard, wardCode);
                           const dateStr = indentManualDateStr || getBritishDateNow();
                           const yearVal = Number(toDotDateFormat(dateStr).split('.')[2]) || new Date().getFullYear();
-                          const cleanRefOnly = `R.No:${typedCore}/Indent/${wardCode}/${yearVal}`;
+                          const cleanRefOnly = `R.No:${typedCore}/Indent/${yearVal}`;
                           const formattedRef = `${cleanRefOnly} Dated:${dateStr}`;
                           const existingIndentIdx = tenders.findIndex(
                             (t) =>
@@ -29707,7 +29707,14 @@ export default function ETenderSystemPage() {
               const refNumberDisplay = activeTender.originalRefNo || activeTender.tenderFileNo;
               const isPharmacistStageLocked =
                 !activeTender.isPlaceholderTender && getCentralWorkflowStage(activeTender) >= 3;
-              const selectedPharmacistItems = (activeTender.items || []).filter((it) => !it.removedByPharmacist);
+              const cleanActiveRefKey = String(refNumberDisplay || '').split(/\s+Dated:/i)[0].trim().toLowerCase();
+              const selectedPharmacistItems = (activeTender.items || []).filter((it) => {
+                if (!it || it.removedByPharmacist) return false;
+                // Strict Reference-wise Isolation: never mix items stamped with a different Reference Number
+                const itemRefKey = String(it.forwardedRefNo || it.indentRefNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase();
+                if (itemRefKey && cleanActiveRefKey && itemRefKey !== cleanActiveRefKey) return false;
+                return true;
+              });
               const removedPharmacistItems = (activeTender.items || []).filter((it) => it.removedByPharmacist);
               const wardForRef = activeTender.wardName || 'Cemonce Center';
               const dateForRef = toDashFormat(activeTender.requisitionDate || activeTender.requirementDate || getBritishDateNow());
@@ -29721,7 +29728,7 @@ export default function ETenderSystemPage() {
                 0
               );
               const singleAutoRefDisplay = isIndentRecord
-                ? activeTender.indentRefNo || refNumberDisplay || `R.No:001/Indent/${wardForRef}/2026 Dated:${dateForRef}`
+                ? activeTender.indentRefNo || refNumberDisplay || `R.No:001/Indent/2026 Dated:${dateForRef}`
                 : activeTender.quotationRefNo || refNumberDisplay || `R.No:001/Quotation/${wardForRef}/2026 Dated:${dateForRef}`;
 
               // Active Pending Requirements in Chief Pharmacist Dashboard (Forwarded records are completely removed from Chief Pharmacist Dashboard)
@@ -29733,6 +29740,11 @@ export default function ETenderSystemPage() {
               const allActiveCpRowsLocked =
                 selectedPharmacistItems.length > 0 &&
                 selectedPharmacistItems.every((it) => Boolean(it.cpRowLocked));
+              const isCpSaveLockDone =
+                isPharmacistStageLocked ||
+                Boolean(activeTender.cpSavedAndLocked) ||
+                allActiveCpRowsLocked;
+              const isCpFormDisabled = isPharmacistStageLocked || isCpSaveLockDone;
 
               const syncUpdatedRequirementLetterForCp = async (nextItems, syncBackend = false) => {
                 const updatedTenderSnapshot = {
@@ -30020,7 +30032,7 @@ export default function ETenderSystemPage() {
                           : '🏷 Chief Pharmacist Work: Fill TNMSC Rate (₹) and Old Rate (₹) in appropriate columns, Verify Stock'}
                       </span>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
-                        {!isPharmacistStageLocked && (activeTender.items || []).length > 0 && (() => {
+                        {!isCpFormDisabled && (activeTender.items || []).length > 0 && (() => {
                           const totalRows = (activeTender.items || []).length;
                           const checkedRows = (activeTender.items || []).filter((it) => Boolean(it.cpSelected)).length;
                           const allSelectedNow = totalRows > 0 && checkedRows === totalRows;
@@ -30260,8 +30272,8 @@ export default function ETenderSystemPage() {
                             width: '100%',
                             overflowX: 'auto',
                             WebkitOverflowScrolling: 'touch',
-                            opacity: isPharmacistStageLocked ? 0.65 : 1,
-                            pointerEvents: isPharmacistStageLocked ? 'none' : 'auto',
+                            opacity: isCpFormDisabled ? 0.65 : 1,
+                            pointerEvents: isCpFormDisabled ? 'none' : 'auto',
                           }}
                         >
                           {(() => {
@@ -30273,7 +30285,7 @@ export default function ETenderSystemPage() {
                             );
                             const itemNameColMinWidth = Math.max(440, maxItemNameChars * 10 + 48);
                             return (
-                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', backgroundColor: isPharmacistStageLocked ? '#f1f5f9' : '#ffffff' }}>
+                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', backgroundColor: isCpFormDisabled ? '#f1f5f9' : '#ffffff' }}>
                                 <thead>
                                   <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left' }}>
                                     <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '42px', textAlign: 'center' }}>
@@ -30763,7 +30775,7 @@ export default function ETenderSystemPage() {
                         <div style={{ marginTop: '0.65rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
                           <button
                             type="button"
-                            disabled={isPharmacistStageLocked}
+                            disabled={isCpFormDisabled}
                             onClick={() => {
                               const currentItems = activeTender.items || [];
                               const nextIdx = currentItems.length + 1;
@@ -30809,7 +30821,8 @@ export default function ETenderSystemPage() {
                               padding: '0.45rem 1.05rem',
                               fontSize: '0.84rem',
                               fontWeight: '900',
-                              cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
+                              cursor: isCpFormDisabled ? 'not-allowed' : 'pointer',
+                              opacity: isCpFormDisabled ? 0.55 : 1,
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '0.4rem',
@@ -30828,18 +30841,18 @@ export default function ETenderSystemPage() {
                       {/* Chief Pharmacist Verification & Recommendation Note + Action Bar */}
                       <div
                         style={{
-                          backgroundColor: isPharmacistStageLocked ? '#f1f5f9' : '#ffffff',
-                          border: isPharmacistStageLocked ? '1.5px solid #94a3b8' : '1.5px solid #f59e0b',
+                          backgroundColor: isCpFormDisabled ? '#f1f5f9' : '#ffffff',
+                          border: isCpFormDisabled ? '1.5px solid #94a3b8' : '1.5px solid #f59e0b',
                           borderRadius: '12px',
                           padding: '1.15rem 1.25rem',
-                          opacity: isPharmacistStageLocked ? 0.68 : 1,
+                          opacity: isCpFormDisabled ? 0.92 : 1,
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.5rem' }}>
                           <label style={{ fontSize: '0.88rem', fontWeight: '900', color: '#92400e' }}>
                             ⚙ Chief Pharmacist Remarks / Default Declaration (முதன்மை மருந்தாளுநர் கருத்து):
                           </label>
-                          {!isPharmacistStageLocked && (
+                          {!isCpFormDisabled && (
                             <button
                               type="button"
                               onClick={() =>
@@ -30865,7 +30878,7 @@ export default function ETenderSystemPage() {
                         </div>
                         <textarea
                           rows={2}
-                          disabled={isPharmacistStageLocked}
+                          disabled={isCpFormDisabled}
                           placeholder={DEFAULT_CP_TNMS_DECLARATION}
                           value={
                             activeTender.pharmacistNote ??
@@ -30887,7 +30900,7 @@ export default function ETenderSystemPage() {
                             fontWeight: '600',
                             boxSizing: 'border-box',
                             marginBottom: '0.9rem',
-                            backgroundColor: isPharmacistStageLocked ? '#e2e8f0' : '#ffffff',
+                            backgroundColor: isCpFormDisabled ? '#e2e8f0' : '#ffffff',
                           }}
                         />
 
@@ -30914,20 +30927,20 @@ export default function ETenderSystemPage() {
 
                           <button
                             type="button"
-                            disabled={isPharmacistStageLocked}
+                            disabled={isCpFormDisabled}
                             onClick={() => {
                               setCpCancelAllModalOpen(true);
                             }}
                             style={{
-                              backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#dc2626',
+                              backgroundColor: isCpFormDisabled ? '#94a3b8' : '#dc2626',
                               color: '#ffffff',
-                              border: `2px solid ${isPharmacistStageLocked ? '#cbd5e1' : '#b91c1c'}`,
+                              border: `2px solid ${isCpFormDisabled ? '#cbd5e1' : '#b91c1c'}`,
                               borderRadius: '8px',
                               padding: '0.56rem 1.35rem',
                               fontSize: '0.88rem',
                               fontWeight: '900',
-                              cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
-                              opacity: isPharmacistStageLocked ? 0.6 : 1,
+                              cursor: isCpFormDisabled ? 'not-allowed' : 'pointer',
+                              opacity: isCpFormDisabled ? 0.6 : 1,
                               display: 'inline-flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -30939,16 +30952,13 @@ export default function ETenderSystemPage() {
                           </button>
 
                           {(() => {
-                            const activeCpItemsList = (activeTender.items || []).filter((it) => !it.removedByPharmacist);
-                            const allActiveCpRowsLocked =
-                              activeCpItemsList.length > 0 && activeCpItemsList.every((it) => Boolean(it.cpRowLocked));
-                            const isCpSaveLockDone = isPharmacistStageLocked || allActiveCpRowsLocked;
-                            const isCpSaveDone = isPharmacistStageLocked || cpBottomSaveCompletedId === activeTender.id;
+                            const canForwardNow = isCpSaveLockDone && !isPharmacistStageLocked;
                             return (
                               <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                                {/* [Save & Lock] [Forward to Tender Assistant] side-by-side */}
                                 <button
                                   type="button"
-                                  disabled={isCpSaveLockDone}
+                                  disabled={isCpFormDisabled}
                                   onClick={() => {
                                     const note =
                                       activeTender.pharmacistNote ||
@@ -30960,16 +30970,17 @@ export default function ETenderSystemPage() {
                                     const updatedItems = (activeTender.items || []).map((it) =>
                                       hasChecked
                                         ? it.cpSelected
-                                          ? { ...it, verifiedByPharmacist: true, removedByPharmacist: false, cpRowLocked: true }
-                                          : it
+                                          ? { ...it, cpSelected: true, verifiedByPharmacist: true, removedByPharmacist: false, cpRowLocked: true }
+                                          : { ...it, removedByPharmacist: true, verifiedByPharmacist: false, cpRowLocked: true }
                                         : !it.removedByPharmacist
-                                        ? { ...it, verifiedByPharmacist: true, cpRowLocked: true }
+                                        ? { ...it, cpSelected: true, verifiedByPharmacist: true, cpRowLocked: true }
                                         : it
                                     );
                                     updateActiveTender({
                                       items: updatedItems,
                                       pharmacistNote: note,
                                       remarks: note,
+                                      cpSavedAndLocked: true,
                                     });
                                     syncUpdatedRequirementLetterForCp(updatedItems, true);
                                     syncCpVerificationToSql({
@@ -30982,29 +30993,109 @@ export default function ETenderSystemPage() {
                                       forwardedToAssistant: false,
                                       action: 'Save & Lock (Chief Pharmacist Verification)',
                                     });
-                                    showToast(`🔒 Saved & Locked in Central PostgreSQL Database for ${refNumberDisplay}`);
+                                    showToast(`🔒 Saved & Locked (${refNumberDisplay})! Page is now locked. Click "Forward to Tender Assistant" to complete forwarding.`);
                                   }}
                                   style={{
-                                    backgroundColor: isCpSaveLockDone ? '#94a3b8' : '#15803d',
+                                    backgroundColor: isCpFormDisabled ? '#94a3b8' : '#15803d',
                                     color: '#ffffff',
                                     border: 'none',
                                     borderRadius: '8px',
                                     padding: '0.58rem 1.25rem',
                                     fontSize: '0.84rem',
                                     fontWeight: '800',
-                                    cursor: isCpSaveLockDone ? 'not-allowed' : 'pointer',
-                                    opacity: isCpSaveLockDone ? 0.6 : 1,
+                                    cursor: isCpFormDisabled ? 'not-allowed' : 'pointer',
+                                    opacity: isCpFormDisabled ? 0.65 : 1,
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: '0.4rem',
                                   }}
                                 >
-                                  <Lock size={15} /> {isCpSaveLockDone ? 'Saved & Locked' : 'Save & Lock'}
+                                  <Lock size={15} /> {isCpFormDisabled ? 'Saved & Locked ✓' : 'Save & Lock'}
                                 </button>
 
                                 <button
                                   type="button"
-                                  disabled={isPharmacistStageLocked}
+                                  disabled={!canForwardNow}
+                                  title={!isCpSaveLockDone ? 'Please click "Save & Lock" first before forwarding' : 'Forward all verified items under this Reference Number to Tender Assistant'}
+                                  onClick={async () => {
+                                    const note =
+                                      activeTender.pharmacistNote ||
+                                      activeTender.remarks ||
+                                      (isIndentRecord
+                                        ? DEFAULT_CP_TNMS_DECLARATION
+                                        : 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது. உள்ளூர் கொள்முதல் மூலம் வாங்கப் பரிந்துரைக்கப்படுகிறது.');
+                                    const currentId = activeTender.id;
+                                    const canonicalRef = activeTender.originalRefNo || activeTender.tenderFileNo;
+                                    const activeVerifiedItems = (activeTender.items || []).filter((it) => !it.removedByPharmacist);
+                                    if (activeVerifiedItems.length === 0) {
+                                      alert('No verified items found to forward for this Reference Number.');
+                                      return;
+                                    }
+                                    try {
+                                      const fwdRes = await fetch(
+                                        `/api/tenders/etender/requirements/${encodeURIComponent(currentId)}/forward-to-assistant`,
+                                        {
+                                          method: 'POST',
+                                          headers: { 'Content-Type': 'application/json' },
+                                          body: JSON.stringify({
+                                            originalRequirementRefNo: canonicalRef,
+                                            wardName: activeTender.wardName,
+                                            doctorName: activeTender.doctorName,
+                                            category: activeTender.category,
+                                            pharmacistRecommendation: note,
+                                            forwardedByUser: loginEmail || 'Chief Pharmacist',
+                                            items: activeVerifiedItems,
+                                          }),
+                                        }
+                                      );
+                                      const fwdData = await fwdRes.json().catch(() => ({}));
+                                      if (!fwdRes.ok || !fwdData.success || Number(fwdData.forwardedCount) !== activeVerifiedItems.length) {
+                                        alert(
+                                          fwdData.error ||
+                                            `Forwarding failed! Expected ${activeVerifiedItems.length} items, forwarded ${fwdData.forwardedCount || 0}. Partial forwarding was rolled back.`
+                                        );
+                                        return;
+                                      }
+                                      updateTenderStatus(
+                                        currentId,
+                                        'QUOTATION_CALL',
+                                        note,
+                                        'PHARMACIST_FORWARD_TO_TENDER_ASST'
+                                      );
+                                      if (isIndentRecord) {
+                                        appendIndentAuditLog(
+                                          'CP_VERIFIED_AND_FORWARDED_TO_TA',
+                                          singleAutoRefDisplay,
+                                          'Chief Pharmacist',
+                                          `Atomically forwarded all ${fwdData.forwardedCount} verified item(s) under ${fwdData.referenceNo} to Tender Assistant Dashboard.`
+                                        );
+                                      }
+                                      showToast(`✓ Forwarded all ${fwdData.forwardedCount} verified item(s) under ${fwdData.referenceNo} to Tender Assistant! Status: Forwarded`);
+                                    } catch (err) {
+                                      alert(`Forwarding failed due to network/server error: ${err.message || 'Unknown error'}`);
+                                    }
+                                  }}
+                                  style={{
+                                    backgroundColor: canForwardNow ? '#ea580c' : '#94a3b8',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    borderRadius: '8px',
+                                    padding: '0.58rem 1.5rem',
+                                    fontSize: '0.86rem',
+                                    fontWeight: '800',
+                                    cursor: canForwardNow ? 'pointer' : 'not-allowed',
+                                    opacity: canForwardNow ? 1 : 0.65,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.45rem',
+                                  }}
+                                >
+                                  {isPharmacistStageLocked ? '🔒 Forwarded to Tender Assistant' : 'Forward to Tender Assistant →'}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={isCpFormDisabled}
                                   onClick={() => {
                                     const checkedCount = (activeTender.items || []).filter((it) => Boolean(it.cpSelected)).length;
                                     if (checkedCount === 0) {
@@ -31022,14 +31113,15 @@ export default function ETenderSystemPage() {
                                     showToast(`− Removed ${checkedCount} selected item(s)`);
                                   }}
                                   style={{
-                                    backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#dc2626',
+                                    backgroundColor: isCpFormDisabled ? '#94a3b8' : '#dc2626',
                                     color: '#ffffff',
                                     border: 'none',
                                     borderRadius: '8px',
                                     padding: '0.58rem 1.2rem',
                                     fontSize: '0.84rem',
                                     fontWeight: '800',
-                                    cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
+                                    cursor: isCpFormDisabled ? 'not-allowed' : 'pointer',
+                                    opacity: isCpFormDisabled ? 0.6 : 1,
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: '0.35rem',
@@ -31040,7 +31132,7 @@ export default function ETenderSystemPage() {
 
                                 <button
                                   type="button"
-                                  disabled={isPharmacistStageLocked}
+                                  disabled={isCpFormDisabled}
                                   onClick={() => {
                                     const checkedCount = (activeTender.items || []).filter((it) => Boolean(it.cpSelected)).length;
                                     if (checkedCount === 0) {
@@ -31061,65 +31153,21 @@ export default function ETenderSystemPage() {
                                     showToast(`🗑 Deleted ${checkedCount} selected item(s)`);
                                   }}
                                   style={{
-                                    backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#b91c1c',
+                                    backgroundColor: isCpFormDisabled ? '#94a3b8' : '#b91c1c',
                                     color: '#ffffff',
                                     border: 'none',
                                     borderRadius: '8px',
                                     padding: '0.58rem 1.2rem',
                                     fontSize: '0.84rem',
                                     fontWeight: '800',
-                                    cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
+                                    cursor: isCpFormDisabled ? 'not-allowed' : 'pointer',
+                                    opacity: isCpFormDisabled ? 0.6 : 1,
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: '0.35rem',
                                   }}
                                 >
                                   🗑 Delete Selected
-                                </button>
-
-                                <button
-                                  type="button"
-                                  disabled={isPharmacistStageLocked}
-                                  onClick={() => {
-                                    const note =
-                                      activeTender.pharmacistNote ||
-                                      activeTender.remarks ||
-                                      (isIndentRecord
-                                        ? DEFAULT_CP_TNMS_DECLARATION
-                                        : 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது. உள்ளூர் கொள்முதல் மூலம் வாங்கப் பரிந்துரைக்கப்படுகிறது.');
-                                    const currentId = activeTender.id;
-                                    updateTenderStatus(
-                                      currentId,
-                                      'QUOTATION_CALL',
-                                      note,
-                                      'PHARMACIST_FORWARD_TO_TENDER_ASST'
-                                    );
-                                    if (isIndentRecord) {
-                                      appendIndentAuditLog(
-                                        'CP_VERIFIED_AND_FORWARDED_TO_TA',
-                                        singleAutoRefDisplay,
-                                        'Chief Pharmacist',
-                                        `Verified ${selectedPharmacistItems.length} item(s) (${removedPharmacistItems.length} removed) with TNMS Declaration and forwarded to Tender Assistant Dashboard.`
-                                      );
-                                    }
-                                    showToast('✓ Forwarded to Tender Assistant! Item data removed from this window.');
-                                  }}
-                                  style={{
-                                    backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#ea580c',
-                                    color: '#ffffff',
-                                    border: 'none',
-                                    borderRadius: '8px',
-                                    padding: '0.58rem 1.5rem',
-                                    fontSize: '0.86rem',
-                                    fontWeight: '800',
-                                    cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
-                                    opacity: isPharmacistStageLocked ? 0.6 : 1,
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '0.45rem',
-                                  }}
-                                >
-                                  {isPharmacistStageLocked ? '🔒 Forwarded to Tender Assistant' : 'Forward to Tender Assistant →'}
                                 </button>
                               </div>
                             );
