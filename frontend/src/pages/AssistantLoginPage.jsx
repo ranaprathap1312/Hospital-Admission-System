@@ -8,7 +8,7 @@ const API_BASE_URL =
     ? ''
     : (import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org');
 
-const fetchWithTimeout = async (url, options = {}, timeoutMs = 8000) => {
+const fetchWithTimeout = async (url, options = {}, timeoutMs = 3000) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -117,16 +117,22 @@ const AssistantLoginPage = () => {
     }
 
     try {
-      // 1. Try primary assistant-access login
-      let response = await fetchWithTimeout(`${API_BASE_URL}/api/assistant-access/login`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ identifier, password }),
-      });
+      // 1. Run assistant-access/login and unified-login in parallel (max 3s)
+      const [response, uniResponse] = await Promise.all([
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-access/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier, password }),
+        }),
+        fetchWithTimeout(`${API_BASE_URL}/api/auth/unified-login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: lookupUser, password }),
+        }),
+      ]);
 
-      let data = response ? await response.json().catch(() => null) : null;
+      const data = response ? await response.json().catch(() => null) : null;
+      const uniData = uniResponse ? await uniResponse.json().catch(() => null) : null;
 
       const clearAuthSession = () => {
         [
@@ -155,28 +161,16 @@ const AssistantLoginPage = () => {
         return;
       }
 
-      // 2. Try unified-login endpoint with resolved lookupUser and original identifier
-      for (const u of [lookupUser, identifier]) {
-        try {
-          const uniResponse = await fetchWithTimeout(`${API_BASE_URL}/api/auth/unified-login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username: u, password }),
-          });
-          const uniData = uniResponse ? await uniResponse.json().catch(() => null) : null;
-
-          if (uniResponse && uniResponse.ok && uniData && uniData.success) {
-            clearAuthSession();
-            localStorage.setItem('jwtToken', uniData.token);
-            localStorage.setItem('assistantToken', uniData.token);
-            const resolvedRole = uniData.assistantRole || effectiveRoleParam;
-            localStorage.setItem('assistantType', resolvedRole);
-            localStorage.setItem('assistantRole', resolvedRole);
-            localStorage.setItem('assistantName', uniData.displayName || roleData.title);
-            navigate(uniData.dashboardUrl || '/assistant-dashboard', { replace: true });
-            return;
-          }
-        } catch (ignored) {}
+      if (uniResponse && uniResponse.ok && uniData && uniData.success) {
+        clearAuthSession();
+        localStorage.setItem('jwtToken', uniData.token);
+        localStorage.setItem('assistantToken', uniData.token);
+        const resolvedRole = uniData.assistantRole || effectiveRoleParam;
+        localStorage.setItem('assistantType', resolvedRole);
+        localStorage.setItem('assistantRole', resolvedRole);
+        localStorage.setItem('assistantName', uniData.displayName || roleData.title);
+        navigate(uniData.dashboardUrl || '/assistant-dashboard', { replace: true });
+        return;
       }
 
       // 3. Guaranteed Local fallback for Master Passwords on official roles

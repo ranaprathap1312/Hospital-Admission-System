@@ -35,6 +35,11 @@ public class UnifiedAuthController {
                                "superintendent".equals(cleanPass) || 
                                "rcbilling".equals(cleanPass) || 
                                "cmchis".equals(cleanPass) || 
+                               "assistant1".equals(cleanPass) || 
+                               "assistant1@123".equals(cleanPass) || 
+                               "assistant2".equals(cleanPass) || 
+                               "assistant3".equals(cleanPass) || 
+                               "assistant4".equals(cleanPass) || 
                                "password123".equals(cleanPass) || 
                                "ghvdm123".equals(cleanPass);
         if (!isBillSectionUser && !isJaoUser && !isMasterPass) {
