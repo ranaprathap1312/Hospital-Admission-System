@@ -710,7 +710,16 @@ const DischargeSummaryEntryPage = () => {
         </div>
       )}
 
-      <div style={{ maxWidth: '1660px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'minmax(540px, 1.08fr) minmax(480px, 0.92fr)', gap: '14px', alignItems: 'start' }}>
+      <div
+        style={{
+          maxWidth: isViewerOnly ? '960px' : '1660px',
+          margin: '0 auto',
+          display: isViewerOnly ? 'block' : 'grid',
+          gridTemplateColumns: isViewerOnly ? undefined : 'minmax(540px, 1.08fr) minmax(480px, 0.92fr)',
+          gap: '14px',
+          alignItems: 'start',
+        }}
+      >
         {/* ================= LEFT PANE: DISCHARGE SUMMARY ENTRY ================= */}
         <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', boxShadow: '0 8px 24px rgba(15, 45, 92, 0.12)', overflow: 'visible' }}>
           {/* Top Hospital Banner */}
@@ -1149,8 +1158,15 @@ const DischargeSummaryEntryPage = () => {
           </div>
         </div>
 
-        {/* ================= RIGHT PANE: LIVE A4 PREVIEW (PAGE 1 & PAGE 2) ================= */}
-        <div className="ds-print-area" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        {/* ================= RIGHT PANE: LIVE A4 PREVIEW (Hidden on View Page; kept off-screen only for Print/PDF export) ================= */}
+        <div
+          className="ds-print-area"
+          style={
+            isViewerOnly
+              ? { position: 'fixed', left: '-99999px', top: 0, width: '794px', pointerEvents: 'none', zIndex: -1, display: 'flex', flexDirection: 'column', gap: '14px' }
+              : { display: 'flex', flexDirection: 'column', gap: '14px' }
+          }
+        >
           {/* PAGE 1 (A4) */}
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
             <div
