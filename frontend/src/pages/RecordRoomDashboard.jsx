@@ -901,6 +901,10 @@ const RecordRoomDashboard = () => {
       showToast('error', 'Please select a Register from Search Results first.');
       return;
     }
+    if (String(fetchedRecord.recordType || '').trim().toLowerCase() !== 'completed') {
+      showToast('error', 'Only Completed registers can be received in Record Room.');
+      return;
+    }
     if (!String(rackEntry.receivedDate || '').trim()) {
       showToast('error', 'Please select Received Date (DD/MM/YYYY).');
       return;

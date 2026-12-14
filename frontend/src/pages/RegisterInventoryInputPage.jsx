@@ -396,6 +396,26 @@ const RegisterInventoryInputPage = () => {
   const [appliedSearch, setAppliedSearch] = useState(EMPTY_SEARCH);
   const [selectedViewRecord, setSelectedViewRecord] = useState(null);
 
+  // TAB 1 Top Search & Maintain Existing Register State (Handover / Edit / Completed)
+  const [topSearchBy, setTopSearchBy] = useState('REG_NO'); // 'REG_NO' | 'REG_NAME' | 'EMP_NAME'
+  const [topSearchQuery, setTopSearchQuery] = useState('');
+  const [maintainedRecord, setMaintainedRecord] = useState(null);
+  const [handoverModal, setHandoverModal] = useState({
+    open: false,
+    toEmployee: '',
+    toDesignation: '',
+    handoverDate: '',
+    remarks: '',
+  });
+  const [editCompletedModal, setEditCompletedModal] = useState({
+    open: false,
+    recordType: 'Completed',
+    toDate: '',
+    completedDate: '',
+    remarks: '',
+  });
+  const [updatingExisting, setUpdatingExisting] = useState(false);
+
   const searchTableScrollRef = useRef(null);
   const reportTableScrollRef = useRef(null);
   const backupTableScrollRef = useRef(null);
@@ -690,6 +710,156 @@ const RegisterInventoryInputPage = () => {
   const isRemovedFromInventory = (r) =>
     Boolean(r?.inventoryReceived) || String(r?.inventoryStatus || '').toUpperCase() === 'REMOVED';
 
+  const isOverdue30Days = (r) => {
+    if (!r || isRemovedFromInventory(r)) return false;
+    if (String(r.recordType || '').trim().toLowerCase() !== 'completed') return false;
+    const refDateStr = String(r.completedDate || r.periodTo || '').trim();
+    const dt = parseDMYDash(refDateStr) || (() => {
+      const m = refDateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
+    })();
+    if (!dt) return false;
+    const diffDays = (Date.now() - dt.getTime()) / 86400000;
+    return diffDays > 30;
+  };
+
+  const putInventoryUpdate = async (payload) => {
+    let res = null;
+    for (const ep of [
+      `/api/tenders-sql?route=record-room-inventory`,
+      `${API_BASE_URL}/api/tenders-sql?route=record-room-inventory`,
+    ]) {
+      try {
+        res = await fetch(ep, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok || res.status === 400 || res.status === 409) break;
+      } catch {}
+    }
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok || !data?.success) {
+      throw new Error(data?.error || 'Failed to update register.');
+    }
+    return data.record;
+  };
+
+  const handleTopSearch = (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    const q = topSearchQuery.trim().toLowerCase();
+    if (!q) {
+      setMaintainedRecord(null);
+      return;
+    }
+    const match = activeInventoryRecords.find((r) => {
+      if (topSearchBy === 'REG_NO') {
+        return `${r.autoNo || ''} ${r.refNo || ''}`.toLowerCase().includes(q);
+      }
+      if (topSearchBy === 'REG_NAME') {
+        return String(r.registerName || '').toLowerCase().includes(q);
+      }
+      return String(r.employeeName || r.submittedBy || '').toLowerCase().includes(q);
+    });
+    if (!match) {
+      showError('No matching Active or Completed (Pending for Record Room) register found.', 'Register Not Found');
+      return;
+    }
+    setMaintainedRecord(match);
+  };
+
+  const handleSaveHandover = async (e) => {
+    e.preventDefault();
+    if (!maintainedRecord || updatingExisting) return;
+    if (!handoverModal.toEmployee.trim() || !handoverModal.handoverDate.trim()) {
+      showError('To Employee and Handover Date are required.', 'Validation Error');
+      return;
+    }
+    setUpdatingExisting(true);
+    try {
+      const prevHistory = Array.isArray(maintainedRecord.handoverHistory) ? maintainedRecord.handoverHistory : [];
+      const newEntry = {
+        slNo: prevHistory.length + 1,
+        fromEmployee: maintainedRecord.employeeName || maintainedRecord.submittedBy || '',
+        fromDesignation: maintainedRecord.designation || '',
+        toEmployee: handoverModal.toEmployee.trim(),
+        toDesignation: handoverModal.toDesignation.trim(),
+        handoverDate: handoverModal.handoverDate.trim(),
+        remarks: handoverModal.remarks.trim() || 'Handover / Transfer',
+      };
+      const nextHistory = [...prevHistory, newEntry];
+      await putInventoryUpdate({
+        id: maintainedRecord.id,
+        autoNo: maintainedRecord.autoNo,
+        employeeName: newEntry.toEmployee,
+        designation: newEntry.toDesignation,
+        handoverHistory: nextHistory,
+      });
+      const updatedRec = {
+        ...maintainedRecord,
+        employeeName: newEntry.toEmployee,
+        submittedBy: newEntry.toEmployee,
+        designation: newEntry.toDesignation,
+        handoverHistory: nextHistory,
+      };
+      setMaintainedRecord(updatedRec);
+      setRecords((prev) => prev.map((r) => (r.id === updatedRec.id ? updatedRec : r)));
+      setHandoverModal({ open: false, toEmployee: '', toDesignation: '', handoverDate: '', remarks: '' });
+      setSavedModal({
+        open: true,
+        registerNo: updatedRec.autoNo,
+        registerRange: `${updatedRec.autoNo} (Handover Saved)`,
+        refNo: updatedRec.refNo,
+        count: 1,
+      });
+    } catch (err) {
+      showError(err.message || 'Handover failed.');
+    } finally {
+      setUpdatingExisting(false);
+    }
+  };
+
+  const handleSaveCompletedEdit = async (e) => {
+    e.preventDefault();
+    if (!maintainedRecord || updatingExisting) return;
+    if (editCompletedModal.recordType === 'Completed' && (!editCompletedModal.toDate.trim() || !editCompletedModal.completedDate.trim())) {
+      showError('To Date and Completed Date are required for Completed registers.', 'Validation Error');
+      return;
+    }
+    setUpdatingExisting(true);
+    try {
+      await putInventoryUpdate({
+        id: maintainedRecord.id,
+        autoNo: maintainedRecord.autoNo,
+        recordType: editCompletedModal.recordType,
+        periodTo: editCompletedModal.toDate.trim(),
+        completedDate: editCompletedModal.completedDate.trim(),
+        remarks: editCompletedModal.remarks.trim(),
+      });
+      const updatedRec = {
+        ...maintainedRecord,
+        recordType: editCompletedModal.recordType,
+        periodTo: editCompletedModal.toDate.trim(),
+        completedDate: editCompletedModal.completedDate.trim(),
+        remarks: editCompletedModal.remarks.trim(),
+      };
+      setMaintainedRecord(updatedRec);
+      setRecords((prev) => prev.map((r) => (r.id === updatedRec.id ? updatedRec : r)));
+      setEditCompletedModal({ open: false, recordType: 'Completed', toDate: '', completedDate: '', remarks: '' });
+      setSavedModal({
+        open: true,
+        registerNo: updatedRec.autoNo,
+        registerRange: `${updatedRec.autoNo} (${updatedRec.recordType} Updated)`,
+        refNo: updatedRec.refNo,
+        count: 1,
+      });
+    } catch (err) {
+      showError(err.message || 'Failed to update Completed details.');
+    } finally {
+      setUpdatingExisting(false);
+    }
+  };
+
   const activeInventoryRecords = useMemo(
     () => records.filter((r) => !isRemovedFromInventory(r)),
     [records]
@@ -826,7 +996,7 @@ const RegisterInventoryInputPage = () => {
     outline: 'none'
   };
 
-  const render17ColTable = (list, scrollRef, clickable = false) => (
+  const render17ColTable = (list, scrollRef, clickable = false, hideRecordRoomCols = false) => (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
       {/* Horizontal Left / Right Navigation & Export Bar */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', backgroundColor: '#f1f5f9', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
@@ -862,7 +1032,10 @@ const RegisterInventoryInputPage = () => {
               {[
                 'Sl. No.', 'Ref. No.', 'Register Number', 'Record Type', 'Department / Ward',
                 'Employee Name', 'Designation', 'Register Name', 'From Date', 'To Date',
-                'Total Pages', 'Size', 'Retention Period', 'Box No.', 'Rack No.', 'Shelf No.', 'Entry Date'
+                'Total Pages', 'Size', 'Retention Period',
+                ...(hideRecordRoomCols
+                  ? ['Completed Date', 'Remarks']
+                  : ['Box No.', 'Rack No.', 'Shelf No.', 'Entry Date']),
               ].map((h) => (
                 <th key={h} style={{ padding: '0.62rem 0.55rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left', fontWeight: 800 }}>{h}</th>
               ))}
@@ -871,15 +1044,21 @@ const RegisterInventoryInputPage = () => {
           <tbody>
             {list.length === 0 ? (
               <tr>
-                <td colSpan={17} style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                <td colSpan={hideRecordRoomCols ? 15 : 17} style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
                   No Data Available
                 </td>
               </tr>
             ) : (
-              list.map((row, idx) => (
+              list.map((row, idx) => {
+                const overdue = isOverdue30Days(row);
+                return (
                 <tr
                   key={row.id || idx}
-                  style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', borderBottom: '1px solid #cbd5e1' }}
+                  style={{
+                    backgroundColor: overdue ? '#fef08a' : idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                    color: overdue ? '#dc2626' : '#0f172a',
+                    borderBottom: '1px solid #cbd5e1',
+                  }}
                 >
                   <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{idx + 1}</td>
                   <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.refNo || '—'}</td>
@@ -888,15 +1067,18 @@ const RegisterInventoryInputPage = () => {
                       <button
                         type="button"
                         onClick={() => setSelectedViewRecord(row)}
-                        style={{ background: 'none', border: 'none', color: '#1d4ed8', fontWeight: 900, textDecoration: 'underline', cursor: 'pointer', padding: 0, fontSize: '0.84rem' }}
+                        style={{ background: 'none', border: 'none', color: overdue ? '#dc2626' : '#1d4ed8', fontWeight: 900, textDecoration: 'underline', cursor: 'pointer', padding: 0, fontSize: '0.84rem' }}
                       >
                         {row.autoNo || row.refNo || '—'}
                       </button>
                     ) : (
-                      <span style={{ color: '#1d4ed8', fontWeight: 900 }}>{row.autoNo || row.refNo || '—'}</span>
+                      <span style={{ color: overdue ? '#dc2626' : '#1d4ed8', fontWeight: 900 }}>{row.autoNo || row.refNo || '—'}</span>
                     )}
                   </td>
-                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.recordType || 'In Use'}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>
+                    {row.recordType || 'In Use'}
+                    {overdue ? ' (Overdue >30d)' : ''}
+                  </td>
                   <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.departmentOrWard || row.department || '—'}</td>
                   <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.employeeName || row.submittedBy || '—'}</td>
                   <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.designation || '—'}</td>
@@ -906,12 +1088,22 @@ const RegisterInventoryInputPage = () => {
                   <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{Number(row.totalPages) || 0}</td>
                   <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.bookSize || 'A4 Size Book'}</td>
                   <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.retentionPeriod || '5 Years'}</td>
-                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 800 }}>{row.boxNo || '—'}</td>
-                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 800 }}>{row.rackNo || '—'}</td>
-                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 800 }}>{row.shelfNo || '—'}</td>
-                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.receivedDate || row.createdAt)}</td>
+                  {hideRecordRoomCols ? (
+                    <>
+                      <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 700 }}>{formatDateDMY(row.completedDate)}</td>
+                      <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.remarks || '—'}</td>
+                    </>
+                  ) : (
+                    <>
+                      <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 800 }}>{row.boxNo || '—'}</td>
+                      <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 800 }}>{row.rackNo || '—'}</td>
+                      <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 800 }}>{row.shelfNo || '—'}</td>
+                      <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.receivedDate || row.createdAt)}</td>
+                    </>
+                  )}
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>
@@ -1000,6 +1192,122 @@ const RegisterInventoryInputPage = () => {
                   Register Inventory – Input Form <span style={{ color: '#dc2626' }}>(New Entry)</span>
                 </span>
               </div>
+
+              {/* TOP SEARCH REGISTER BAR (Active & Completed Pending Record Room Only) */}
+              <div style={{ padding: '0.7rem 1.15rem', backgroundColor: '#f8fafc', borderBottom: '1.5px solid #cbd5e1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.65rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', flex: 1 }}>
+                  <span style={{ fontWeight: 900, fontSize: '0.88rem', color: '#1e3a8a', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    <Search size={15} /> Search Register
+                  </span>
+                  {[
+                    { id: 'REG_NO', label: 'Register Number' },
+                    { id: 'REG_NAME', label: 'Register Name' },
+                    { id: 'EMP_NAME', label: 'Employee Name' },
+                  ].map((opt) => (
+                    <label key={opt.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>
+                      <input type="radio" name="topSearchBy" checked={topSearchBy === opt.id} onChange={() => setTopSearchBy(opt.id)} />
+                      <span>{opt.label}</span>
+                    </label>
+                  ))}
+                  <input
+                    type="text"
+                    value={topSearchQuery}
+                    onChange={(e) => setTopSearchQuery(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleTopSearch(); } }}
+                    placeholder="Enter Register Number / Register Name / Employee Name"
+                    style={{ ...fieldStyle, maxWidth: '280px', padding: '0.4rem 0.65rem', fontSize: '0.82rem' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleTopSearch}
+                    style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.42rem 0.95rem', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                  >
+                    <Search size={14} /> Search
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setTopSearchQuery(''); setMaintainedRecord(null); }}
+                    style={{ backgroundColor: '#ffffff', color: '#334155', border: '1.5px solid #cbd5e1', borderRadius: '7px', padding: '0.4rem 0.8rem', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <RotateCcw size={13} /> Reset
+                  </button>
+                </div>
+                <div style={{ backgroundColor: '#fdf2f8', border: '1px solid #fbcfe8', color: '#9d174d', padding: '0.35rem 0.75rem', borderRadius: '8px', fontSize: '0.74rem', fontWeight: 800 }}>
+                  Note : Showing only Active (In Use) and Completed (Pending for Record Room) Registers.
+                </div>
+              </div>
+
+              {/* MAINTAIN EXISTING REGISTER VIEW (HANDOVER / COMPLETED & EDIT / 30-DAY WARNING) */}
+              {maintainedRecord && (
+                <div style={{ margin: '0.85rem 1.15rem 0', padding: '0.9rem', backgroundColor: isOverdue30Days(maintainedRecord) ? '#fef08a' : '#f8fafc', color: isOverdue30Days(maintainedRecord) ? '#dc2626' : '#0f172a', border: `2px solid ${isOverdue30Days(maintainedRecord) ? '#dc2626' : '#6366f1'}`, borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <div style={{ fontWeight: 900, fontSize: '0.92rem' }}>
+                      Maintain Register: <span style={{ fontFamily: 'monospace' }}>{maintainedRecord.autoNo}</span> — {maintainedRecord.registerName} ({maintainedRecord.departmentOrWard})
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => setHandoverModal({ open: true, toEmployee: '', toDesignation: '', handoverDate: formatDateDMY(new Date().toISOString().slice(0, 10)), remarks: '' })}
+                        style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.4rem 0.85rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer' }}
+                      >
+                        ⇄ Handover / Transfer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditCompletedModal({
+                          open: true,
+                          recordType: maintainedRecord.recordType || 'Completed',
+                          toDate: formatDateDMY(maintainedRecord.periodTo) === '—' ? '' : formatDateDMY(maintainedRecord.periodTo),
+                          completedDate: formatDateDMY(maintainedRecord.completedDate) === '—' ? formatDateDMY(new Date().toISOString().slice(0, 10)) : formatDateDMY(maintainedRecord.completedDate),
+                          remarks: maintainedRecord.remarks || '',
+                        })}
+                        style={{ backgroundColor: '#ffffff', color: '#1d4ed8', border: '2px solid #dc2626', borderRadius: '7px', padding: '0.38rem 0.85rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer' }}
+                      >
+                        ✎ Edit / Complete
+                      </button>
+                    </div>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '0.55rem', fontSize: '0.8rem', fontWeight: 700 }}>
+                    <div><strong>From Date:</strong> {formatDateDMY(maintainedRecord.periodFrom)}</div>
+                    <div><strong>To Date:</strong> {formatDateDMY(maintainedRecord.periodTo)}</div>
+                    <div><strong>Current Employee:</strong> {maintainedRecord.employeeName}</div>
+                    <div><strong>Status:</strong> {maintainedRecord.recordType === 'Completed' ? 'Completed (Pending for Record Room)' : 'Active (In Use)'}</div>
+                    <div><strong>Completed Date:</strong> {formatDateDMY(maintainedRecord.completedDate)}</div>
+                  </div>
+                  {Array.isArray(maintainedRecord.handoverHistory) && maintainedRecord.handoverHistory.length > 0 && (
+                    <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #cbd5e1', overflow: 'hidden' }}>
+                      <div style={{ backgroundColor: '#ede9fe', padding: '4px 10px', fontWeight: 900, fontSize: '0.78rem', color: '#4c1d95' }}>
+                        Register Handover / Transfer History ({maintainedRecord.autoNo})
+                      </div>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#4338ca', color: '#ffffff' }}>
+                            <th style={{ padding: '4px 6px', textAlign: 'left' }}>Sl.No.</th>
+                            <th style={{ padding: '4px 6px', textAlign: 'left' }}>From Employee</th>
+                            <th style={{ padding: '4px 6px', textAlign: 'left' }}>To Employee</th>
+                            <th style={{ padding: '4px 6px', textAlign: 'left' }}>Handover Date</th>
+                            <th style={{ padding: '4px 6px', textAlign: 'left' }}>Remarks</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {maintainedRecord.handoverHistory.map((h, i) => (
+                            <tr key={i} style={{ borderBottom: '1px solid #e2e8f0', color: '#0f172a' }}>
+                              <td style={{ padding: '4px 6px' }}>{h.slNo || i + 1}</td>
+                              <td style={{ padding: '4px 6px' }}>{h.fromEmployee}</td>
+                              <td style={{ padding: '4px 6px', fontWeight: 800 }}>{h.toEmployee}</td>
+                              <td style={{ padding: '4px 6px' }}>{h.handoverDate}</td>
+                              <td style={{ padding: '4px 6px' }}>{h.remarks}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  <div style={{ backgroundColor: '#fef9c3', border: '1px solid #eab308', borderRadius: '6px', padding: '5px 10px', fontSize: '0.76rem', fontWeight: 800, color: '#991b1b' }}>
+                    ⚠️ Completed registers must be submitted to Record Room within 30 days. | If not received within 30 days, the record will be highlighted in Yellow with Red Text.
+                  </div>
+                </div>
+              )}
 
               <div style={{ padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                 {/* 1. Register Details – Select Basic Information (Dropdown Only) */}
@@ -1399,10 +1707,8 @@ const RegisterInventoryInputPage = () => {
                     ['Total Pages', String(Number(selectedViewRecord.totalPages) || 0)],
                     ['Size', selectedViewRecord.bookSize || 'A4 Size Book'],
                     ['Retention Period', selectedViewRecord.retentionPeriod || '5 Years'],
-                    ['Box Number', selectedViewRecord.boxNo || '—'],
-                    ['Rack Number', selectedViewRecord.rackNo || '—'],
-                    ['Shelf Number', selectedViewRecord.shelfNo || '—'],
-                    ['Entry / Received Date', formatDateDMY(selectedViewRecord.receivedDate || selectedViewRecord.createdAt)]
+                    ['Completed Date', formatDateDMY(selectedViewRecord.completedDate)],
+                    ['Remarks', selectedViewRecord.remarks || '—']
                   ].map(([lbl, val]) => (
                     <div key={lbl}>
                       <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>{lbl}</div>
@@ -1491,7 +1797,7 @@ const RegisterInventoryInputPage = () => {
 
                 {/* Results Table (View Only + Click Register Number to View Full Details) */}
                 <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '2px solid #93c5fd', padding: '0.9rem', boxShadow: '0 4px 12px rgba(15,23,42,0.08)' }}>
-                  {render17ColTable(filteredSearchRecords, searchTableScrollRef, true)}
+                  {render17ColTable(filteredSearchRecords, searchTableScrollRef, true, true)}
                 </div>
               </div>
             )
@@ -1501,9 +1807,9 @@ const RegisterInventoryInputPage = () => {
           {activeTab === 'REPORTS' && (
             <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '2px solid #93c5fd', padding: '1rem', boxShadow: '0 4px 12px rgba(15,23,42,0.08)', display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
               <div style={{ fontWeight: 900, fontSize: '1.05rem', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                <BarChart3 size={18} /> Register Inventory – Complete Reports (17 Columns)
+                <BarChart3 size={18} /> Register Inventory – Complete Reports
               </div>
-              {render17ColTable(activeInventoryRecords, reportTableScrollRef, false)}
+              {render17ColTable(activeInventoryRecords, reportTableScrollRef, false, true)}
             </div>
           )}
 
@@ -1615,6 +1921,74 @@ const RegisterInventoryInputPage = () => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {/* HANDOVER / TRANSFER MODAL */}
+      {handoverModal.open && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.58)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <form onSubmit={handleSaveHandover} style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '2px solid #2563eb', maxWidth: '460px', width: '100%', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.8rem', boxShadow: '0 20px 50px rgba(0,0,0,0.35)' }}>
+            <div style={{ fontWeight: 900, fontSize: '1.05rem', color: '#1e3a8a' }}>
+              Handover / Transfer Register ({maintainedRecord?.autoNo})
+            </div>
+            <div>
+              <label style={{ fontSize: '0.78rem', fontWeight: 800 }}>To Employee *</label>
+              <input type="text" required value={handoverModal.toEmployee} onChange={(e) => setHandoverModal((p) => ({ ...p, toEmployee: e.target.value }))} placeholder="Enter New Employee Name" style={fieldStyle} />
+            </div>
+            <div>
+              <label style={{ fontSize: '0.78rem', fontWeight: 800 }}>To Designation</label>
+              <input type="text" value={handoverModal.toDesignation} onChange={(e) => setHandoverModal((p) => ({ ...p, toDesignation: e.target.value }))} placeholder="Enter Designation" style={fieldStyle} />
+            </div>
+            <div>
+              <label style={{ fontSize: '0.78rem', fontWeight: 800 }}>Handover Date (DD-MM-YYYY) *</label>
+              <DateDMYInput value={handoverModal.handoverDate} onChange={(val) => setHandoverModal((p) => ({ ...p, handoverDate: val }))} />
+            </div>
+            <div>
+              <label style={{ fontSize: '0.78rem', fontWeight: 800 }}>Remarks</label>
+              <input type="text" value={handoverModal.remarks} onChange={(e) => setHandoverModal((p) => ({ ...p, remarks: e.target.value }))} placeholder="e.g. Transfer (Relieved)" style={fieldStyle} />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <button type="button" onClick={() => setHandoverModal((p) => ({ ...p, open: false }))} style={{ padding: '0.5rem 1rem', borderRadius: '7px', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', fontWeight: 800, cursor: 'pointer' }}>Cancel</button>
+              <button type="submit" disabled={updatingExisting} style={{ padding: '0.5rem 1.2rem', borderRadius: '7px', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 800, cursor: 'pointer' }}>
+                {updatingExisting ? 'Saving...' : 'Save Handover'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* EDIT / COMPLETED REGISTER MODAL */}
+      {editCompletedModal.open && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.58)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <form onSubmit={handleSaveCompletedEdit} style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '2px solid #dc2626', maxWidth: '460px', width: '100%', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.8rem', boxShadow: '0 20px 50px rgba(0,0,0,0.35)' }}>
+            <div style={{ fontWeight: 900, fontSize: '1.05rem', color: '#1e3a8a' }}>
+              Edit / Complete Register ({maintainedRecord?.autoNo})
+            </div>
+            <div>
+              <label style={{ fontSize: '0.78rem', fontWeight: 800 }}>Status *</label>
+              <select value={editCompletedModal.recordType} onChange={(e) => setEditCompletedModal((p) => ({ ...p, recordType: e.target.value }))} style={fieldStyle}>
+                <option value="In Use">In Use (Active)</option>
+                <option value="Completed">Completed (Pending for Record Room)</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: '0.78rem', fontWeight: 800 }}>To Date (DD-MM-YYYY) *</label>
+              <DateDMYInput value={editCompletedModal.toDate} onChange={(val) => setEditCompletedModal((p) => ({ ...p, toDate: val }))} />
+            </div>
+            <div>
+              <label style={{ fontSize: '0.78rem', fontWeight: 800 }}>Completed Date (DD-MM-YYYY) *</label>
+              <DateDMYInput value={editCompletedModal.completedDate} onChange={(val) => setEditCompletedModal((p) => ({ ...p, completedDate: val }))} />
+            </div>
+            <div>
+              <label style={{ fontSize: '0.78rem', fontWeight: 800 }}>Remarks</label>
+              <input type="text" value={editCompletedModal.remarks} onChange={(e) => setEditCompletedModal((p) => ({ ...p, remarks: e.target.value }))} placeholder="Enter Remarks" style={fieldStyle} />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <button type="button" onClick={() => setEditCompletedModal((p) => ({ ...p, open: false }))} style={{ padding: '0.5rem 1rem', borderRadius: '7px', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', fontWeight: 800, cursor: 'pointer' }}>Cancel</button>
+              <button type="submit" disabled={updatingExisting} style={{ padding: '0.5rem 1.2rem', borderRadius: '7px', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 800, cursor: 'pointer' }}>
+                {updatingExisting ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

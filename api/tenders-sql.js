@@ -6783,6 +6783,9 @@ export default async function handler(req, res) {
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS received_id_no VARCHAR(64) DEFAULT '';`);
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS inventory_received BOOLEAN DEFAULT FALSE;`);
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS inventory_status VARCHAR(32) DEFAULT 'ACTIVE';`);
+      await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS completed_date VARCHAR(32) DEFAULT '';`);
+      await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS remarks TEXT DEFAULT '';`);
+      await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS handover_history_json TEXT DEFAULT '[]';`);
       for (let nf = 1; nf <= 8; nf++) {
         await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS next_field_${nf} TEXT DEFAULT '';`);
       }
@@ -7069,6 +7072,16 @@ export default async function handler(req, res) {
           rackNo: r.rack_no || '',
           shelfNo: r.shelf_no || '',
           retentionPeriod: r.retention_period || '5 Years',
+          completedDate: r.completed_date || '',
+          remarks: r.remarks || '',
+          handoverHistory: (() => {
+            try {
+              const arr = JSON.parse(r.handover_history_json || '[]');
+              return Array.isArray(arr) ? arr : [];
+            } catch {
+              return [];
+            }
+          })(),
           nextField1: r.next_field_1 || '',
           nextField2: r.next_field_2 || '',
           nextField3: r.next_field_3 || '',
@@ -7389,26 +7402,43 @@ export default async function handler(req, res) {
         const id = Number(body.id || req.query.id) || 0;
         const regNoMatch = String(body.autoNo || body.registerNumber || '').trim();
         if (!id && !regNoMatch) return res.status(400).json({ success: false, error: 'Record ID or Register Number is required.' });
+        const wantsReceive = Boolean(body.inventoryReceived) || String(body.inventoryStatus || '').trim().toUpperCase() === 'REMOVED';
+        if (wantsReceive) {
+          const curRes = await db.query(
+            `SELECT record_type FROM record_room_register_inventory
+             WHERE ($1 > 0 AND id = $1) OR ($1 = 0 AND $2 != '' AND UPPER(TRIM(auto_no)) = UPPER(TRIM($2)))
+             LIMIT 1`,
+            [id, regNoMatch]
+          );
+          const curType = String(body.recordType || curRes.rows[0]?.record_type || '').trim().toLowerCase();
+          if (curType !== 'completed') {
+            return res.status(400).json({ success: false, error: 'Only Completed registers can be received in Record Room.' });
+          }
+        }
+        const handoverJsonStr = Array.isArray(body.handoverHistory) ? JSON.stringify(body.handoverHistory) : '';
         const tpVal = body.totalPages !== undefined && body.totalPages !== '' ? Math.max(0, parseInt(body.totalPages, 10) || 0) : null;
         const upd = await db.query(
           `UPDATE record_room_register_inventory
            SET ref_no = COALESCE(NULLIF($2, ''), ref_no),
                record_type = COALESCE(NULLIF($3, ''), record_type),
                employee_name = COALESCE(NULLIF($4, ''), employee_name),
-               designation = $5,
+               designation = COALESCE(NULLIF($5, ''), designation),
                department_or_ward = COALESCE(NULLIF($6, ''), department_or_ward),
                register_name = COALESCE(NULLIF($7, ''), register_name),
                total_pages = COALESCE($8, total_pages),
-               received_date = $9,
-               period_from = $10,
-               period_to = $11,
-               rack_no = $12,
-               shelf_no = $13,
+               received_date = COALESCE(NULLIF($9, ''), received_date),
+               period_from = COALESCE(NULLIF($10, ''), period_from),
+               period_to = COALESCE(NULLIF($11, ''), period_to),
+               rack_no = COALESCE(NULLIF($12, ''), rack_no),
+               shelf_no = COALESCE(NULLIF($13, ''), shelf_no),
                retention_period = COALESCE(NULLIF($14, ''), retention_period),
                box_no = COALESCE(NULLIF($15, ''), box_no),
                received_id_no = COALESCE(NULLIF($16, ''), received_id_no),
                inventory_received = CASE WHEN $17 IS TRUE OR UPPER(COALESCE($18, '')) = 'REMOVED' THEN TRUE ELSE inventory_received END,
                inventory_status = COALESCE(NULLIF($18, ''), CASE WHEN $17 IS TRUE THEN 'REMOVED' ELSE inventory_status END),
+               completed_date = CASE WHEN $20 <> '' THEN $20 ELSE completed_date END,
+               remarks = CASE WHEN $21 <> '__KEEP__' THEN $21 ELSE remarks END,
+               handover_history_json = CASE WHEN $22 <> '' THEN $22 ELSE handover_history_json END,
                updated_at = NOW()
            WHERE ($1 > 0 AND id = $1) OR ($1 = 0 AND $19 != '' AND UPPER(TRIM(auto_no)) = UPPER(TRIM($19)))
            RETURNING *`,
@@ -7431,7 +7461,10 @@ export default async function handler(req, res) {
             String(body.receivedIdNo || '').trim(),
             Boolean(body.inventoryReceived),
             String(body.inventoryStatus || '').trim().toUpperCase(),
-            regNoMatch
+            regNoMatch,
+            String(body.completedDate || '').trim(),
+            body.remarks !== undefined ? String(body.remarks || '').trim() : '__KEEP__',
+            handoverJsonStr
           ]
         );
         const ur = upd.rows[0] || null;
