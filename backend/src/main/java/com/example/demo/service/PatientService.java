@@ -2877,6 +2877,123 @@ public class PatientService {
         return currentWhere.isEmpty() ? (" WHERE " + clause + " ") : (currentWhere + " AND " + clause + " ");
     }
 
+    private void enrichPortalRowsWithDischargeAndRecordRoom(java.util.List<java.util.Map<String, Object>> content) {
+        if (content == null || content.isEmpty()) return;
+
+        java.util.Set<String> ipSet = new java.util.LinkedHashSet<>();
+        for (java.util.Map<String, Object> row : content) {
+            Object pidObj = row.get("patientId");
+            if (pidObj != null) {
+                String pid = String.valueOf(pidObj).trim().toLowerCase();
+                if (!pid.isEmpty()) ipSet.add(pid);
+            }
+        }
+
+        if (!ipSet.isEmpty()) {
+            try {
+                java.util.List<String> ipList = new java.util.ArrayList<>(ipSet);
+                String placeholders = String.join(",", java.util.Collections.nCopies(ipList.size(), "?"));
+                String disSql = "SELECT custom_patient_id, discharge_date, discharge_number, discharge_type, "
+                        + "box_number, cupboard_number, layer_number "
+                        + "FROM discharge_entry "
+                        + "WHERE LOWER(TRIM(COALESCE(custom_patient_id, ''))) IN (" + placeholders + ") "
+                        + "ORDER BY id DESC";
+                java.util.List<java.util.Map<String, Object>> disRows = jdbcTemplate.queryForList(disSql, ipList.toArray());
+                java.util.Map<String, java.util.Map<String, Object>> disByIp = new java.util.HashMap<>();
+                for (java.util.Map<String, Object> dr : disRows) {
+                    String k = dr.get("custom_patient_id") != null ? String.valueOf(dr.get("custom_patient_id")).trim().toLowerCase() : "";
+                    if (!k.isEmpty() && !disByIp.containsKey(k)) {
+                        disByIp.put(k, dr);
+                    }
+                }
+                for (java.util.Map<String, Object> row : content) {
+                    String k = row.get("patientId") != null ? String.valueOf(row.get("patientId")).trim().toLowerCase() : "";
+                    java.util.Map<String, Object> dr = disByIp.get(k);
+                    if (dr != null) {
+                        if (row.get("dischargeDate") == null || String.valueOf(row.get("dischargeDate")).isBlank()) {
+                            row.put("dischargeDate", dr.get("discharge_date") != null ? dr.get("discharge_date").toString() : "");
+                        }
+                        if (row.get("dischargeNumber") == null || String.valueOf(row.get("dischargeNumber")).isBlank()) {
+                            row.put("dischargeNumber", dr.get("discharge_number"));
+                        }
+                        if (row.get("dischargeType") == null || String.valueOf(row.get("dischargeType")).isBlank()) {
+                            row.put("dischargeType", dr.get("discharge_type"));
+                        }
+                        if (row.get("boxNumber") == null || String.valueOf(row.get("boxNumber")).isBlank()) {
+                            row.put("boxNumber", dr.get("box_number"));
+                        }
+                        if (row.get("cupboardNumber") == null || String.valueOf(row.get("cupboardNumber")).isBlank()) {
+                            row.put("cupboardNumber", dr.get("cupboard_number"));
+                        }
+                        if (row.get("layerNumber") == null || String.valueOf(row.get("layerNumber")).isBlank()) {
+                            row.put("layerNumber", dr.get("layer_number"));
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        // Enrich from Record Room Case Sheet Received register (Box / Cupboard / Layer)
+        try {
+            java.util.List<java.util.Map<String, Object>> rrRows = jdbcTemplate.queryForList(
+                "SELECT prefix_code, serial_from, serial_to, ip_from, ip_to, box_number, cupboard_number, layer_number "
+                + "FROM record_room_case_sheet_received ORDER BY id DESC LIMIT 1000"
+            );
+            if (!rrRows.isEmpty()) {
+                java.util.Map<String, java.util.Map<String, Object>> rrByIp = new java.util.HashMap<>();
+                for (java.util.Map<String, Object> rr : rrRows) {
+                    String ipF = rr.get("ip_from") != null ? String.valueOf(rr.get("ip_from")).trim().toLowerCase() : "";
+                    String ipT = rr.get("ip_to") != null ? String.valueOf(rr.get("ip_to")).trim().toLowerCase() : "";
+                    if (!ipF.isEmpty() && !rrByIp.containsKey(ipF)) rrByIp.put(ipF, rr);
+                    if (!ipT.isEmpty() && !rrByIp.containsKey(ipT)) rrByIp.put(ipT, rr);
+                }
+
+                for (java.util.Map<String, Object> row : content) {
+                    String k = row.get("patientId") != null ? String.valueOf(row.get("patientId")).trim().toLowerCase() : "";
+                    java.util.Map<String, Object> matched = rrByIp.get(k);
+
+                    if (matched == null && row.get("dischargeNumber") != null) {
+                        String disNo = String.valueOf(row.get("dischargeNumber")).trim().toUpperCase();
+                        int dash = disNo.indexOf('-');
+                        if (dash > 0) {
+                            String prefix = disNo.substring(0, dash + 1);
+                            String digits = disNo.substring(dash + 1).replaceAll("\\D", "");
+                            if (!digits.isEmpty()) {
+                                long num = Long.parseLong(digits);
+                                for (java.util.Map<String, Object> rr : rrRows) {
+                                    String rrPrefix = rr.get("prefix_code") != null ? String.valueOf(rr.get("prefix_code")).trim().toUpperCase() : "";
+                                    if (!prefix.equals(rrPrefix)) continue;
+                                    String sf = rr.get("serial_from") != null ? String.valueOf(rr.get("serial_from")).replaceAll("\\D", "") : "";
+                                    String st = rr.get("serial_to") != null ? String.valueOf(rr.get("serial_to")).replaceAll("\\D", "") : "";
+                                    if (!sf.isEmpty() && !st.isEmpty()) {
+                                        long f = Long.parseLong(sf);
+                                        long t = Long.parseLong(st);
+                                        if (num >= Math.min(f, t) && num <= Math.max(f, t)) {
+                                            matched = rr;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (matched != null) {
+                        if (matched.get("box_number") != null && !String.valueOf(matched.get("box_number")).isBlank()) {
+                            row.put("boxNumber", matched.get("box_number"));
+                        }
+                        if (matched.get("cupboard_number") != null && !String.valueOf(matched.get("cupboard_number")).isBlank()) {
+                            row.put("cupboardNumber", matched.get("cupboard_number"));
+                        }
+                        if (matched.get("layer_number") != null && !String.valueOf(matched.get("layer_number")).isBlank()) {
+                            row.put("layerNumber", matched.get("layer_number"));
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
     public java.util.Map<String, Object> portalSearchPatients(
             String scope, String field, String query, String field2, String query2,
             String sort, String dateFilter, int page, int size) {
@@ -2991,6 +3108,8 @@ public class PatientService {
                 norm.put("status", isDischarge ? "DISCHARGED" : (rawStatus != null && !rawStatus.toString().isBlank() ? rawStatus.toString() : "ADMITTED"));
                 content.add(norm);
             }
+
+            enrichPortalRowsWithDischargeAndRecordRoom(content);
 
             int totalPages = (int) Math.ceil((double) foundCount / (double) safeSize);
             result.put("totalRecords", totalRecords);

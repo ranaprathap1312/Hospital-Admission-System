@@ -191,6 +191,8 @@ public class RecordRoomCaseSheetController {
                 ipFrom, patientNameFrom, ipTo, patientNameTo, boxNumber, cupboardNumber, layerNumber
             );
 
+            syncStorageLocationToDischargeEntries(normPrefix, serialFrom, serialTo, ipFrom, ipTo, boxNumber, cupboardNumber, layerNumber);
+
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("id", newId);
             out.put("receivingDate", receivingDate);
@@ -256,6 +258,8 @@ public class RecordRoomCaseSheetController {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Record not found."));
             }
 
+            syncStorageLocationToDischargeEntries(normPrefix, serialFrom, serialTo, ipFrom, ipTo, boxNumber, cupboardNumber, layerNumber);
+
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("id", id);
             out.put("receivingDate", receivingDate);
@@ -276,5 +280,55 @@ public class RecordRoomCaseSheetController {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Failed to update case sheet receiving entry."));
         }
+    }
+
+    private void syncStorageLocationToDischargeEntries(
+            String normPrefix, String serialFrom, String serialTo,
+            String ipFrom, String ipTo,
+            String boxNumber, String cupboardNumber, String layerNumber) {
+        try {
+            if (ipFrom != null && !ipFrom.isEmpty()) {
+                jdbcTemplate.update(
+                    "UPDATE discharge_entry SET box_number = ?, cupboard_number = ?, layer_number = ? "
+                    + "WHERE LOWER(TRIM(COALESCE(custom_patient_id, ''))) = LOWER(?)",
+                    boxNumber, cupboardNumber, layerNumber, ipFrom
+                );
+            }
+            if (ipTo != null && !ipTo.isEmpty() && !ipTo.equalsIgnoreCase(ipFrom)) {
+                jdbcTemplate.update(
+                    "UPDATE discharge_entry SET box_number = ?, cupboard_number = ?, layer_number = ? "
+                    + "WHERE LOWER(TRIM(COALESCE(custom_patient_id, ''))) = LOWER(?)",
+                    boxNumber, cupboardNumber, layerNumber, ipTo
+                );
+            }
+            String sfDigits = serialFrom == null ? "" : serialFrom.replaceAll("\\D", "");
+            String stDigits = serialTo == null ? "" : serialTo.replaceAll("\\D", "");
+            if (!sfDigits.isEmpty() && !stDigits.isEmpty()) {
+                long fromN = Long.parseLong(sfDigits);
+                long toN = Long.parseLong(stDigits);
+                long minN = Math.min(fromN, toN);
+                long maxN = Math.max(fromN, toN);
+                List<Map<String, Object>> candidates = jdbcTemplate.queryForList(
+                    "SELECT id, discharge_number FROM discharge_entry "
+                    + "WHERE UPPER(TRIM(COALESCE(discharge_number, ''))) LIKE ?",
+                    normPrefix + "%"
+                );
+                for (Map<String, Object> c : candidates) {
+                    String dn = c.get("discharge_number") != null ? String.valueOf(c.get("discharge_number")).trim().toUpperCase() : "";
+                    if (dn.startsWith(normPrefix)) {
+                        String rest = dn.substring(normPrefix.length()).replaceAll("\\D", "");
+                        if (!rest.isEmpty()) {
+                            long n = Long.parseLong(rest);
+                            if (n >= minN && n <= maxN) {
+                                jdbcTemplate.update(
+                                    "UPDATE discharge_entry SET box_number = ?, cupboard_number = ?, layer_number = ? WHERE id = ?",
+                                    boxNumber, cupboardNumber, layerNumber, ((Number) c.get("id")).longValue()
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
     }
 }

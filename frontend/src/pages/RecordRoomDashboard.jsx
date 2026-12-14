@@ -11,6 +11,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import tnLogo from '../../asserts/tn_logo.jpg';
 import CaseSheetReceivedPanel from '../components/recordroom/CaseSheetReceivedPanel';
+import CaseSheetIssueReturnPanel from '../components/recordroom/CaseSheetIssueReturnPanel';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -1458,6 +1459,7 @@ const RecordRoomDashboard = () => {
     { key: 'CASE_SHEET_RECEIVED', label: 'Patient Case Sheet Received', sub: '(மருத்துவச் சீட்டு பெறுதல்)', icon: BookOpen },
     { key: 'ACKNOWLEDGEMENT', label: 'Acknowledgement Letter', sub: '(ஒப்புதல்கடிதம்)', icon: FileText },
     { key: 'SEARCH', label: 'Search Register', sub: '(பதிவேடு தேடல்)', icon: Search },
+    { key: 'PATIENT_SEARCH', label: 'Patient Search', sub: '(பேஷண்ட் தேடல்)', icon: Users },
     { key: 'REPORTS', label: 'Reports', sub: '(அறிக்கைகள்)', icon: FileSpreadsheet },
     { key: 'MASTERS', label: 'Master Setup', sub: '', icon: Settings },
     { key: 'AUDIT_TRAIL', label: 'Audit Trails', sub: '', icon: Archive },
@@ -1723,7 +1725,15 @@ const RecordRoomDashboard = () => {
 
           {/* NEW: PATIENT CASE SHEET RECEIVED (2 -> 3 -> 4 -> 2 Receiving Data Entry) */}
           {activeTab === 'CASE_SHEET_RECEIVED' && (
-            <CaseSheetReceivedPanel onClose={() => setActiveTab('REGISTER_RECEIVING')} />
+            <CaseSheetReceivedPanel
+              onClose={() => setActiveTab('REGISTER_RECEIVING')}
+              onOpenPatientSearch={() => setActiveTab('PATIENT_SEARCH')}
+            />
+          )}
+
+          {/* PATIENT SEARCH — READ-ONLY PATIENT DETAILS + TEMPORARY ISSUE / RETURN / HISTORY */}
+          {activeTab === 'PATIENT_SEARCH' && (
+            <CaseSheetIssueReturnPanel onClose={() => setActiveTab('REGISTER_RECEIVING')} />
           )}
 
           {/* B – RECORD ROOM DASHBOARD: RECEIVE & RACK ENTRY + REGISTERED RECORDS LIST */}

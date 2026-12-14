@@ -29,7 +29,7 @@ const formatIsoToDmy = (val) => {
   return m ? `${m[3]}-${m[2]}-${m[1]}` : val;
 };
 
-const CaseSheetReceivedPanel = ({ onClose }) => {
+const CaseSheetReceivedPanel = ({ onClose, onOpenPatientSearch }) => {
   const [receivingDate, setReceivingDate] = useState(getTodayIso());
   const [prefixCode, setPrefixCode] = useState('GEN-');
   const [serialFrom, setSerialFrom] = useState('');
@@ -422,9 +422,20 @@ const CaseSheetReceivedPanel = ({ onClose }) => {
             <FileText size={20} />
             <span>Patient Case Sheet Received</span>
           </div>
-          <span style={{ backgroundColor: 'rgba(255,255,255,0.18)', padding: '3px 10px', borderRadius: '999px', fontSize: '0.76rem', fontWeight: 800 }}>
-            Total Records : {receivedList.length}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            {onOpenPatientSearch && (
+              <button
+                type="button"
+                onClick={onOpenPatientSearch}
+                style={{ background: 'linear-gradient(90deg, #6d28d9 0%, #4f46e5 100%)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.45)', borderRadius: '7px', padding: '4px 12px', fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Search size={14} /> Patient Search (Issue / Return)
+              </button>
+            )}
+            <span style={{ backgroundColor: 'rgba(255,255,255,0.18)', padding: '3px 10px', borderRadius: '999px', fontSize: '0.76rem', fontWeight: 800 }}>
+              Total Records : {receivedList.length}
+            </span>
+          </div>
         </div>
 
         <div style={{ padding: '1.1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '14px' }}>

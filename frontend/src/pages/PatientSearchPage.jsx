@@ -708,12 +708,12 @@ const PatientSearchPage = () => {
                   <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>IP Number</th>
                   <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Patient Name</th>
                   <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Age / Gender</th>
-                  <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Relation Name</th>
                   <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Ward</th>
                   <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Admission Date</th>
-                  {isDischargeView && <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Discharge No</th>}
-                  {isDischargeView && <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Discharge Date</th>}
-                  <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Mobile No</th>
+                  <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Discharge Date</th>
+                  <th style={{ padding: '10px 12px', textAlign: 'center', whiteSpace: 'nowrap', backgroundColor: '#facc15', color: '#0f172a', fontWeight: '900' }}>Box No.</th>
+                  <th style={{ padding: '10px 12px', textAlign: 'center', whiteSpace: 'nowrap', backgroundColor: '#facc15', color: '#0f172a', fontWeight: '900' }}>Cupboard No.</th>
+                  <th style={{ padding: '10px 12px', textAlign: 'center', whiteSpace: 'nowrap', backgroundColor: '#facc15', color: '#0f172a', fontWeight: '900' }}>Layer No.</th>
                   <th style={{ padding: '10px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>Status</th>
                   <th style={{ padding: '10px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>Action</th>
                 </tr>
@@ -721,13 +721,13 @@ const PatientSearchPage = () => {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={isDischargeView ? 12 : 10} style={{ padding: '2.5rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
+                    <td colSpan={12} style={{ padding: '2.5rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
                       Loading patient records...
                     </td>
                   </tr>
                 ) : rows.length === 0 ? (
                   <tr>
-                    <td colSpan={isDischargeView ? 12 : 10} style={{ padding: '2.5rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
+                    <td colSpan={12} style={{ padding: '2.5rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
                       No matching patients found. Try another field or search value.
                     </td>
                   </tr>
@@ -752,7 +752,7 @@ const PatientSearchPage = () => {
                         {page * pageSize + idx + 1}
                       </td>
                       <td style={{ padding: '8px 12px', whiteSpace: 'nowrap' }}>
-                        <span style={{ backgroundColor: '#fef9c3', color: '#1d4ed8', fontWeight: '800', fontFamily: 'monospace', fontSize: '0.88rem', padding: '3px 8px', borderRadius: '6px', display: 'inline-block' }}>
+                        <span style={{ backgroundColor: '#fef08a', color: '#1e3a8a', border: '1px solid #facc15', fontWeight: '900', fontFamily: 'monospace', fontSize: '0.9rem', padding: '3px 9px', borderRadius: '6px', display: 'inline-block', letterSpacing: '0.02em' }}>
                           {p.patientId || '—'}
                         </span>
                       </td>
@@ -764,27 +764,23 @@ const PatientSearchPage = () => {
                       <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', color: '#1e293b', fontWeight: '600' }}>
                         {p.age != null && p.age !== '' ? `${p.age} Y` : '—'} / {p.gender || '—'}
                       </td>
-                      <td style={{ padding: '8px 12px', color: '#334155', fontWeight: '500' }}>
-                        {p.motherName || p.relationName || '—'}
-                      </td>
                       <td style={{ padding: '8px 12px', fontWeight: '800', color: '#0f2d5c', whiteSpace: 'nowrap' }}>
                         {p.wardName || '—'}
                       </td>
                       <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', color: '#1e293b', fontWeight: '600' }}>
                         {formatDateDDMMYYYY(p.admissionDate)}
                       </td>
-                      {isDischargeView && (
-                        <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', color: '#7c2d12', fontWeight: '700', fontFamily: 'monospace' }}>
-                          {p.dischargeNumber || '—'}
-                        </td>
-                      )}
-                      {isDischargeView && (
-                        <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', color: '#92400e', fontWeight: '700' }}>
-                          {formatDateDDMMYYYY(p.dischargeDate)}
-                        </td>
-                      )}
                       <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', color: '#1e293b', fontWeight: '600' }}>
-                        {p.mobileNo || '—'}
+                        {p.dischargeDate ? formatDateDDMMYYYY(p.dischargeDate) : '—'}
+                      </td>
+                      <td style={{ padding: '8px 12px', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: '800', color: p.boxNumber ? '#0f172a' : '#94a3b8' }}>
+                        {p.boxNumber || '—'}
+                      </td>
+                      <td style={{ padding: '8px 12px', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: '800', color: p.cupboardNumber ? '#0f172a' : '#94a3b8' }}>
+                        {p.cupboardNumber || '—'}
+                      </td>
+                      <td style={{ padding: '8px 12px', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: '800', color: p.layerNumber ? '#0f172a' : '#94a3b8' }}>
+                        {p.layerNumber || '—'}
                       </td>
                       <td style={{ padding: '8px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                         {getStatusBadge(p)}
@@ -801,22 +797,22 @@ const PatientSearchPage = () => {
                             }
                           }}
                           style={{
-                            backgroundColor: '#1d4ed8',
+                            backgroundColor: '#2563eb',
                             color: '#ffffff',
                             border: 'none',
                             borderRadius: '6px',
-                            padding: '5px 12px',
-                            fontSize: '0.78rem',
-                            fontWeight: '700',
+                            padding: '5px 14px',
+                            fontSize: '0.8rem',
+                            fontWeight: '800',
                             cursor: 'pointer',
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '5px',
-                            boxShadow: '0 1px 3px rgba(29, 78, 216, 0.3)'
+                            boxShadow: '0 1px 3px rgba(37, 99, 235, 0.35)'
                           }}
                         >
                           <Eye size={14} />
-                          <span>View Details</span>
+                          <span>View</span>
                         </button>
                       </td>
                     </tr>
