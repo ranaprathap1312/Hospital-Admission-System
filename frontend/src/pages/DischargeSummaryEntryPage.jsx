@@ -153,6 +153,7 @@ const DischargeSummaryEntryPage = () => {
   const { patientId: routePatientId } = useParams();
   const location = useLocation();
   const initialPatient = location.state?.patient || null;
+  const isViewerOnly = location.pathname.startsWith('/discharge-summary-entry') || Boolean(location.state?.viewerOnly);
 
   const [patient, setPatient] = useState(initialPatient);
   const [loadingPatient, setLoadingPatient] = useState(!initialPatient);
@@ -346,7 +347,7 @@ const DischargeSummaryEntryPage = () => {
     if (found) {
       setPatient(found);
       if (location.pathname.startsWith('/discharge-summary-entry')) {
-        navigate(`/discharge-summary-entry/${encodeURIComponent(found.patientId)}`, { replace: true, state: { patient: found } });
+        navigate(`/discharge-summary-entry/${encodeURIComponent(found.patientId)}`, { replace: true, state: { patient: found, viewerOnly: isViewerOnly } });
       }
     }
   };
@@ -939,6 +940,7 @@ const DischargeSummaryEntryPage = () => {
                 </div>
 
                 {/* CLINICAL SUMMARY REPORT + F2 / F3 + SENTENCE MASTER */}
+                {!isViewerOnly && (
                 <div style={{ border: '1.5px solid #93c5fd', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
                   <div style={{ backgroundColor: '#eff6ff', padding: '6px 10px', borderBottom: '1px solid #bfdbfe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                     <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#0f3b7a' }}>
@@ -1100,6 +1102,7 @@ const DischargeSummaryEntryPage = () => {
                     </div>
                   </div>
                 </div>
+                )}
 
                 {/* Bottom Action Buttons */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'space-between', alignItems: 'center', paddingTop: '4px' }}>
@@ -1111,6 +1114,7 @@ const DischargeSummaryEntryPage = () => {
                     >
                       <RotateCcw size={15} /> Clear
                     </button>
+                    {!isViewerOnly && (
                     <button
                       type="button"
                       onClick={handleSaveDraft}
@@ -1118,6 +1122,7 @@ const DischargeSummaryEntryPage = () => {
                     >
                       <Save size={15} /> Save Draft
                     </button>
+                    )}
                   </div>
 
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -1265,6 +1270,7 @@ const DischargeSummaryEntryPage = () => {
               </div>
 
               {/* Clinical Summary Box */}
+              {!isViewerOnly && (
               <div style={{ border: '1px solid #93c5fd', borderRadius: '6px', overflow: 'hidden', minHeight: '140px', display: 'flex', flexDirection: 'column' }}>
                 <div style={{ backgroundColor: '#eff6ff', padding: '4px 8px', borderBottom: '1px solid #bfdbfe', fontSize: '0.76rem', fontWeight: '900', color: '#0f3b7a' }}>
                   CLINICAL SUMMARY REPORT
@@ -1273,6 +1279,7 @@ const DischargeSummaryEntryPage = () => {
                   {page1Text || 'Enter clinical summary notes in the left panel...'}
                 </div>
               </div>
+              )}
 
               {/* Signatures Footer */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingTop: '14px', borderTop: '1px dashed #cbd5e1', fontSize: '0.72rem', color: '#334155' }}>
@@ -1293,7 +1300,7 @@ const DischargeSummaryEntryPage = () => {
           </div>
 
           {/* PAGE 2 (A4) — Continuation Page */}
-          {page2Text && (
+          {!isViewerOnly && page2Text && (
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
               <div
                 ref={page2Ref}

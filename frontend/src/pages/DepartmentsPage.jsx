@@ -25,7 +25,9 @@ import {
   ArrowRightLeft,
   Home,
   Printer,
-  Search
+  Search,
+  QrCode,
+  X
 } from 'lucide-react';
 import MonthlyDietSheetModal from '../components/diet/MonthlyDietSheetModal';
 import './DepartmentsPage.css';
@@ -60,6 +62,7 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
     os: { pending: 0, completed: 0 },
     jao: { pending: 0, completed: 0 }
   });
+  const [showQrModal, setShowQrModal] = useState(false);
 
   useEffect(() => {
     const fetchStats = async () => {
@@ -508,7 +511,51 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
                 : `${typeof window !== 'undefined' ? window.location.origin : 'https://www.ghvdm.org'}/register-input`;
             const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=6&data=${encodeURIComponent(registerUrl)}`;
             const openRegisterTab = () => window.open('/register-input', '_blank', 'noopener,noreferrer');
+            const handleScanQrModal = (e) => {
+              e.stopPropagation();
+              setShowQrModal(true);
+            };
+            const handlePrintQrCopy = (e) => {
+              e.stopPropagation();
+              const printWin = window.open('', '_blank', 'width=620,height=740');
+              if (!printWin) return;
+              printWin.document.write(`
+                <!DOCTYPE html>
+                <html>
+                  <head>
+                    <title>New Register QR Code - GH Virudhachalam</title>
+                    <style>
+                      body { font-family: Arial, sans-serif; margin: 0; padding: 32px; text-align: center; color: #0f172a; }
+                      .card { max-width: 420px; margin: 0 auto; border: 2px solid #dc2626; border-radius: 14px; padding: 24px; }
+                      h1 { font-size: 18px; margin: 0 0 4px; color: #0f2d5c; }
+                      p.sub { font-size: 13px; margin: 0 0 16px; color: #475569; font-weight: 700; }
+                      .badge { display: inline-block; background: #facc15; color: #dc2626; border: 2px solid #dc2626; border-radius: 8px; padding: 6px 18px; font-weight: 900; font-size: 16px; margin-bottom: 14px; }
+                      img { width: 240px; height: 240px; display: block; margin: 0 auto 14px; }
+                      .link-box { background: #eff6ff; border: 1px solid #93c5fd; border-radius: 8px; padding: 10px; font-size: 14px; font-weight: 800; color: #1d4ed8; word-break: break-all; }
+                    </style>
+                  </head>
+                  <body>
+                    <div class="card">
+                      <h1>GOVERNMENT HOSPITAL, VIRUDHACHALAM</h1>
+                      <p class="sub">CUDDALORE DISTRICT</p>
+                      <div class="badge">New Register – Scan &amp; Open</div>
+                      <img src="${qrSrc}" alt="QR Code" onload="setTimeout(() => window.print(), 200)" />
+                      <div class="link-box">${registerUrl}</div>
+                    </div>
+                  </body>
+                </html>
+              `);
+              printWin.document.close();
+            };
+            const sendLinkToGmail = (e) => {
+              e.stopPropagation();
+              const subject = 'GH Virudhachalam - New Register Entry Link';
+              const body = `Please use the link below to open the New Register Entry page:\n\n${registerUrl}\n\nGovernment Hospital, Virudhachalam`;
+              const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent('rajaji.gh@gmail.com')}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+              window.open(gmailUrl, '_blank', 'noopener,noreferrer');
+            };
             return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
               <aside
                 onClick={openRegisterTab}
                 role="button"
@@ -598,6 +645,180 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
                   </div>
                 </div>
               </aside>
+
+              {/* Three Action Buttons Below QR Code */}
+              <div
+                style={{
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: '12px',
+                  backgroundColor: '#ffffff',
+                  padding: '0.55rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.45rem',
+                  boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)'
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={handleScanQrModal}
+                  title="Open enlarged QR Code to scan and open link"
+                  style={{
+                    width: '100%',
+                    backgroundColor: '#16a34a',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '7px',
+                    padding: '0.5rem 0.65rem',
+                    fontSize: '0.82rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '7px',
+                    boxSizing: 'border-box'
+                  }}
+                >
+                  <QrCode size={16} />
+                  <span>Scan QR Code</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handlePrintQrCopy}
+                  title="Print QR Code and Dashboard link"
+                  style={{
+                    width: '100%',
+                    backgroundColor: '#0369a1',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '7px',
+                    padding: '0.5rem 0.65rem',
+                    fontSize: '0.82rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '7px',
+                    boxSizing: 'border-box'
+                  }}
+                >
+                  <Printer size={16} />
+                  <span>Print Copy</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={sendLinkToGmail}
+                  title="Send Dashboard URL to rajaji.gh@gmail.com via Gmail"
+                  style={{
+                    width: '100%',
+                    backgroundColor: '#dc2626',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '7px',
+                    padding: '0.5rem 0.65rem',
+                    fontSize: '0.82rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '7px',
+                    boxSizing: 'border-box'
+                  }}
+                >
+                  <Mail size={16} />
+                  <span>Send Link to Gmail</span>
+                </button>
+              </div>
+
+              {showQrModal && (
+                <div
+                  onClick={() => setShowQrModal(false)}
+                  style={{
+                    position: 'fixed',
+                    inset: 0,
+                    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+                    zIndex: 9999,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '1rem'
+                  }}
+                >
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      backgroundColor: '#ffffff',
+                      borderRadius: '14px',
+                      border: '2px solid #16a34a',
+                      padding: '1.25rem',
+                      maxWidth: '360px',
+                      width: '100%',
+                      textAlign: 'center',
+                      boxShadow: '0 20px 45px rgba(0,0,0,0.28)',
+                      position: 'relative'
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setShowQrModal(false)}
+                      aria-label="Close QR Modal"
+                      style={{
+                        position: 'absolute',
+                        top: '10px',
+                        right: '10px',
+                        backgroundColor: '#f1f5f9',
+                        border: 'none',
+                        borderRadius: '50%',
+                        width: '30px',
+                        height: '30px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        color: '#334155'
+                      }}
+                    >
+                      <X size={16} />
+                    </button>
+                    <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#0f2d5c', marginBottom: '0.25rem' }}>
+                      Scan QR Code
+                    </div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '0.85rem' }}>
+                      Scan with mobile camera to open New Register
+                    </div>
+                    <img
+                      src={`https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=8&data=${encodeURIComponent(registerUrl)}`}
+                      alt="Large QR Code"
+                      style={{ width: '240px', height: '240px', margin: '0 auto 0.85rem', display: 'block', borderRadius: '8px', border: '1px solid #e2e8f0' }}
+                    />
+                    <a
+                      href={registerUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        display: 'block',
+                        backgroundColor: '#eff6ff',
+                        border: '1px solid #93c5fd',
+                        borderRadius: '8px',
+                        padding: '0.5rem 0.75rem',
+                        color: '#1d4ed8',
+                        fontWeight: 800,
+                        fontSize: '0.82rem',
+                        textDecoration: 'none',
+                        wordBreak: 'break-all'
+                      }}
+                    >
+                      {registerUrl}
+                    </a>
+                  </div>
+                </div>
+              )}
+              </div>
             );
           })()}
           </div>

@@ -739,7 +739,7 @@ const PatientSearchPage = () => {
                         if (isDischargeView) {
                           openDischargeDetailsPopup(p);
                         } else {
-                          navigate(`/discharge-summary-entry/${encodeURIComponent(p.patientId || '')}`, { state: { patient: p } });
+                          navigate(`/discharge-summary-entry/${encodeURIComponent(p.patientId || '')}`, { state: { patient: p, viewerOnly: true } });
                         }
                       }}
                       style={{
@@ -793,7 +793,7 @@ const PatientSearchPage = () => {
                             if (isDischargeView) {
                               openDischargeDetailsPopup(p);
                             } else {
-                              navigate(`/discharge-summary-entry/${encodeURIComponent(p.patientId || '')}`, { state: { patient: p } });
+                              navigate(`/discharge-summary-entry/${encodeURIComponent(p.patientId || '')}`, { state: { patient: p, viewerOnly: true } });
                             }
                           }}
                           style={{
