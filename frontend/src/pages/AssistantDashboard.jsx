@@ -8627,6 +8627,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               {assistantType !== 'RC' && (
                 <CompanyWiseBillReportModal
                   dashboardMode="B1_ASSISTANT"
+                  dashboardTitle={
+                    isB1Dashboard
+                      ? 'B1 (Assistant-1) Dashboard'
+                      : assistantType === 'CMCHIS' || assistantType === 'A4'
+                      ? 'CMCHIS (Assistant-4) Dashboard'
+                      : `${assistantType} Dashboard`
+                  }
                   receivedBills={bills}
                   processingBills={[...(bills || []), ...(forwardedBills || [])]}
                   completedBills={paidBills}

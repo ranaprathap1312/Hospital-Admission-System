@@ -4,7 +4,13 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { FileText, FileSpreadsheet, Eye, Download, X, Building2, Calendar, Filter, CheckCircle2 } from 'lucide-react';
 import { fetchMasterCompanies, getInitialMasterCompanies } from '../utils/companyMasterIntegration';
-import { exportStandardBillsToExcel, exportStandardBillsToPDF } from '../utils/billExportUtils';
+import {
+  exportStandardBillsToExcel,
+  exportStandardBillsToPDF,
+  exportDateWiseCompanyPendingBillsExcel,
+  filterPendingBillsByRegisteredDate,
+  getTodayLocalYmd,
+} from '../utils/billExportUtils';
 
 function extractCleanCompanyName(bill) {
   if (!bill) return 'UNKNOWN COMPANY';
@@ -194,6 +200,7 @@ export function buildCompanyWiseGroupedData(billsList = [], masterCompanies = []
 
 export default function CompanyWiseBillReportModal({
   dashboardMode = 'BILLING_ENTRY', // 'BILLING_ENTRY' | 'B1_ASSISTANT'
+  dashboardTitle = '',
   pendingBills = [],
   forwardedBills = [],
   allBills = [],
@@ -203,6 +210,11 @@ export default function CompanyWiseBillReportModal({
   compactLabels = false
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [showDateWiseExcelModal, setShowDateWiseExcelModal] = useState(false);
+  const [dwDateMode, setDwDateMode] = useState('TODAY'); // 'TODAY' | 'RANGE'
+  const [dwFromDate, setDwFromDate] = useState(() => getTodayLocalYmd());
+  const [dwToDate, setDwToDate] = useState(() => getTodayLocalYmd());
+  const [dwExporting, setDwExporting] = useState(false);
   const [reportType, setReportType] = useState(
     dashboardMode === 'B1_ASSISTANT' ? 'RECEIVED' : 'PENDING'
   );
@@ -686,6 +698,30 @@ export default function CompanyWiseBillReportModal({
 
         <button
           type="button"
+          onClick={() => setShowDateWiseExcelModal(true)}
+          title="New: Date-wise & Company-wise Pending Bills Excel (Today / From–To by Bill Registered Date)"
+          style={{
+            backgroundColor: '#0f766e',
+            color: '#ffffff',
+            border: '1px solid #115e59',
+            borderRadius: '6px',
+            padding: compactLabels ? '0.32rem 0.62rem' : '0.38rem 0.75rem',
+            fontSize: '0.78rem',
+            fontWeight: 800,
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.3rem',
+            whiteSpace: 'nowrap',
+            boxShadow: '0 1px 3px rgba(15, 118, 110, 0.25)'
+          }}
+        >
+          <Calendar size={14} />
+          <span>{compactLabels ? 'Date-wise Excel' : 'Date-wise Pending Excel'}</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => handleDownloadPdf(true, 'ABSTRACT')}
           title="Download Company-wise Abstract Report (PDF)"
           style={{
@@ -710,6 +746,189 @@ export default function CompanyWiseBillReportModal({
       </div>
 
       {/* Interactive Report & Company-wise Abstract Modal */}
+      {showDateWiseExcelModal && (() => {
+        // Strict Dashboard Isolation: ONLY own module pending bills
+        const ownPendingSource = dashboardMode === 'B1_ASSISTANT' ? receivedBills : pendingBills;
+        const resolvedDashLabel =
+          dashboardTitle || (dashboardMode === 'B1_ASSISTANT' ? 'B1 (Assistant-1) Dashboard' : 'Billing Entry Dashboard');
+        const filenamePrefix = resolvedDashLabel.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
+        const matchedCount = filterPendingBillsByRegisteredDate(ownPendingSource, {
+          dateMode: dwDateMode,
+          fromDate: dwFromDate,
+          toDate: dwToDate,
+        }).length;
+
+        return (
+          <div
+            onClick={() => setShowDateWiseExcelModal(false)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(15, 23, 42, 0.6)',
+              zIndex: 10040,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '1rem'
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                backgroundColor: '#ffffff',
+                borderRadius: '12px',
+                border: '2px solid #0f766e',
+                maxWidth: '480px',
+                width: '100%',
+                padding: '1.15rem 1.25rem',
+                boxShadow: '0 20px 45px rgba(15, 23, 42, 0.28)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.85rem'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.6rem' }}>
+                <div>
+                  <div style={{ fontSize: '1rem', fontWeight: 900, color: '#0f2d5c' }}>
+                    Date-wise &amp; Company-wise Pending Bills Excel
+                  </div>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0f766e' }}>
+                    {resolvedDashLabel} • Bill Registered Date Filter
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowDateWiseExcelModal(false)}
+                  style={{ backgroundColor: '#f1f5f9', border: 'none', borderRadius: '6px', padding: '5px', cursor: 'pointer' }}
+                >
+                  <X size={17} />
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.6rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setDwDateMode('TODAY')}
+                  style={{
+                    flex: 1,
+                    padding: '0.55rem 0.75rem',
+                    borderRadius: '8px',
+                    border: dwDateMode === 'TODAY' ? '2px solid #0f766e' : '1px solid #cbd5e1',
+                    backgroundColor: dwDateMode === 'TODAY' ? '#ccfbf1' : '#ffffff',
+                    color: '#0f172a',
+                    fontWeight: 800,
+                    fontSize: '0.82rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Today Date ({getTodayLocalYmd().split('-').reverse().join('/')})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDwDateMode('RANGE')}
+                  style={{
+                    flex: 1,
+                    padding: '0.55rem 0.75rem',
+                    borderRadius: '8px',
+                    border: dwDateMode === 'RANGE' ? '2px solid #0f766e' : '1px solid #cbd5e1',
+                    backgroundColor: dwDateMode === 'RANGE' ? '#ccfbf1' : '#ffffff',
+                    color: '#0f172a',
+                    fontWeight: 800,
+                    fontSize: '0.82rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  From Date – To Date
+                </button>
+              </div>
+
+              {dwDateMode === 'RANGE' && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 800, color: '#334155', marginBottom: '3px' }}>
+                      From Date (Registered)
+                    </label>
+                    <input
+                      type="date"
+                      value={dwFromDate}
+                      onChange={(e) => setDwFromDate(e.target.value)}
+                      style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '6px', border: '1.5px solid #94a3b8', fontWeight: 700, boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 800, color: '#334155', marginBottom: '3px' }}>
+                      To Date (Registered)
+                    </label>
+                    <input
+                      type="date"
+                      value={dwToDate}
+                      onChange={(e) => setDwToDate(e.target.value)}
+                      style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '6px', border: '1.5px solid #94a3b8', fontWeight: 700, boxSizing: 'border-box' }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '0.65rem 0.85rem', fontSize: '0.78rem', color: '#1e293b' }}>
+                <div>
+                  <strong>Matching Pending Bills:</strong>{' '}
+                  <span style={{ color: matchedCount > 0 ? '#15803d' : '#dc2626', fontWeight: 900, fontSize: '0.9rem' }}>
+                    {matchedCount}
+                  </span>
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: '3px' }}>
+                  Grouping: Company-wise • Order: Days Pending (High → Low), then Bill Number (Asc) • Same Supplier-wise Excel Format
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowDateWiseExcelModal(false)}
+                  style={{ padding: '0.5rem 1rem', borderRadius: '7px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={dwExporting || matchedCount === 0}
+                  onClick={async () => {
+                    setDwExporting(true);
+                    try {
+                      await exportDateWiseCompanyPendingBillsExcel(ownPendingSource, {
+                        dateMode: dwDateMode,
+                        fromDate: dwFromDate,
+                        toDate: dwToDate,
+                        dashboardLabel: resolvedDashLabel,
+                        filenamePrefix,
+                      });
+                      setShowDateWiseExcelModal(false);
+                    } finally {
+                      setDwExporting(false);
+                    }
+                  }}
+                  style={{
+                    padding: '0.5rem 1.15rem',
+                    borderRadius: '7px',
+                    border: 'none',
+                    backgroundColor: matchedCount === 0 ? '#94a3b8' : '#0f766e',
+                    color: '#ffffff',
+                    fontWeight: 800,
+                    cursor: matchedCount === 0 ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <FileSpreadsheet size={15} />
+                  <span>{dwExporting ? 'Exporting...' : 'Download Date-wise Excel'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {isOpen && (
         <div
           style={{

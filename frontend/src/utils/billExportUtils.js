@@ -135,6 +135,82 @@ export const compareBillsByPendingDaysAndInvoice = (a, b) => {
 };
 
 /**
+ * Normalizes a bill date string (DD/MM/YYYY, DD-MM-YYYY, YYYY-MM-DD, ISO) to YYYY-MM-DD
+ * without timezone drift. Returns '' if invalid.
+ */
+export const normalizeBillDateToYmd = (raw) => {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  if (!s) return '';
+  const dmy = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) {
+    return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+  }
+  const dt = new Date(s);
+  if (isNaN(dt.getTime())) return '';
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+export const getTodayLocalYmd = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
+/**
+ * Strict Bill Registered Date Filter for Pending Bills:
+ * - Uses ONLY Bill Registered Date (brDate / receivedDate / billRegisterDate)
+ * - Excludes Paid/Closed bills and bills missing a valid Registered Date
+ */
+export const filterPendingBillsByRegisteredDate = (billsList, { dateMode = 'TODAY', fromDate = '', toDate = '' } = {}) => {
+  const list = Array.isArray(billsList) ? billsList : [];
+  const todayYmd = getTodayLocalYmd();
+  const fromYmd = dateMode === 'TODAY' ? todayYmd : normalizeBillDateToYmd(fromDate);
+  const toYmd = dateMode === 'TODAY' ? todayYmd : normalizeBillDateToYmd(toDate || fromDate);
+
+  return list.filter((b) => {
+    if (!b) return false;
+    const isPaid =
+      String(b.pendingPaid || '').toLowerCase() === 'paid' ||
+      String(b.status || '').toUpperCase() === 'PAID_CLOSED';
+    if (isPaid) return false;
+
+    const regYmd = normalizeBillDateToYmd(b.brDate || b.receivedDate || b.billRegisterDate);
+    if (!regYmd) return false;
+    if (fromYmd && regYmd < fromYmd) return false;
+    if (toYmd && regYmd > toYmd) return false;
+    return true;
+  });
+};
+
+/**
+ * Date-wise & Company-wise Pending Bills Comparator:
+ * 1. Number of Days Pending DESC (Maximum to Minimum)
+ * 2. Bill Number ASC (Natural Numeric: e.g. 2026-100 before 2026-101)
+ * 3. Invoice Number ASC (Natural Numeric)
+ */
+export const compareBillsByDaysPendingDescThenBillNoAsc = (a, b) => {
+  const daysA = calculateNoOfDays(a);
+  const daysB = calculateNoOfDays(b);
+  if (daysB !== daysA) return daysB - daysA;
+
+  const brA = String(a?.billRegisterNo || a?.billRegisterNumber || a?.invoiceNo || a?.invoiceNumber || '').trim();
+  const brB = String(b?.billRegisterNo || b?.billRegisterNumber || b?.invoiceNo || b?.invoiceNumber || '').trim();
+  const cmpBr = brA.localeCompare(brB, undefined, { numeric: true, sensitivity: 'base' });
+  if (cmpBr !== 0) return cmpBr;
+
+  const invA = String(a?.invoiceNo || a?.invoiceNumber || '').trim();
+  const invB = String(b?.invoiceNo || b?.invoiceNumber || '').trim();
+  return invA.localeCompare(invB, undefined, { numeric: true, sensitivity: 'base' });
+};
+
+/**
  * Sorts bills by company, company with pending days descending, batch, date, or amount
  */
 export const sortBillsList = (billsList, sortBy = 'company_pending_days') => {
@@ -432,24 +508,26 @@ export const prepareCompanyAbstract = (billsList, options = {}) => {
 export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Report.xlsx', sheetName = 'Detailed_Bills', options = {}) => {
   let bills = Array.isArray(billsList) ? [...billsList] : [];
 
-  // BR Date Filter integration
-  if (options.brDate) {
-    const target = String(options.brDate).trim();
-    bills = bills.filter(b => {
-      const bd = String(b.brDate || b.receivedDate || '').trim();
-      return bd === target || formatDateOnly(bd) === formatDateOnly(target);
-    });
-  } else if (options.fromDate || options.toDate) {
-    const f = options.fromDate ? new Date(options.fromDate) : null;
-    const t = options.toDate ? new Date(options.toDate) : null;
-    bills = bills.filter(b => {
-      const raw = b.brDate || b.receivedDate || b.invoiceDate;
-      const d = raw ? new Date(raw) : null;
-      if (!d || isNaN(d.getTime())) return true;
-      if (f && d < f) return false;
-      if (t && d > t) return false;
-      return true;
-    });
+  // BR Date Filter integration (unless caller already filtered by Registered Date)
+  if (!options.skipDefaultDateFilter) {
+    if (options.brDate) {
+      const target = String(options.brDate).trim();
+      bills = bills.filter(b => {
+        const bd = String(b.brDate || b.receivedDate || '').trim();
+        return bd === target || formatDateOnly(bd) === formatDateOnly(target);
+      });
+    } else if (options.fromDate || options.toDate) {
+      const f = options.fromDate ? new Date(options.fromDate) : null;
+      const t = options.toDate ? new Date(options.toDate) : null;
+      bills = bills.filter(b => {
+        const raw = b.brDate || b.receivedDate || b.invoiceDate;
+        const d = raw ? new Date(raw) : null;
+        if (!d || isNaN(d.getTime())) return true;
+        if (f && d < f) return false;
+        if (t && d > t) return false;
+        return true;
+      });
+    }
   }
 
   // Deduplicate unless explicitly bypassed
@@ -467,9 +545,12 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
     supplierGroups.get(baseComp).push(b);
   });
 
-  // Uniform Sorting: number_of_days_pending DESC, invoice_number ASC (Natural Numeric), bill_register_number ASC (Natural Numeric) — NO Received Date/Time
+  // Uniform Sorting: number_of_days_pending DESC, invoice_number ASC / bill_register_number ASC
+  const activeSortFn = typeof options.sortComparator === 'function'
+    ? options.sortComparator
+    : compareBillsByPendingDaysAndInvoice;
   supplierGroups.forEach((groupBills) => {
-    groupBills.sort(compareBillsByPendingDaysAndInvoice);
+    groupBills.sort(activeSortFn);
   });
 
   // Sort suppliers by highest pending days descending, then alphabetical
@@ -517,13 +598,14 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
   titleRow1.getCell(1).font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FF000000' } };
   titleRow1.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
 
-  const titleRow2 = ws.addRow(['Supplier-wise Invoice Details', '', '', '', '', '', '']);
+  const titleRow2 = ws.addRow([options.reportTitle || 'Supplier-wise Invoice Details', '', '', '', '', '', '']);
   ws.mergeCells(titleRow2.number, 1, titleRow2.number, 7);
   titleRow2.height = 20;
   titleRow2.getCell(1).font = { name: 'Arial', size: 12, bold: true, color: { argb: 'FF000000' } };
   titleRow2.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
 
-  const titleRow3 = ws.addRow([`Generated Date: ${new Date().toLocaleDateString('en-IN')}  |  Total Bills: ${cleanBills.length}`, '', '', '', '', '', '']);
+  const defaultMeta = `Generated Date: ${new Date().toLocaleDateString('en-IN')}  |  Total Bills: ${cleanBills.length}`;
+  const titleRow3 = ws.addRow([options.subtitle ? `${options.subtitle}  |  Total Bills: ${cleanBills.length}` : defaultMeta, '', '', '', '', '', '']);
   ws.mergeCells(titleRow3.number, 1, titleRow3.number, 7);
   titleRow3.height = 18;
   titleRow3.getCell(1).font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF000000' } };
@@ -683,6 +765,51 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
 };
 
 /**
+ * Date-wise & Company-wise Pending Bills Excel Download (Exact same Supplier-wise Invoice Details layout)
+ * - Strictly filters by Bill Registered Date (Today or From-To)
+ * - Groups by Company; sorts within each Company by Days Pending DESC, then Bill Number ASC
+ */
+export const exportDateWiseCompanyPendingBillsExcel = async (
+  billsList,
+  {
+    dateMode = 'TODAY',
+    fromDate = '',
+    toDate = '',
+    dashboardLabel = 'Dashboard',
+    filenamePrefix = 'GHVDM',
+  } = {}
+) => {
+  const filtered = filterPendingBillsByRegisteredDate(billsList, { dateMode, fromDate, toDate });
+  const todayYmd = getTodayLocalYmd();
+  const fmtDmy = (ymd) => {
+    const p = String(ymd || '').split('-');
+    return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : ymd;
+  };
+  const periodText =
+    dateMode === 'TODAY'
+      ? `Bill Registered Date: ${fmtDmy(todayYmd)} (Today)`
+      : `Bill Registered Date: ${fmtDmy(fromDate)} to ${fmtDmy(toDate || fromDate)}`;
+
+  const safeTag =
+    dateMode === 'TODAY'
+      ? todayYmd
+      : `${fromDate || todayYmd}_to_${toDate || fromDate || todayYmd}`;
+
+  await exportStandardBillsToExcel(
+    filtered,
+    `${filenamePrefix}_DateWise_Company_Pending_Bills_${safeTag}.xlsx`,
+    'DateWise_Pending_Bills',
+    {
+      skipDefaultDateFilter: true,
+      sortComparator: compareBillsByDaysPendingDescThenBillNoAsc,
+      reportTitle: `Supplier-wise Invoice Details (${dashboardLabel})`,
+      subtitle: periodText,
+    }
+  );
+  return filtered.length;
+};
+
+/**
  * Exports to PDF (.pdf) with Supplier-wise Grouping and Standard Report Format:
  * - Font: Arial, Font Size 15 for header
  * - Paper Size: A4, Page Orientation: Portrait
@@ -696,24 +823,26 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
 export const exportStandardBillsToPDF = (billsList, title = 'Supplier-wise Invoice Details', filename = 'Bills_Report.pdf', options = {}) => {
   let bills = Array.isArray(billsList) ? [...billsList] : [];
 
-  // BR Date Filter integration
-  if (options.brDate) {
-    const target = String(options.brDate).trim();
-    bills = bills.filter(b => {
-      const bd = String(b.brDate || b.receivedDate || '').trim();
-      return bd === target || formatDateOnly(bd) === formatDateOnly(target);
-    });
-  } else if (options.fromDate || options.toDate) {
-    const f = options.fromDate ? new Date(options.fromDate) : null;
-    const t = options.toDate ? new Date(options.toDate) : null;
-    bills = bills.filter(b => {
-      const raw = b.brDate || b.receivedDate || b.invoiceDate;
-      const d = raw ? new Date(raw) : null;
-      if (!d || isNaN(d.getTime())) return true;
-      if (f && d < f) return false;
-      if (t && d > t) return false;
-      return true;
-    });
+  // BR Date Filter integration (unless caller already filtered by Registered Date)
+  if (!options.skipDefaultDateFilter) {
+    if (options.brDate) {
+      const target = String(options.brDate).trim();
+      bills = bills.filter(b => {
+        const bd = String(b.brDate || b.receivedDate || '').trim();
+        return bd === target || formatDateOnly(bd) === formatDateOnly(target);
+      });
+    } else if (options.fromDate || options.toDate) {
+      const f = options.fromDate ? new Date(options.fromDate) : null;
+      const t = options.toDate ? new Date(options.toDate) : null;
+      bills = bills.filter(b => {
+        const raw = b.brDate || b.receivedDate || b.invoiceDate;
+        const d = raw ? new Date(raw) : null;
+        if (!d || isNaN(d.getTime())) return true;
+        if (f && d < f) return false;
+        if (t && d > t) return false;
+        return true;
+      });
+    }
   }
 
   const cleanBills = options.allowDuplicates ? bills : deduplicateBillsList(bills);
@@ -730,9 +859,12 @@ export const exportStandardBillsToPDF = (billsList, title = 'Supplier-wise Invoi
     supplierGroups.get(baseComp).push(b);
   });
 
-  // Uniform Sorting: number_of_days_pending DESC, invoice_number ASC (Natural Numeric), bill_register_number ASC (Natural Numeric) — NO Received Date/Time
+  // Uniform Sorting: number_of_days_pending DESC, invoice_number ASC / bill_register_number ASC
+  const activeSortFn = typeof options.sortComparator === 'function'
+    ? options.sortComparator
+    : compareBillsByPendingDaysAndInvoice;
   supplierGroups.forEach((groupBills) => {
-    groupBills.sort(compareBillsByPendingDaysAndInvoice);
+    groupBills.sort(activeSortFn);
   });
 
   // Sort suppliers by highest pending days descending, then alphabetical
