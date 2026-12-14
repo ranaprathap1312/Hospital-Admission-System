@@ -15,6 +15,7 @@ import {
   Settings, 
   Power, 
   LogOut, 
+  ArrowLeft,
   CheckCircle2, 
   Activity, 
   Users, 
@@ -6297,26 +6298,90 @@ const isPatientActive = (p) => {
           </a>
         </nav>
         <div className="sidebar-footer">
-          <button 
-            type="button" 
-            onClick={() => {
-              [
-                'userRole', 'adminUsername', 'patientIdEditEnabled', 'token', 'adminToken', 'jwtToken',
-                'dischargeTypeAuthorityUnlocked', 'ghvdm_discharge_date_otp_session_v1'
-              ].forEach(k => {
-                try { localStorage.removeItem(k); } catch (e) {}
-                try { sessionStorage.removeItem(k); } catch (e) {}
-              });
-              try { sessionStorage.clear(); } catch (e) {}
-              navigate('/');
-            }} 
-            className="nav-item text-danger" 
-            style={{ background: 'none', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.75rem' }}
-          >
-            <Power size={20} /> Logout
-          </button>
         </div>
       </aside>
+
+      {/* Top-Right Parallel Action Bar: [Back] [Logout] immediately left of Close (✕) */}
+      <div
+        className="no-print"
+        style={{
+          position: 'fixed',
+          top: '10px',
+          right: '58px',
+          zIndex: 99997,
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '8px',
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            if (window.history.length > 2) {
+              navigate(-1);
+            } else {
+              navigate('/departments');
+            }
+          }}
+          title="Back"
+          style={{
+            height: '38px',
+            padding: '0 14px',
+            borderRadius: '6px',
+            border: '2px solid #ffffff',
+            backgroundColor: '#1e3a8a',
+            color: '#ffffff',
+            fontWeight: 800,
+            fontSize: '0.84rem',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '6px',
+            cursor: 'pointer',
+            boxShadow: '0 2px 8px rgba(15, 23, 42, 0.3)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <ArrowLeft size={16} />
+          <span>Back</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            [
+              'userRole', 'adminUsername', 'patientIdEditEnabled', 'token', 'adminToken', 'jwtToken',
+              'dischargeTypeAuthorityUnlocked', 'ghvdm_discharge_date_otp_session_v1'
+            ].forEach(k => {
+              try { localStorage.removeItem(k); } catch (e) {}
+              try { sessionStorage.removeItem(k); } catch (e) {}
+            });
+            try { sessionStorage.clear(); } catch (e) {}
+            navigate('/');
+          }}
+          title="Logout"
+          style={{
+            height: '38px',
+            padding: '0 14px',
+            borderRadius: '6px',
+            border: '2px solid #ffffff',
+            backgroundColor: '#dc2626',
+            color: '#ffffff',
+            fontWeight: 800,
+            fontSize: '0.84rem',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '6px',
+            cursor: 'pointer',
+            boxShadow: '0 2px 8px rgba(185, 28, 28, 0.35)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <Power size={16} />
+          <span>Logout</span>
+        </button>
+      </div>
 
       {/* Main Content */}
       <main className={`main-content ${isSidebarOpen ? 'sidebar-open' : ''} ${activeTab === 'ADMISSION' ? 'main-content-admission-override' : ''} ${activeTab === 'ADMISSION' && viewMode === 'FORM' ? 'admission-active' : ''}`}>
