@@ -1,0 +1,264 @@
+import crypto from 'node:crypto';
+import pg from 'pg';
+import { sendGmailWithFallback } from './send-vendor-otp.js';
+
+const { Pool } = pg;
+
+const FIXED_LETTERS_EMAIL = 'Rajaji.gvChat@gmail.com';
+const OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
+const SERVER_SECRET =
+  process.env.OTP_HMAC_SECRET ||
+  `ghvdm-letters-otp-secret-${(process.env.SMTP_PASS || 'qmphqclvcmlevoww').replace(/\s+/g, '')}`;
+
+const RAW_DATABASE_URL =
+  process.env.DATABASE_URL ||
+  process.env.SPRING_DATASOURCE_URL?.replace(/^jdbc:/, '') ||
+  'postgresql://hospital_project_vdm_user:qvUVR9miapMAn3W7d89Uzb702bYzm1dm@dpg-dc9rppojo6nc739dj06g-a.oregon-postgres.render.com:5432/hospital_project_vdm';
+
+const DATABASE_URL = RAW_DATABASE_URL.replace(/([?&])sslmode=[^&]*(&|$)/gi, (match, p1, p2) =>
+  p1 === '?' && p2 === '&' ? '?' : p2 ? p1 : ''
+).replace(/[?&]$/, '');
+
+let pool;
+function getPool() {
+  if (!pool) {
+    pool = new Pool({
+      connectionString: DATABASE_URL,
+      ssl: process.env.DB_SSL === 'false' ? false : { rejectUnauthorized: false },
+      max: 5,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 15000,
+    });
+  }
+  return pool;
+}
+
+let schemaReady = false;
+async function ensureLettersSchema(db) {
+  if (schemaReady) return;
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS ghvdm_model_letters (
+      id BIGSERIAL PRIMARY KEY,
+      model_type VARCHAR(30) NOT NULL DEFAULT 'MODEL_1',
+      dispatch_mode VARCHAR(80) DEFAULT '',
+      ref_no VARCHAR(160) DEFAULT '',
+      letter_date VARCHAR(40) DEFAULT '',
+      department VARCHAR(120) DEFAULT '',
+      subject_summary TEXT DEFAULT '',
+      payload_json TEXT NOT NULL,
+      created_by VARCHAR(200) DEFAULT 'Rajaji.gvChat@gmail.com',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_ghvdm_model_letters_created ON ghvdm_model_letters(created_at DESC);`);
+  schemaReady = true;
+}
+
+function generateFourDigitOtp() {
+  let code = String(crypto.randomInt(1000, 10000));
+  if (code === '0000' || code === '1234' || code === '1111') code = '4829';
+  return code;
+}
+
+function computeOtpHash(otpCode, salt, email, expiresAt) {
+  const payload = `${String(otpCode).trim()}:${salt}:${String(email).trim().toLowerCase()}:${expiresAt}`;
+  return crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
+}
+
+function computeChallengeHmac(otpHash, salt, email, expiresAt) {
+  const data = `LETTERS_OTP:${otpHash}:${salt}:${String(email).trim().toLowerCase()}:${expiresAt}`;
+  return crypto.createHmac('sha256', SERVER_SECRET).update(data, 'utf8').digest('hex');
+}
+
+function issueLettersJwt(email) {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(
+    JSON.stringify({
+      sub: email,
+      role: 'LETTERS_ADMIN',
+      exp: Math.floor(Date.now() / 1000) + 86400 * 7,
+    })
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', SERVER_SECRET).update(`${header}.${payload}`).digest('base64url');
+  return `${header}.${payload}.${sig}`;
+}
+
+export default async function handleLettersOtp(req, res) {
+  const action = String(req.query?.action || '').trim().toLowerCase();
+  const method = req.method || 'GET';
+
+  // 1. POST /api/letters-otp/send — Send 4-digit OTP to fixed email Rajaji.gvChat@gmail.com
+  if (action === 'send' && method === 'POST') {
+    const email = FIXED_LETTERS_EMAIL;
+    const otpCode = generateFourDigitOtp();
+    const salt = crypto.randomBytes(16).toString('hex');
+    const expiresAt = Date.now() + OTP_EXPIRY_MS;
+    const otpHash = computeOtpHash(otpCode, salt, email, expiresAt);
+    const hmac = computeChallengeHmac(otpHash, salt, email, expiresAt);
+
+    const subject = `GH Virudhachalam Letters Login OTP: ${otpCode}`;
+    const textBody = [
+      'GOVERNMENT HOSPITAL, VIRUDHACHALAM',
+      'Hospital Letters Management System',
+      '',
+      `Your 4-digit Login OTP is: ${otpCode}`,
+      '',
+      'This OTP is valid for 5 minutes.',
+      'Do not share this OTP with anyone.',
+    ].join('\n');
+
+    const htmlBody = `
+      <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden;">
+        <div style="background: #0f2d5c; color: #ffffff; padding: 14px 18px; text-align: center;">
+          <h2 style="margin: 0; font-size: 16px;">GOVERNMENT HOSPITAL, VIRUDHACHALAM</h2>
+          <div style="font-size: 12px; color: #bfdbfe;">Hospital Letters Management System</div>
+        </div>
+        <div style="padding: 20px; text-align: center; color: #0f172a;">
+          <p style="margin: 0 0 12px; font-size: 14px;">Your 4-digit OTP for Letters Login (<strong>${email}</strong>):</p>
+          <div style="display: inline-block; background: #eff6ff; border: 2px solid #1d4ed8; border-radius: 8px; padding: 10px 24px; font-size: 28px; font-weight: 900; letter-spacing: 8px; color: #1e3a8a;">
+            ${otpCode}
+          </div>
+          <p style="margin: 14px 0 0; font-size: 12px; color: #64748b;">Valid for 5 minutes only.</p>
+        </div>
+      </div>
+    `;
+
+    try {
+      await sendGmailWithFallback({
+        to: email,
+        subject,
+        textBody,
+        htmlBody,
+      });
+      return res.status(200).json({
+        success: true,
+        email,
+        expiresAt,
+        challenge: { otpHash, salt, expiresAt, hmac },
+        message: `4-digit OTP sent to ${email} (valid for 5 minutes).`,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        error: err.message || 'Failed to send OTP email.',
+      });
+    }
+  }
+
+  // 2. POST /api/letters-otp/verify — Verify 4-digit OTP & return session token
+  if (action === 'verify' && method === 'POST') {
+    const body = req.body || {};
+    const enteredOtp = String(body.otp || '').trim();
+    const challenge = body.challenge || {};
+    const { otpHash, salt, expiresAt, hmac } = challenge;
+
+    if (!/^\d{4}$/.test(enteredOtp)) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid 4-digit OTP.' });
+    }
+    if (!otpHash || !salt || !expiresAt || !hmac) {
+      return res.status(400).json({ success: false, error: 'OTP session missing. Please click Send OTP first.' });
+    }
+    if (Date.now() > Number(expiresAt)) {
+      return res.status(401).json({ success: false, error: 'OTP expired (5 minutes limit exceeded). Please Resend OTP.' });
+    }
+
+    const expectedHmac = computeChallengeHmac(otpHash, salt, FIXED_LETTERS_EMAIL, expiresAt);
+    if (expectedHmac !== hmac) {
+      return res.status(401).json({ success: false, error: 'Invalid OTP challenge signature.' });
+    }
+
+    const actualHash = computeOtpHash(enteredOtp, salt, FIXED_LETTERS_EMAIL, expiresAt);
+    if (actualHash !== otpHash) {
+      return res.status(401).json({ success: false, error: 'Incorrect 4-digit OTP. Please try again.' });
+    }
+
+    const token = issueLettersJwt(FIXED_LETTERS_EMAIL);
+    return res.status(200).json({
+      success: true,
+      token,
+      username: FIXED_LETTERS_EMAIL,
+      message: 'OTP verified successfully.',
+    });
+  }
+
+  // 3. Letters Persistence (/api/letters-otp/letters)
+  if (action === 'letters') {
+    const db = getPool();
+    await ensureLettersSchema(db);
+
+    if (method === 'GET') {
+      const listRes = await db.query(
+        `SELECT id, model_type, dispatch_mode, ref_no, letter_date, department, subject_summary, payload_json, created_by, created_at, updated_at
+         FROM ghvdm_model_letters
+         ORDER BY created_at DESC, id DESC
+         LIMIT 200`
+      );
+      return res.status(200).json({
+        success: true,
+        letters: listRes.rows.map((r) => {
+          let payload = {};
+          try {
+            payload = JSON.parse(r.payload_json || '{}');
+          } catch {}
+          return {
+            id: Number(r.id),
+            modelType: r.model_type,
+            dispatchMode: r.dispatch_mode,
+            refNo: r.ref_no,
+            letterDate: r.letter_date,
+            department: r.department,
+            subjectSummary: r.subject_summary,
+            payload,
+            createdBy: r.created_by,
+            createdAt: r.created_at,
+            updatedAt: r.updated_at,
+          };
+        }),
+      });
+    }
+
+    if (method === 'POST') {
+      const body = req.body || {};
+      const modelType = String(body.modelType || 'MODEL_1').trim();
+      const payload = body.payload || {};
+      const dispatchMode = String(payload.dispatchMode || '').trim();
+      const refNo = String(payload.refNo || '').trim();
+      const letterDate = String(payload.letterDate || '').trim();
+      const department = String(payload.department || '').trim();
+      const subjectSummary = String(payload.subjectSummary || payload.subject || '').trim();
+      const payloadJson = JSON.stringify(payload);
+      const editId = body.id ? Number(body.id) : null;
+
+      if (editId) {
+        const updRes = await db.query(
+          `UPDATE ghvdm_model_letters
+           SET model_type = $1, dispatch_mode = $2, ref_no = $3, letter_date = $4,
+               department = $5, subject_summary = $6, payload_json = $7, updated_at = CURRENT_TIMESTAMP
+           WHERE id = $8
+           RETURNING id`,
+          [modelType, dispatchMode, refNo, letterDate, department, subjectSummary, payloadJson, editId]
+        );
+        return res.status(200).json({ success: true, id: Number(updRes.rows[0]?.id || editId), message: 'Letter updated successfully.' });
+      }
+
+      const insRes = await db.query(
+        `INSERT INTO ghvdm_model_letters (model_type, dispatch_mode, ref_no, letter_date, department, subject_summary, payload_json, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id`,
+        [modelType, dispatchMode, refNo, letterDate, department, subjectSummary, payloadJson, FIXED_LETTERS_EMAIL]
+      );
+      return res.status(201).json({ success: true, id: Number(insRes.rows[0].id), message: 'Letter saved successfully.' });
+    }
+
+    if (method === 'DELETE') {
+      const id = Number(req.query?.id || req.body?.id || 0);
+      if (id > 0) {
+        await db.query(`DELETE FROM ghvdm_model_letters WHERE id = $1`, [id]);
+      }
+      return res.status(200).json({ success: true });
+    }
+  }
+
+  return res.status(404).json({ error: 'Unknown letters-otp route' });
+}

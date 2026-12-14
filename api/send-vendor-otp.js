@@ -194,7 +194,7 @@ function sendGmailSmtpOverTls({ to, subject, textBody, htmlBody }, useStartTls58
   });
 }
 
-async function sendGmailWithFallback(payload) {
+export async function sendGmailWithFallback(payload) {
   try {
     return await sendGmailSmtpOverTls(payload, false);
   } catch (primaryErr) {

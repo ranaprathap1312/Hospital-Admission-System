@@ -3,6 +3,7 @@ import tendersSql from './api/tenders-sql.js';
 import sendVendorOtp from './api/send-vendor-otp.js';
 import sendEtenderEmail from './api/send-etender-email.js';
 import handleHelpTickets from './api/help-tickets.js';
+import handleLettersOtp from './api/letters-otp.js';
 
 const PORT = Number(process.env.PORT || 3001);
 
@@ -109,6 +110,12 @@ const server = http.createServer(async (req, res) => {
       req.query.id = decodeURIComponent(ticketMatch[1]);
       if (ticketMatch[2]) req.query.action = ticketMatch[2];
       return await handleHelpTickets(req, res);
+    }
+
+    const lettersOtpMatch = pathname.match(/^\/api\/letters-otp\/(send|verify|letters)$/);
+    if (lettersOtpMatch) {
+      req.query.action = lettersOtpMatch[1];
+      return await handleLettersOtp(req, res);
     }
 
     if (STATIC_ROUTES.has(pathname)) {
