@@ -690,13 +690,11 @@ function AppLayout() {
           <Route path="/patient-search" element={<ErrorBoundary><PatientSearchPage /></ErrorBoundary>} />
           <Route path="/discharge-summary-entry" element={<ErrorBoundary><DischargeSummaryEntryPage /></ErrorBoundary>} />
           <Route path="/discharge-summary-entry/:patientId" element={<ErrorBoundary><DischargeSummaryEntryPage /></ErrorBoundary>} />
-          <Route path="/patient-summary-login" element={<PatientSummaryLoginPage />} />
+          <Route path="/patient-summary-login" element={<Navigate to="/patient-summary-dashboard" replace />} />
           <Route path="/patient-summary-dashboard" element={
-            <PatientSummaryProtectedRoute>
-              <ErrorBoundary>
-                <DischargeSummaryEntryPage />
-              </ErrorBoundary>
-            </PatientSummaryProtectedRoute>
+            <ErrorBoundary>
+              <DischargeSummaryEntryPage />
+            </ErrorBoundary>
           } />
           <Route path="/patient-summary" element={<Navigate to="/patient-summary-dashboard" replace />} />
 

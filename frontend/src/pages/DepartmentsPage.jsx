@@ -225,13 +225,7 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
 
               <div
                 className="dept-item-card"
-                onClick={() => {
-                  if (localStorage.getItem('patientSummaryToken')) {
-                    navigate('/patient-summary-dashboard');
-                  } else {
-                    navigate('/patient-summary-login');
-                  }
-                }}
+                onClick={() => navigate('/patient-summary-dashboard')}
                 style={{
                   backgroundColor: '#0066b2',
                   borderColor: '#005299',
