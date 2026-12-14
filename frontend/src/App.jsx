@@ -80,6 +80,65 @@ if (typeof window !== 'undefined' && window.location.hostname.includes('ghvdm.or
   };
 }
 
+// Global localStorage QuotaExceededError guard: auto-evict large non-auth caches so login tokens never fail
+if (typeof window !== 'undefined' && typeof Storage !== 'undefined') {
+  const rawSetItem = Storage.prototype.setItem;
+  Storage.prototype.setItem = function safeSetItem(key, value) {
+    try {
+      return rawSetItem.call(this, key, value);
+    } catch (err) {
+      const isQuota =
+        err &&
+        (err.name === 'QuotaExceededError' ||
+          err.code === 22 ||
+          err.code === 1014 ||
+          String(err.message || '').toLowerCase().includes('quota'));
+      if (!isQuota || this !== window.localStorage) {
+        throw err;
+      }
+      const cachePrefixes = [
+        'ghvdm_cached_',
+        'ghvdm_discharge_summary_',
+        'ghvdm_tenders_',
+        'ghvdm_wmo_',
+        'ghvdm_etender_',
+        'ghvdm_backup_',
+        'ghvdm_pdf_',
+        'ghvdm_audit_',
+        'cached_',
+      ];
+      const keysToRemove = [];
+      for (let i = 0; i < this.length; i += 1) {
+        const k = this.key(i);
+        if (k && cachePrefixes.some((p) => k.startsWith(p))) {
+          keysToRemove.push(k);
+        }
+      }
+      for (const k of keysToRemove) {
+        try { this.removeItem(k); } catch {}
+      }
+      try {
+        return rawSetItem.call(this, key, value);
+      } catch {
+        const nonAuthEntries = [];
+        for (let i = 0; i < this.length; i += 1) {
+          const k = this.key(i);
+          if (!k || /token|role|user|unlock/i.test(k)) continue;
+          const v = this.getItem(k) || '';
+          nonAuthEntries.push({ k, len: v.length });
+        }
+        nonAuthEntries.sort((a, b) => b.len - a.len);
+        for (const item of nonAuthEntries) {
+          try { this.removeItem(item.k); } catch {}
+          try {
+            return rawSetItem.call(this, key, value);
+          } catch {}
+        }
+      }
+    }
+  };
+}
+
 
 // Helper to decode token safely
 const decodeToken = (token) => {
