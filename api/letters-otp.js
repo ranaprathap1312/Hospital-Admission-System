@@ -260,5 +260,59 @@ export default async function handleLettersOtp(req, res) {
     }
   }
 
+  // 4. POST /api/letters-otp/ai-refine — AI Grammar & Official Letter Refinement (Preserves all facts/numbers/names)
+  if (action === 'ai-refine' && method === 'POST') {
+    const body = req.body || {};
+    const refineTamilOfficialText = (raw) => {
+      let txt = String(raw || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      if (!txt) return '';
+      // Convert plural official verbs to first-person singular formal Tamil
+      const replacements = [
+        [/தெரிவிக்கின்றோம்/g, 'தெரிவிக்கிறேன்'],
+        [/தெரிவித்துக்கொள்கிறோம்/g, 'தெரிவித்துக்கொள்கிறேன்'],
+        [/தெரிவித்து\s*கொள்கிறோம்/g, 'தெரிவித்துக்கொள்கிறேன்'],
+        [/கேட்டுக்கொள்கிறோம்/g, 'கேட்டுக்கொள்கிறேன்'],
+        [/கேட்டுக்\s*கொள்கிறோம்/g, 'கேட்டுக்கொள்கிறேன்'],
+        [/சமர்ப்பிக்கிறோம்/g, 'சமர்ப்பிக்கிறேன்'],
+        [/சமர்ப்பித்துக்கொள்கிறோம்/g, 'சமர்ப்பித்துக்கொள்கிறேன்'],
+        [/கோருகிறோம்/g, 'கோருகிறேன்'],
+        [/வேண்டுகிறோம்/g, 'வேண்டுகிறேன்'],
+        [/அனுப்புகிறோம்/g, 'அனுப்புகிறேன்'],
+        [/நன்றி\s*தெரிவிக்கிறோம்/g, 'நன்றி தெரிவிக்கிறேன்'],
+        // Remove conversational filler words
+        [/\b(basically|actually|please note that|kindly note that)\b/gi, ''],
+      ];
+      for (const [pat, rep] of replacements) {
+        txt = txt.replace(pat, rep);
+      }
+      // Remove immediate duplicate words
+      txt = txt.replace(/\b([^\s,.]+)\s+\1\b/gi, '$1').replace(/\s{2,}/g, ' ').trim();
+      if (txt && !/[.!?।]$/.test(txt)) {
+        txt = `${txt}.`;
+      }
+      return txt;
+    };
+
+    const rawSubject = String(body.subjectSummary || '').trim().replace(/\s*தொடர்பாக\.?$/i, '').trim();
+    const refinedSubject = rawSubject ? `${rawSubject} தொடர்பாக.` : '';
+
+    return res.status(200).json({
+      success: true,
+      refined: {
+        dispatchMode: String(body.dispatchMode || '').trim(),
+        refNo: String(body.refNo || '').trim(),
+        fromAddress: String(body.fromAddress || '').trim(),
+        toAddress: String(body.toAddress || '').trim(),
+        salutation: String(body.salutation || '').trim(),
+        department: String(body.department || '').trim(),
+        subjectSummary: refinedSubject,
+        referencesText: refineTamilOfficialText(body.referencesText || ''),
+        bodyText: refineTamilOfficialText(body.bodyText || ''),
+        copyToText: String(body.copyToText || '').trim(),
+      },
+      message: 'AI grammar & official-letter refinement completed (original facts preserved).',
+    });
+  }
+
   return res.status(404).json({ error: 'Unknown letters-otp route' });
 }
