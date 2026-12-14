@@ -202,11 +202,7 @@ public class RecordRoomCaseSheetIssueController {
             }
 
             List<Map<String, Object>> disRows = jdbcTemplate.queryForList(
-                "SELECT custom_patient_id, patient_name, age, gender, "
-                + "COALESCE(NULLIF(TRIM(discharge_ward), ''), admission_ward) AS ward_name, "
-                + "admission_date, discharge_date, discharge_number, discharge_type, "
-                + "box_number, cupboard_number, layer_number "
-                + "FROM discharge_entry WHERE " + where + " ORDER BY id DESC LIMIT 40",
+                "SELECT * FROM discharge_entry WHERE " + where + " ORDER BY id DESC LIMIT 40",
                 params.toArray()
             );
 
@@ -218,6 +214,9 @@ public class RecordRoomCaseSheetIssueController {
                 String ageGender = (!ageStr.isEmpty() && !genderStr.isEmpty())
                         ? ageStr + " Y / " + genderStr
                         : (!ageStr.isEmpty() ? ageStr + " Y" : genderStr);
+                String wardVal = str(r.get("discharge_ward"));
+                if (wardVal.isEmpty()) wardVal = str(r.get("admission_ward"));
+                if (wardVal.isEmpty()) wardVal = str(r.get("ward_name"));
 
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("ipNumber", ip);
@@ -225,7 +224,7 @@ public class RecordRoomCaseSheetIssueController {
                 item.put("age", ageStr);
                 item.put("gender", genderStr);
                 item.put("ageGender", ageGender);
-                item.put("ward", str(r.get("ward_name")));
+                item.put("ward", wardVal);
                 item.put("admissionDate", str(r.get("admission_date")));
                 item.put("dischargeDate", str(r.get("discharge_date")));
                 item.put("dischargeNumber", str(r.get("discharge_number")));
@@ -240,9 +239,13 @@ public class RecordRoomCaseSheetIssueController {
                 item.put("activeIssue", activeIssue);
                 results.add(item);
             }
+        } catch (Exception e) {
+            System.err.println("CaseSheetIssue discharge_entry search error: " + e.getMessage());
+        }
 
-            // Also search master_admission_table_of_patients for IP/Name/All if fewer than 40 results
-            if (results.size() < 40 && ("all".equals(type) || "ip".equals(type) || "name".equals(type))) {
+        // Also search master_admission_table_of_patients for IP/Name/All if fewer than 40 results
+        if (results.size() < 40 && ("all".equals(type) || "ip".equals(type) || "name".equals(type))) {
+            try {
                 String admWhere;
                 List<Object> admParams = new ArrayList<>();
                 if ("ip".equals(type)) {
@@ -258,8 +261,7 @@ public class RecordRoomCaseSheetIssueController {
                 }
 
                 List<Map<String, Object>> admRows = jdbcTemplate.queryForList(
-                    "SELECT patient_id, patient_name, age, gender, ward_name, admission_date "
-                    + "FROM master_admission_table_of_patients WHERE " + admWhere + " ORDER BY id DESC LIMIT 20",
+                    "SELECT * FROM master_admission_table_of_patients WHERE " + admWhere + " ORDER BY id DESC LIMIT 20",
                     admParams.toArray()
                 );
 
@@ -282,12 +284,12 @@ public class RecordRoomCaseSheetIssueController {
                     item.put("ageGender", ageGender);
                     item.put("ward", str(r.get("ward_name")));
                     item.put("admissionDate", str(r.get("admission_date")));
-                    item.put("dischargeDate", "");
-                    item.put("dischargeNumber", "");
-                    item.put("dischargeType", "");
-                    item.put("boxNumber", "");
-                    item.put("cupboardNumber", "");
-                    item.put("layerNumber", "");
+                    item.put("dischargeDate", str(r.get("discharge_date")));
+                    item.put("dischargeNumber", str(r.get("discharge_number")));
+                    item.put("dischargeType", str(r.get("discharge_type")));
+                    item.put("boxNumber", str(r.get("box_number")));
+                    item.put("cupboardNumber", str(r.get("cupboard_number")));
+                    item.put("layerNumber", str(r.get("layer_number")));
                     enrichStorageFromReceivedRegister(item);
 
                     Map<String, Object> activeIssue = findActiveIssueForIp(ip);
@@ -296,10 +298,9 @@ public class RecordRoomCaseSheetIssueController {
                     results.add(item);
                     if (results.size() >= 40) break;
                 }
+            } catch (Exception e) {
+                System.err.println("CaseSheetIssue master_admission search error: " + e.getMessage());
             }
-        } catch (Exception e) {
-            System.err.println("CaseSheetIssue search error: " + e.getMessage());
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Collections.emptyList());
         }
 
         return ResponseEntity.ok(results);
