@@ -581,6 +581,10 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
     right: { style: 'thin', color: { argb: 'FF334155' } },
   };
 
+  const includeBrDate = Boolean(options.includeBrDate);
+  const colCount = includeBrDate ? 8 : 7;
+  const padExtra = includeBrDate ? [''] : [];
+
   ws.columns = [
     { key: 'slNo', width: 10 },
     { key: 'invNo', width: 22 },
@@ -589,24 +593,25 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
     { key: 'runTotal', width: 24 },
     { key: 'daysPending', width: 16 },
     { key: 'regNo', width: 22 },
+    ...(includeBrDate ? [{ key: 'brDate', width: 18 }] : []),
   ];
 
   // Top 3 Title Rows matching the exact sample image
-  const titleRow1 = ws.addRow(['GOVERNMENT HOSPITAL VIRUDHACHALAM', '', '', '', '', '', '']);
-  ws.mergeCells(titleRow1.number, 1, titleRow1.number, 7);
+  const titleRow1 = ws.addRow(['GOVERNMENT HOSPITAL VIRUDHACHALAM', '', '', '', '', '', '', ...padExtra]);
+  ws.mergeCells(titleRow1.number, 1, titleRow1.number, colCount);
   titleRow1.height = 26;
   titleRow1.getCell(1).font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FF000000' } };
   titleRow1.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
 
-  const titleRow2 = ws.addRow([options.reportTitle || 'Supplier-wise Invoice Details', '', '', '', '', '', '']);
-  ws.mergeCells(titleRow2.number, 1, titleRow2.number, 7);
+  const titleRow2 = ws.addRow([options.reportTitle || 'Supplier-wise Invoice Details', '', '', '', '', '', '', ...padExtra]);
+  ws.mergeCells(titleRow2.number, 1, titleRow2.number, colCount);
   titleRow2.height = 20;
   titleRow2.getCell(1).font = { name: 'Arial', size: 12, bold: true, color: { argb: 'FF000000' } };
   titleRow2.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
 
   const defaultMeta = `Generated Date: ${new Date().toLocaleDateString('en-IN')}  |  Total Bills: ${cleanBills.length}`;
-  const titleRow3 = ws.addRow([options.subtitle ? `${options.subtitle}  |  Total Bills: ${cleanBills.length}` : defaultMeta, '', '', '', '', '', '']);
-  ws.mergeCells(titleRow3.number, 1, titleRow3.number, 7);
+  const titleRow3 = ws.addRow([options.subtitle ? `${options.subtitle}  |  Total Bills: ${cleanBills.length}` : defaultMeta, '', '', '', '', '', '', ...padExtra]);
+  ws.mergeCells(titleRow3.number, 1, titleRow3.number, colCount);
   titleRow3.height = 18;
   titleRow3.getCell(1).font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF000000' } };
   titleRow3.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
@@ -622,6 +627,7 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
     'Running Total',
     'No. of Days\nPending',
     'Bill Register\nNumber',
+    ...(includeBrDate ? ['BR Date'] : []),
   ]);
   headerRow.height = 34;
   headerRow.eachCell((cell) => {
@@ -635,11 +641,11 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
   let grandTotalAmt = 0;
 
   sortedSuppliers.forEach(([supplierName, groupBills]) => {
-    // Supplier Full Name Heading (Full-Width Yellow across ALL 7 Columns matching sample image)
-    const headingRow = ws.addRow([supplierName, '', '', '', '', '', '']);
+    // Supplier Full Name Heading (Full-Width Yellow across ALL Columns matching sample image)
+    const headingRow = ws.addRow([supplierName, '', '', '', '', '', '', ...padExtra]);
     headingRow.height = 28;
-    ws.mergeCells(headingRow.number, 1, headingRow.number, 7);
-    for (let c = 1; c <= 7; c += 1) {
+    ws.mergeCells(headingRow.number, 1, headingRow.number, colCount);
+    for (let c = 1; c <= colCount; c += 1) {
       const cell = headingRow.getCell(c);
       cell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FF000000' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF000' } };
@@ -658,9 +664,19 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
       const invDate = formatDateOnly(b.invoiceDate);
       const invNo = b.invoiceNo || '—';
       const regNo = b.billRegisterNo || (b.id != null ? `B-${b.id}` : '—');
+      const brDateStr = formatDateOnly(b.brDate || b.billRegisterDate || b.receivedDate);
 
       // Data Row: Font Size +50% (16pt), Bold, Dark Black (#000000)
-      const dataRow = ws.addRow([globalSlNo, invNo, invDate, amt, supplierRunningTotal, pendingDays, regNo]);
+      const dataRow = ws.addRow([
+        globalSlNo,
+        invNo,
+        invDate,
+        amt,
+        supplierRunningTotal,
+        pendingDays,
+        regNo,
+        ...(includeBrDate ? [brDateStr] : []),
+      ]);
       dataRow.height = 26;
       dataRow.eachCell((cell, colNumber) => {
         cell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FF000000' } };
@@ -675,7 +691,7 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
     });
 
     // Supplier Subtotal Row
-    const subRow = ws.addRow(['', `Subtotal (${supplierName})`, '', supplierRunningTotal, supplierRunningTotal, '', '']);
+    const subRow = ws.addRow(['', `Subtotal (${supplierName})`, '', supplierRunningTotal, supplierRunningTotal, '', '', ...padExtra]);
     subRow.height = 26;
     ws.mergeCells(subRow.number, 2, subRow.number, 3);
     subRow.eachCell((cell, colNumber) => {
@@ -692,7 +708,7 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
   });
 
   // Grand Total Row
-  const grandRow = ws.addRow(['', 'GRAND TOTAL', '', grandTotalAmt, grandTotalAmt, '', '']);
+  const grandRow = ws.addRow(['', 'GRAND TOTAL', '', grandTotalAmt, grandTotalAmt, '', '', ...padExtra]);
   grandRow.height = 28;
   ws.mergeCells(grandRow.number, 2, grandRow.number, 3);
   grandRow.eachCell((cell, colNumber) => {
@@ -801,6 +817,7 @@ export const exportDateWiseCompanyPendingBillsExcel = async (
     'DateWise_Pending_Bills',
     {
       skipDefaultDateFilter: true,
+      includeBrDate: true,
       sortComparator: compareBillsByDaysPendingDescThenBillNoAsc,
       reportTitle: `Supplier-wise Invoice Details (${dashboardLabel})`,
       subtitle: periodText,
