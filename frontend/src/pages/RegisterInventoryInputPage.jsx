@@ -710,17 +710,28 @@ const RegisterInventoryInputPage = () => {
   const isRemovedFromInventory = (r) =>
     Boolean(r?.inventoryReceived) || String(r?.inventoryStatus || '').toUpperCase() === 'REMOVED';
 
-  const isOverdue30Days = (r) => {
-    if (!r || isRemovedFromInventory(r)) return false;
-    if (String(r.recordType || '').trim().toLowerCase() !== 'completed') return false;
+  const getDaysSinceCompleted = (r) => {
+    if (!r || isRemovedFromInventory(r)) return null;
+    if (String(r.recordType || '').trim().toLowerCase() !== 'completed') return null;
     const refDateStr = String(r.completedDate || r.periodTo || '').trim();
     const dt = parseDMYDash(refDateStr) || (() => {
       const m = refDateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
       return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
     })();
-    if (!dt) return false;
-    const diffDays = (Date.now() - dt.getTime()) / 86400000;
-    return diffDays > 30;
+    if (!dt) return null;
+    return Math.max(0, Math.floor((Date.now() - dt.getTime()) / 86400000));
+  };
+
+  const isOverdue30Days = (r) => {
+    const days = getDaysSinceCompleted(r);
+    return days !== null && days > 30;
+  };
+
+  const getStatusLabel = (r) => {
+    if (isRemovedFromInventory(r)) return 'Received in Record Room';
+    if (isOverdue30Days(r)) return 'Completed (Overdue > 30 Days)';
+    if (String(r?.recordType || '').trim().toLowerCase() === 'completed') return 'Completed (Pending Record Room)';
+    return 'In Use';
   };
 
   const putInventoryUpdate = async (payload) => {
@@ -895,26 +906,28 @@ const RegisterInventoryInputPage = () => {
     }
   };
 
-  // Export Helpers (17 Columns)
-  const buildExportRows = (list) => list.map((r, i) => ({
-    'Sl. No.': i + 1,
-    'Ref. No.': r.refNo || '—',
-    'Register Number': r.autoNo || r.refNo || '—',
-    'Record Type': r.recordType || 'In Use',
-    'Department / Ward': r.departmentOrWard || r.department || '—',
-    'Employee Name': r.employeeName || r.submittedBy || '—',
-    'Designation': r.designation || '—',
-    'Register Name': r.registerName || '—',
-    'From Date': formatDateDMY(r.periodFrom),
-    'To Date': formatDateDMY(r.periodTo),
-    'Total Pages': Number(r.totalPages) || 0,
-    'Size': r.bookSize || 'A4 Size Book',
-    'Retention Period (Years)': r.retentionPeriod || '5 Years',
-    'Box No.': r.boxNo || '—',
-    'Rack No.': r.rackNo || '—',
-    'Shelf No.': r.shelfNo || '—',
-    'Entry / Received Date': formatDateDMY(r.receivedDate || r.createdAt)
-  }));
+  // Export Helpers (with Status, Completed Date & Overdue Days)
+  const buildExportRows = (list) => list.map((r, i) => {
+    const days = getDaysSinceCompleted(r);
+    return {
+      'Sl. No.': i + 1,
+      'Ref. No.': r.refNo || '—',
+      'Register Number': r.autoNo || r.refNo || '—',
+      'Record Type': r.recordType || 'In Use',
+      'Department / Ward': r.departmentOrWard || r.department || '—',
+      'Current Employee': r.employeeName || r.submittedBy || '—',
+      'Designation': r.designation || '—',
+      'Register Name': r.registerName || '—',
+      'From Date': formatDateDMY(r.periodFrom),
+      'To Date': formatDateDMY(r.periodTo),
+      'Completed Date': formatDateDMY(r.completedDate),
+      'Total Pages': Number(r.totalPages) || 0,
+      'Size': r.bookSize || 'A4 Size Book',
+      'Retention Period (Years)': r.retentionPeriod || '5 Years',
+      'Status': getStatusLabel(r),
+      'Days Since Completed': days !== null ? `${days} Days` : '—',
+    };
+  });
 
   const handleExportExcel = (list) => {
     if (!list.length) { showError('No records available to export.'); return; }
@@ -931,7 +944,7 @@ const RegisterInventoryInputPage = () => {
     doc.setFontSize(14);
     doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 148.5, 12, { align: 'center' });
     doc.setFontSize(10);
-    doc.text('Record Room - Register Inventory Report (17 Columns)', 148.5, 18, { align: 'center' });
+    doc.text('Record Room - Register Inventory Report (Active, Completed Pending & Overdue >30 Days)', 148.5, 18, { align: 'center' });
     const rows = buildExportRows(list);
     const headers = Object.keys(rows[0]);
     const body = rows.map((row) => headers.map((h) => String(row[h])));
@@ -940,7 +953,17 @@ const RegisterInventoryInputPage = () => {
       head: [headers],
       body,
       styles: { fontSize: 6.5, cellPadding: 1.5 },
-      headStyles: { fillColor: [30, 58, 138], textColor: 255, fontStyle: 'bold' }
+      headStyles: { fillColor: [30, 58, 138], textColor: 255, fontStyle: 'bold' },
+      didParseCell: (data) => {
+        if (data.section === 'body') {
+          const srcRow = list[data.row.index];
+          if (isOverdue30Days(srcRow)) {
+            data.cell.styles.fillColor = [254, 240, 138];
+            data.cell.styles.textColor = [220, 38, 38];
+            data.cell.styles.fontStyle = 'bold';
+          }
+        }
+      },
     });
     doc.save(`GHVDM_Register_Inventory_${new Date().toISOString().slice(0, 10)}.pdf`);
   };
@@ -957,12 +980,13 @@ const RegisterInventoryInputPage = () => {
         table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 10px; }
         th, td { border: 1px solid #334155; padding: 4px 5px; text-align: left; }
         th { background: #1e3a8a; color: #ffffff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        tr.overdue-row td { background: #fef08a !important; color: #dc2626 !important; font-weight: 700 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         thead { display: table-header-group; }
       </style></head><body>
       <h2>GOVERNMENT HOSPITAL, VIRUDHACHALAM</h2>
       <h4>Record Room – Register Inventory Report</h4>
       <table><thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead>
-      <tbody>${rows.map((r) => `<tr>${headers.map((h) => `<td>${r[h]}</td>`).join('')}</tr>`).join('')}</tbody></table>
+      <tbody>${rows.map((r, idx) => `<tr class="${isOverdue30Days(list[idx]) ? 'overdue-row' : ''}">${headers.map((h) => `<td>${r[h]}</td>`).join('')}</tr>`).join('')}</tbody></table>
       <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 200); };</script>
       </body></html>`;
     const win = window.open('', '_blank', 'width=1100,height=750');
@@ -1034,8 +1058,8 @@ const RegisterInventoryInputPage = () => {
                 'Employee Name', 'Designation', 'Register Name', 'From Date', 'To Date',
                 'Total Pages', 'Size', 'Retention Period',
                 ...(hideRecordRoomCols
-                  ? ['Completed Date', 'Remarks']
-                  : ['Box No.', 'Rack No.', 'Shelf No.', 'Entry Date']),
+                  ? ['Completed Date', 'Status', 'Days Since Completed', 'Action']
+                  : ['Completed Date', 'Status', 'Days Since Completed', 'Box No.', 'Rack No.', 'Shelf No.', 'Entry Date', 'Action']),
               ].map((h) => (
                 <th key={h} style={{ padding: '0.62rem 0.55rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left', fontWeight: 800 }}>{h}</th>
               ))}
@@ -1044,13 +1068,16 @@ const RegisterInventoryInputPage = () => {
           <tbody>
             {list.length === 0 ? (
               <tr>
-                <td colSpan={hideRecordRoomCols ? 15 : 17} style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                <td colSpan={hideRecordRoomCols ? 17 : 21} style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
                   No Data Available
                 </td>
               </tr>
             ) : (
               list.map((row, idx) => {
                 const overdue = isOverdue30Days(row);
+                const days = getDaysSinceCompleted(row);
+                const isComp = String(row.recordType || '').trim().toLowerCase() === 'completed';
+                const statusTxt = getStatusLabel(row);
                 return (
                 <tr
                   key={row.id || idx}
@@ -1077,7 +1104,6 @@ const RegisterInventoryInputPage = () => {
                   </td>
                   <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>
                     {row.recordType || 'In Use'}
-                    {overdue ? ' (Overdue >30d)' : ''}
                   </td>
                   <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.departmentOrWard || row.department || '—'}</td>
                   <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.employeeName || row.submittedBy || '—'}</td>
@@ -1088,12 +1114,25 @@ const RegisterInventoryInputPage = () => {
                   <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{Number(row.totalPages) || 0}</td>
                   <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.bookSize || 'A4 Size Book'}</td>
                   <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.retentionPeriod || '5 Years'}</td>
-                  {hideRecordRoomCols ? (
-                    <>
-                      <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 700 }}>{formatDateDMY(row.completedDate)}</td>
-                      <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.remarks || '—'}</td>
-                    </>
-                  ) : (
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 700 }}>{formatDateDMY(row.completedDate)}</td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>
+                    <span style={{
+                      display: 'inline-block',
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      fontSize: '0.72rem',
+                      fontWeight: 800,
+                      backgroundColor: overdue ? '#fee2e2' : isComp ? '#dbeafe' : '#dcfce7',
+                      color: overdue ? '#dc2626' : isComp ? '#1e40af' : '#15803d',
+                      border: `1px solid ${overdue ? '#f87171' : isComp ? '#93c5fd' : '#86efac'}`,
+                    }}>
+                      {statusTxt}
+                    </span>
+                  </td>
+                  <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 800 }}>
+                    {days !== null ? `${days} Days` : '—'}
+                  </td>
+                  {!hideRecordRoomCols && (
                     <>
                       <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 800 }}>{row.boxNo || '—'}</td>
                       <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 800 }}>{row.rackNo || '—'}</td>
@@ -1101,6 +1140,47 @@ const RegisterInventoryInputPage = () => {
                       <td style={{ padding: '0.52rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.receivedDate || row.createdAt)}</td>
                     </>
                   )}
+                  <td style={{ padding: '0.45rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>
+                    <div style={{ display: 'inline-flex', gap: '4px' }}>
+                      {!isComp && !isRemovedFromInventory(row) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMaintainedRecord(row);
+                            setHandoverModal({ open: true, toEmployee: '', toDesignation: '', handoverDate: formatDateDMY(new Date().toISOString().slice(0, 10)), remarks: '' });
+                          }}
+                          style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '5px', padding: '3px 7px', fontSize: '0.72rem', fontWeight: 800, cursor: 'pointer' }}
+                        >
+                          Handover
+                        </button>
+                      )}
+                      {!isRemovedFromInventory(row) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMaintainedRecord(row);
+                            setEditCompletedModal({
+                              open: true,
+                              recordType: row.recordType || 'Completed',
+                              toDate: formatDateDMY(row.periodTo) === '—' ? '' : formatDateDMY(row.periodTo),
+                              completedDate: formatDateDMY(row.completedDate) === '—' ? formatDateDMY(new Date().toISOString().slice(0, 10)) : formatDateDMY(row.completedDate),
+                              remarks: row.remarks || '',
+                            });
+                          }}
+                          style={{ backgroundColor: '#ffffff', color: '#1d4ed8', border: '1.5px solid #dc2626', borderRadius: '5px', padding: '2px 7px', fontSize: '0.72rem', fontWeight: 800, cursor: 'pointer' }}
+                        >
+                          Edit
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => { setSelectedViewRecord(row); setActiveTab('SEARCH'); }}
+                        style={{ backgroundColor: '#f1f5f9', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '5px', padding: '3px 7px', fontSize: '0.72rem', fontWeight: 800, cursor: 'pointer' }}
+                      >
+                        View
+                      </button>
+                    </div>
+                  </td>
                 </tr>
                 );
               })
@@ -1794,6 +1874,32 @@ const RegisterInventoryInputPage = () => {
                     </div>
                   </div>
                 </form>
+
+                {/* Summary Status Strip (In Use / Completed Pending / Overdue > 30 Days) */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.65rem' }}>
+                  <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '9px', padding: '0.55rem 0.85rem' }}>
+                    <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#166534' }}>In Use (Active)</div>
+                    <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#15803d' }}>
+                      {activeInventoryRecords.filter((r) => String(r.recordType || '').toLowerCase() !== 'completed').length}
+                    </div>
+                  </div>
+                  <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '9px', padding: '0.55rem 0.85rem' }}>
+                    <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#1e40af' }}>Completed (Pending Record Room)</div>
+                    <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#1d4ed8' }}>
+                      {activeInventoryRecords.filter((r) => String(r.recordType || '').toLowerCase() === 'completed' && !isOverdue30Days(r)).length}
+                    </div>
+                  </div>
+                  <div style={{ backgroundColor: '#fef08a', border: '1.5px solid #eab308', borderRadius: '9px', padding: '0.55rem 0.85rem' }}>
+                    <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#991b1b' }}>⚠️ Overdue (&gt; 30 Days)</div>
+                    <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#dc2626' }}>
+                      {activeInventoryRecords.filter((r) => isOverdue30Days(r)).length}
+                    </div>
+                  </div>
+                  <div style={{ backgroundColor: '#f5f3ff', border: '1.5px solid #c4b5fd', borderRadius: '9px', padding: '0.5rem 0.75rem', fontSize: '0.72rem', fontWeight: 700, color: '#4c1d95' }}>
+                    • Completed registers must be submitted to Record Room within 30 days.<br />
+                    • Overdue (&gt; 30 days) highlighted in <strong>Yellow with Red Text</strong>.
+                  </div>
+                </div>
 
                 {/* Results Table (View Only + Click Register Number to View Full Details) */}
                 <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '2px solid #93c5fd', padding: '0.9rem', boxShadow: '0 4px 12px rgba(15,23,42,0.08)' }}>

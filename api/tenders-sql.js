@@ -7122,6 +7122,9 @@ export default async function handler(req, res) {
             `  rack_no VARCHAR(64) DEFAULT '',`,
             `  shelf_no VARCHAR(64) DEFAULT '',`,
             `  retention_period VARCHAR(64) DEFAULT '5 Years',`,
+            `  completed_date VARCHAR(32) DEFAULT '',`,
+            `  remarks TEXT DEFAULT '',`,
+            `  handover_history_json TEXT DEFAULT '[]',`,
             `  inventory_status VARCHAR(32) DEFAULT 'ACTIVE',`,
             `  lock_status VARCHAR(32) DEFAULT 'Unlocked',`,
             `  source VARCHAR(64) DEFAULT 'REGISTER_INPUT',`,
@@ -7131,7 +7134,7 @@ export default async function handler(req, res) {
           ];
           rows.forEach((r) => {
             lines.push(
-              `INSERT INTO record_room_register_inventory (ref_no, record_type, department_or_ward, register_name, period_from, period_to, total_pages, book_size, auto_no, employee_name, designation, received_date, received_id_no, box_no, rack_no, shelf_no, retention_period, inventory_status, lock_status, source) VALUES (${esc(r.refNo)}, ${esc(r.recordType)}, ${esc(r.departmentOrWard)}, ${esc(r.registerName)}, ${esc(r.periodFrom)}, ${esc(r.periodTo)}, ${Number(r.totalPages) || 0}, ${esc(r.bookSize)}, ${esc(r.autoNo)}, ${esc(r.employeeName)}, ${esc(r.designation)}, ${esc(r.receivedDate)}, ${esc(r.receivedIdNo)}, ${esc(r.boxNo)}, ${esc(r.rackNo)}, ${esc(r.shelfNo)}, ${esc(r.retentionPeriod)}, ${esc(r.inventoryStatus)}, ${esc(r.lockStatus)}, ${esc(r.source)});`
+              `INSERT INTO record_room_register_inventory (ref_no, record_type, department_or_ward, register_name, period_from, period_to, total_pages, book_size, auto_no, employee_name, designation, received_date, received_id_no, box_no, rack_no, shelf_no, retention_period, completed_date, remarks, handover_history_json, inventory_status, lock_status, source) VALUES (${esc(r.refNo)}, ${esc(r.recordType)}, ${esc(r.departmentOrWard)}, ${esc(r.registerName)}, ${esc(r.periodFrom)}, ${esc(r.periodTo)}, ${Number(r.totalPages) || 0}, ${esc(r.bookSize)}, ${esc(r.autoNo)}, ${esc(r.employeeName)}, ${esc(r.designation)}, ${esc(r.receivedDate)}, ${esc(r.receivedIdNo)}, ${esc(r.boxNo)}, ${esc(r.rackNo)}, ${esc(r.shelfNo)}, ${esc(r.retentionPeriod)}, ${esc(r.completedDate)}, ${esc(r.remarks)}, ${esc(JSON.stringify(r.handoverHistory || []))}, ${esc(r.inventoryStatus)}, ${esc(r.lockStatus)}, ${esc(r.source)});`
             );
           });
           res.setHeader('Content-Type', 'application/sql; charset=utf-8');
