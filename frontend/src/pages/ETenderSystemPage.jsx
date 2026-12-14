@@ -1105,6 +1105,10 @@ export default function ETenderSystemPage() {
   const [indentSearchBy, setIndentSearchBy] = useState('ITEM_NAME'); // 'DRUG_CODE' | 'ITEM_CODE' | 'ITEM_NAME'
   const [indentSearchDropdownOpen, setIndentSearchDropdownOpen] = useState(false);
   const [indentDropdownHighlightIdx, setIndentDropdownHighlightIdx] = useState(0);
+  const [wmoTrackSearchRef, setWmoTrackSearchRef] = useState('');
+  const [wmoTrackLetterDate, setWmoTrackLetterDate] = useState('');
+  const [wmoTrackSentDate, setWmoTrackSentDate] = useState('');
+  const [wmoTrackCreatedDate, setWmoTrackCreatedDate] = useState('');
   const [wmoPriceListMode, setWmoPriceListMode] = useState('LIVE'); // 'LIVE' | 'LAPSED'
   const [wmoQuotePeriodFilter, setWmoQuotePeriodFilter] = useState('ALL');
   const [wmoAugmentPeriodFilter, setWmoAugmentPeriodFilter] = useState('ALL');
@@ -1648,39 +1652,39 @@ export default function ETenderSystemPage() {
   const [indentSelectedWard, setIndentSelectedWard] = useState('Male Ward – 1 (M1)');
   const [indentCategoryFilter, setIndentCategoryFilter] = useState('ALL'); // 'ALL' | 'MEDICINES' | 'SURGICAL' | 'EQUIPMENT' | 'TENDER_TABLE'
 
-  // Requirement 13: Advanced Item Name Search – Partial Matching (Min 3 Chars) & Priority Sorting (Beginning -> Middle -> Ending)
+  // Advanced Item Name Search – 1+ Char Partial Word Matching & Priority Sorting (Beginning -> Middle -> Ending)
   const applyPriorityItemSearch = (itemsList, rawQuery, searchBy = 'ITEM_NAME') => {
-    const q = String(rawQuery || '').trim().toLowerCase();
+    const q = String(rawQuery || '').trim().replace(/\s+/g, ' ').toLowerCase();
     if (!q) {
       return { results: itemsList, minCharsNeeded: false, activeQuery: '' };
-    }
-    if (searchBy === 'ITEM_NAME' && q.length < 3) {
-      return { results: itemsList, minCharsNeeded: true, activeQuery: q };
     }
 
     const scored = [];
     for (const it of itemsList) {
       const nameStr = String(it?.itemName || '').trim();
-      const nameLower = nameStr.toLowerCase();
+      const nameLower = nameStr.replace(/\s+/g, ' ').toLowerCase();
       const codeStr = String(it?.drugCode || it?.itemCode || '').trim();
       const codeLower = codeStr.toLowerCase();
+      const tnmscLower = String(it?.tnmscDrugCode || '').trim().toLowerCase();
 
       let priority = 0;
       let matchType = '';
 
-      if (searchBy === 'DRUG_CODE' || searchBy === 'ITEM_CODE') {
-        if (codeLower.startsWith(q)) {
+      if (searchBy === 'DRUG_CODE' || searchBy === 'ITEM_CODE' || searchBy === 'TNMSC_CODE' || searchBy === 'TNMSC_DRUG_CODE') {
+        const targetCode = searchBy === 'TNMSC_CODE' || searchBy === 'TNMSC_DRUG_CODE' ? tnmscLower : codeLower;
+        if (targetCode.startsWith(q)) {
           priority = 1;
           matchType = 'Beginning Match';
-        } else if (codeLower.endsWith(q)) {
+        } else if (targetCode.endsWith(q)) {
           priority = 3;
           matchType = 'Ending Match';
-        } else if (codeLower.includes(q)) {
+        } else if (targetCode.includes(q) || codeLower.includes(q) || tnmscLower.includes(q)) {
           priority = 2;
           matchType = 'Middle Match';
         }
       } else {
-        // ITEM_NAME: Prefix (Priority 1) -> Middle (Priority 2) -> Suffix (Priority 3)
+        // ITEM_NAME: Partial Word Matching anywhere in Item Name (1+ chars)
+        // Beginning (Priority 1) -> Middle (Priority 2) -> Ending (Priority 3)
         if (nameLower.startsWith(q)) {
           priority = 1;
           matchType = 'Beginning Match';
@@ -16338,6 +16342,18 @@ export default function ETenderSystemPage() {
                           setWmoActiveWindow('APPROVED_PRICE_LIST');
                         },
                       },
+                      {
+                        id: 'WMO_LETTER_TRACKING',
+                        label: '7. WMO Indent Letter Tracking',
+                        subLabel: 'Date-wise Sent & Status',
+                        badge: allNonDeletedTenders.filter((t) => isIndentRecord(t)).length,
+                        activeBg: '#0369a1',
+                        activeBorder: '#0284c7',
+                        icon: <FileText size={15} />,
+                        onClick: () => {
+                          setWmoActiveWindow('WMO_LETTER_TRACKING');
+                        },
+                      },
                     ].map((btn) => {
                       const isSelected = wmoActiveWindow === btn.id;
                       return (
@@ -17633,18 +17649,18 @@ export default function ETenderSystemPage() {
                                   }) || null
                                 : null;
 
-                              const visibleSuggestions = filteredIndentCatalog.slice(0, 40);
+                              const visibleSuggestions = filteredIndentCatalog;
 
                               return (
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
-                                  {/* (1) Item Name / Search Input with 3-char Auto-Suggestion */}
+                                  {/* (1) Item Name / Search Input with 1+ char Partial Auto-Suggestion */}
                                   <div style={{ position: 'relative', flex: '1 1 260px' }}>
                                     <input
                                       ref={wmoItemSearchRef}
                                       type="text"
                                       placeholder={
                                         indentSearchBy === 'ITEM_NAME'
-                                          ? '🔍 (1) Type 3+ chars of Item Name (e.g. PAR, TES)...'
+                                          ? '🔍 (1) Type Item Name (1+ chars, e.g. S, SE, PAR, ACE, MOL)...'
                                           : '🔍 (1) Type Drug Code / TNMSC Code...'
                                       }
                                       value={indentSearchName}
@@ -17835,7 +17851,7 @@ export default function ETenderSystemPage() {
                               );
                             })()}
 
-                            {indentSearchNeedsMin3 && (
+                            {false && indentSearchNeedsMin3 && (
                               <div style={{ fontSize: '0.76rem', fontWeight: '800', color: '#b45309', backgroundColor: '#fef3c7', border: '1px solid #fcd34d', borderRadius: '6px', padding: '4px 10px' }}>
                                 Enter at least 3 characters to trigger automatic Item Name suggestions (currently {indentSearchName.trim().length}/3).
                               </div>
@@ -18425,104 +18441,249 @@ export default function ETenderSystemPage() {
                         );
                       })()}
 
-                      {/* WMO Indent Letter Tracking (Reference No, Sent Date, Sent By, Current Status & Single-Letter PDF View/Download) */}
-                      {(() => {
-                        const rawIndents = allNonDeletedTenders.filter((t) => isIndentRecord(t));
-                        const uniqueMap = new Map();
-                        rawIndents.forEach((t) => {
-                          const refKey = normalizeWmoRefKey(t.indentRefNo || t.originalRefNo || t.tenderFileNo || t.id);
-                          const existing = uniqueMap.get(refKey);
-                          if (!existing) {
-                            uniqueMap.set(refKey, t);
-                          } else {
-                            const existingStage = getCentralWorkflowStage(existing);
-                            const nextStage = getCentralWorkflowStage(t);
-                            if (nextStage > existingStage || (nextStage === existingStage && (t.items?.length || 0) >= (existing.items?.length || 0))) {
-                              uniqueMap.set(refKey, t);
-                            }
-                          }
-                        });
-                        const trackedIndents = Array.from(uniqueMap.values()).slice(0, 25);
-                        if (trackedIndents.length === 0) return null;
-                        return (
-                          <div style={{ border: '1.5px solid #93c5fd', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff', marginTop: '0.35rem' }}>
-                            <div style={{ backgroundColor: '#eff6ff', padding: '0.6rem 0.95rem', borderBottom: '1px solid #bfdbfe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                              <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#1e3a8a' }}>
-                                📋 WMO Indent Letter Tracking (Reference No., Sent Date, Sent By &amp; Current Status)
-                              </span>
-                              <span style={{ fontSize: '0.74rem', fontWeight: '800', color: '#1d4ed8', backgroundColor: '#ffffff', padding: '2px 10px', borderRadius: '999px', border: '1px solid #93c5fd' }}>
-                                Total Indents: {trackedIndents.length}
-                              </span>
-                            </div>
-                            <div style={{ overflowX: 'auto' }}>
-                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.79rem' }}>
-                                <thead>
-                                  <tr style={{ backgroundColor: '#f1f5f9', color: '#0f172a', textAlign: 'left' }}>
-                                    <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Sl.No</th>
-                                    <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Reference No.</th>
-                                    <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Sent / Created Date</th>
-                                    <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Sent By (From)</th>
-                                    <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Forwarded To</th>
-                                    <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1' }}>Current Status</th>
-                                    <th style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Indent Letter (PDF)</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {trackedIndents.map((tRec, idx) => {
-                                    const refTxt = String(tRec.indentRefNo || tRec.originalRefNo || tRec.tenderFileNo || '').split(/\s+Dated:/i)[0];
-                                    const stage = getCentralWorkflowStage(tRec);
-                                    const statusLabel =
-                                      stage >= 5 || tRec.jaoApproved
-                                        ? 'Approved / Supply Order Issued'
-                                        : tRec.chiefPharmacistForwarded || stage >= 3
-                                        ? 'Forwarded to Tender Assistant'
-                                        : tRec.forwardedToPharmacist || stage === 2
-                                        ? 'Pending Chief Pharmacist Verification'
-                                        : tRec.isLocked
-                                        ? 'Locked (Ready to Forward)'
-                                        : 'Draft';
-                                    const statusColor =
-                                      tRec.chiefPharmacistForwarded || stage >= 3
-                                        ? '#15803d'
-                                        : tRec.forwardedToPharmacist || stage === 2
-                                        ? '#b45309'
-                                        : '#1d4ed8';
-                                    return (
-                                      <tr key={tRec.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                                        <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{idx + 1}</td>
-                                        <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0b3558' }}>{refTxt}</td>
-                                        <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
-                                          {tRec.sentToPharmacistAt || tRec.requisitionDate || tRec.requirementDate || '—'}
-                                        </td>
-                                        <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
-                                          {tRec.sentByName || tRec.fromAddressLines?.line1 || tRec.doctorName || 'Ward Medical Officer'}
-                                        </td>
-                                        <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#4c1d95' }}>
-                                          {tRec.forwardedToPharmacist || stage >= 2 ? 'Chief Pharmacist' : 'Not Forwarded'}
-                                        </td>
-                                        <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: statusColor }}>
-                                          {statusLabel}
-                                        </td>
-                                        <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleDownloadIndentLocalPurchaseLetter(tRec.items, tRec)}
-                                            style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.73rem', fontWeight: '800', cursor: 'pointer' }}
-                                          >
-                                            📄 View / PDF
-                                          </button>
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
-                                </tbody>
-                              </table>
-                            </div>
-                          </div>
-                        );
-                      })()}
                     </div>
                   )}
+
+                  {/* Separate Window #7: WMO Indent Letter Tracking (Moved from bottom of Indent Prep to Top Tab 7) */}
+                  {wmoActiveWindow === 'WMO_LETTER_TRACKING' && (() => {
+                    const parseAnyDateToSortKey = (val) => {
+                      const s = String(val || '').trim();
+                      if (!s || s === '—') return 0;
+                      const dmy = s.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
+                      if (dmy) {
+                        const [, d, m, y] = dmy;
+                        return Number(`${y}${m.padStart(2, '0')}${d.padStart(2, '0')}`);
+                      }
+                      const iso = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+                      if (iso) {
+                        const [, y, m, d] = iso;
+                        return Number(`${y}${m.padStart(2, '0')}${d.padStart(2, '0')}`);
+                      }
+                      const parsed = Date.parse(s);
+                      return Number.isFinite(parsed) ? parsed : 0;
+                    };
+
+                    const formatDmySlash = (val) => {
+                      const s = String(val || '').trim();
+                      if (!s || s === '—') return '—';
+                      const dmy = s.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
+                      if (dmy) {
+                        return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}/${dmy[3]}`;
+                      }
+                      const iso = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+                      if (iso) {
+                        return `${iso[3].padStart(2, '0')}/${iso[2].padStart(2, '0')}/${iso[1]}`;
+                      }
+                      const dt = new Date(s);
+                      if (!Number.isNaN(dt.getTime())) {
+                        return `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}/${dt.getFullYear()}`;
+                      }
+                      return s;
+                    };
+
+                    const rawIndents = allNonDeletedTenders.filter((t) => isIndentRecord(t));
+                    const uniqueMap = new Map();
+                    rawIndents.forEach((t) => {
+                      const refKey = normalizeWmoRefKey(t.indentRefNo || t.originalRefNo || t.tenderFileNo || t.id);
+                      const existing = uniqueMap.get(refKey);
+                      if (!existing) {
+                        uniqueMap.set(refKey, t);
+                      } else {
+                        const existingStage = getCentralWorkflowStage(existing);
+                        const nextStage = getCentralWorkflowStage(t);
+                        if (nextStage > existingStage || (nextStage === existingStage && (t.items?.length || 0) >= (existing.items?.length || 0))) {
+                          uniqueMap.set(refKey, t);
+                        }
+                      }
+                    });
+
+                    const enriched = Array.from(uniqueMap.values()).map((tRec) => {
+                      const refTxt = String(tRec.indentRefNo || tRec.originalRefNo || tRec.tenderFileNo || '').split(/\s+Dated:/i)[0];
+                      const datedInRef = /\bDated:\s*([0-9/.-]+)/i.exec(String(tRec.indentRefNo || tRec.originalRefNo || tRec.tenderFileNo || ''))?.[1] || '';
+                      const letterDateStr = formatDmySlash(tRec.requisitionDate || tRec.requirementDate || datedInRef || tRec.createdAt);
+                      const sentDateStr = (tRec.forwardedToPharmacist || tRec.sentToPharmacistAt || getCentralWorkflowStage(tRec) >= 2)
+                        ? formatDmySlash(tRec.sentToPharmacistAt || tRec.wmoLockedAt || tRec.requisitionDate || tRec.requirementDate)
+                        : '—';
+                      const createdDateStr = formatDmySlash(tRec.createdAt || tRec.requisitionDate || tRec.requirementDate || datedInRef);
+                      const stage = getCentralWorkflowStage(tRec);
+                      const statusLabel =
+                        stage >= 5 || tRec.jaoApproved
+                          ? 'Approved'
+                          : tRec.chiefPharmacistForwarded || stage >= 3
+                          ? 'Sent (Forwarded to TA)'
+                          : tRec.forwardedToPharmacist || stage === 2
+                          ? 'Sent (Pending CP)'
+                          : tRec.isLocked
+                          ? 'Pending (Locked)'
+                          : 'Pending (Draft)';
+                      return {
+                        tRec,
+                        refTxt,
+                        letterDateStr,
+                        sentDateStr,
+                        createdDateStr,
+                        letterSortKey: parseAnyDateToSortKey(letterDateStr),
+                        statusLabel,
+                        isSent: Boolean(tRec.forwardedToPharmacist || tRec.chiefPharmacistForwarded || stage >= 2),
+                      };
+                    });
+
+                    // Default sorting: newest Letter Date first
+                    enriched.sort((a, b) => b.letterSortKey - a.letterSortKey);
+
+                    const refQ = wmoTrackSearchRef.trim().toLowerCase();
+                    const lDateQ = wmoTrackLetterDate.trim().toLowerCase();
+                    const sDateQ = wmoTrackSentDate.trim().toLowerCase();
+                    const cDateQ = wmoTrackCreatedDate.trim().toLowerCase();
+
+                    const filteredTracked = enriched.filter((row) => {
+                      if (refQ && !row.refTxt.toLowerCase().includes(refQ)) return false;
+                      if (lDateQ && !row.letterDateStr.toLowerCase().includes(lDateQ)) return false;
+                      if (sDateQ && !row.sentDateStr.toLowerCase().includes(sDateQ)) return false;
+                      if (cDateQ && !row.createdDateStr.toLowerCase().includes(cDateQ)) return false;
+                      return true;
+                    });
+
+                    return (
+                      <div style={{ border: '1.5px solid #93c5fd', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                        <div style={{ backgroundColor: '#eff6ff', padding: '0.75rem 1rem', borderBottom: '1px solid #bfdbfe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                          <span style={{ fontWeight: '900', fontSize: '0.95rem', color: '#1e3a8a' }}>
+                            📋 7. WMO Indent Letter Tracking (Date-wise Sorted • DD/MM/YYYY)
+                          </span>
+                          <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#1d4ed8', backgroundColor: '#ffffff', padding: '3px 12px', borderRadius: '999px', border: '1px solid #93c5fd' }}>
+                            Showing {filteredTracked.length} of {enriched.length} Indents
+                          </span>
+                        </div>
+
+                        {/* Search Bar: Reference Number, Letter Date, Sent Date, Created Date */}
+                        <div style={{ padding: '0.75rem 1rem', backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.6rem', alignItems: 'end' }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '800', color: '#0f172a', marginBottom: '2px' }}>Search Reference Number</label>
+                            <input
+                              type="text"
+                              value={wmoTrackSearchRef}
+                              onChange={(e) => setWmoTrackSearchRef(e.target.value)}
+                              placeholder="e.g. 1979/Indent/2026"
+                              style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.8rem', boxSizing: 'border-box' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '800', color: '#0f172a', marginBottom: '2px' }}>Search Letter Date (DD/MM/YYYY)</label>
+                            <input
+                              type="text"
+                              value={wmoTrackLetterDate}
+                              onChange={(e) => setWmoTrackLetterDate(e.target.value)}
+                              placeholder="DD/MM/YYYY"
+                              style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.8rem', boxSizing: 'border-box' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '800', color: '#0f172a', marginBottom: '2px' }}>Search Sent Date (DD/MM/YYYY)</label>
+                            <input
+                              type="text"
+                              value={wmoTrackSentDate}
+                              onChange={(e) => setWmoTrackSentDate(e.target.value)}
+                              placeholder="DD/MM/YYYY"
+                              style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.8rem', boxSizing: 'border-box' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '800', color: '#0f172a', marginBottom: '2px' }}>Search Created Date (DD/MM/YYYY)</label>
+                            <input
+                              type="text"
+                              value={wmoTrackCreatedDate}
+                              onChange={(e) => setWmoTrackCreatedDate(e.target.value)}
+                              placeholder="DD/MM/YYYY"
+                              style={{ width: '100%', padding: '0.42rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.8rem', boxSizing: 'border-box' }}
+                            />
+                          </div>
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setWmoTrackSearchRef('');
+                                setWmoTrackLetterDate('');
+                                setWmoTrackSentDate('');
+                                setWmoTrackCreatedDate('');
+                              }}
+                              style={{ width: '100%', backgroundColor: '#ffffff', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '0.44rem 0.75rem', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer' }}
+                            >
+                              Clear Filters
+                            </button>
+                          </div>
+                        </div>
+
+                        <div style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.81rem' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#0f2d5c', color: '#ffffff', textAlign: 'left' }}>
+                                <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Sl.No.</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Letter Date</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Sent Date</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Created Date</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Reference Number</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Letter Details</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Status</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {filteredTracked.length === 0 ? (
+                                <tr>
+                                  <td colSpan={7} style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
+                                    No WMO Indent Letters found matching your search.
+                                  </td>
+                                </tr>
+                              ) : (
+                                filteredTracked.map((row, idx) => (
+                                  <tr key={row.tRec.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{idx + 1}</td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f2d5c', whiteSpace: 'nowrap' }}>{row.letterDateStr}</td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '700', whiteSpace: 'nowrap' }}>{row.sentDateStr}</td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '700', whiteSpace: 'nowrap' }}>{row.createdDateStr}</td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#1d4ed8' }}>{row.refTxt}</td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                      <div style={{ display: 'inline-flex', gap: '6px' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDownloadIndentLocalPurchaseLetter(row.tRec.items, row.tRec)}
+                                          style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.74rem', fontWeight: '800', cursor: 'pointer' }}
+                                        >
+                                          👁 View Letter
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDownloadIndentLocalPurchaseLetter(row.tRec.items, row.tRec)}
+                                          style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.74rem', fontWeight: '800', cursor: 'pointer' }}
+                                        >
+                                          ⬇ Download / Print
+                                        </button>
+                                      </div>
+                                    </td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                      <span
+                                        style={{
+                                          backgroundColor: row.isSent ? '#dcfce7' : '#fef3c7',
+                                          color: row.isSent ? '#166534' : '#92400e',
+                                          border: `1px solid ${row.isSent ? '#86efac' : '#fcd34d'}`,
+                                          padding: '2px 10px',
+                                          borderRadius: '999px',
+                                          fontSize: '0.74rem',
+                                          fontWeight: '800',
+                                          whiteSpace: 'nowrap',
+                                        }}
+                                      >
+                                        {row.statusLabel}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Separate Window #2: Quotation Side – New Medicine / Equipment Requirement Entry */}
                   {wmoActiveWindow === 'QUOTATION_ENTRY' && (
