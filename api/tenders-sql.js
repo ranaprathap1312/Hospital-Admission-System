@@ -6786,6 +6786,20 @@ export default async function handler(req, res) {
       for (let nf = 1; nf <= 8; nf++) {
         await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS next_field_${nf} TEXT DEFAULT '';`);
       }
+      await safeExec(
+        db,
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_rr_inv_auto_no_unique ON record_room_register_inventory (UPPER(TRIM(auto_no))) WHERE TRIM(auto_no) <> '';`
+      );
+      await safeExec(
+        db,
+        `UPDATE record_room_register_inventory
+         SET auto_no = 'REG-000001', updated_at = NOW()
+         WHERE id = 11
+           AND UPPER(TRIM(auto_no)) = 'REG-000011'
+           AND LOWER(TRIM(register_name)) = 'attendance register'
+           AND LOWER(employee_name) LIKE '%rajaji%'
+           AND NOT EXISTS (SELECT 1 FROM record_room_register_inventory WHERE UPPER(TRIM(auto_no)) = 'REG-000001');`
+      );
 
       let urlAction = '';
       try {
@@ -7207,13 +7221,14 @@ export default async function handler(req, res) {
 
           const seqRes = await db.query(
             `SELECT
-              COALESCE(MAX(id), 0)::int AS max_id,
               COUNT(*)::int AS cnt,
               COALESCE(MAX(CASE WHEN auto_no ~ '^REG-[0-9]+$' THEN SUBSTRING(auto_no FROM 5)::int ELSE 0 END), 0)::int AS max_reg
              FROM record_room_register_inventory`
           );
           const sRow = seqRes.rows[0] || {};
-          let seqCursor = Math.max(Number(sRow.max_id) || 0, Number(sRow.cnt) || 0, Number(sRow.max_reg) || 0);
+          let seqCursor = Math.max(Number(sRow.cnt) || 0, Number(sRow.max_reg) || 0);
+          const existingAutoRes = await db.query(`SELECT UPPER(TRIM(auto_no)) AS ano FROM record_room_register_inventory WHERE TRIM(auto_no) <> ''`);
+          const usedAutoNos = new Set((existingAutoRes.rows || []).map((x) => x.ano));
           const year = new Date().getFullYear();
           const inserted = [];
           await db.query('BEGIN');
@@ -7221,7 +7236,11 @@ export default async function handler(req, res) {
             for (let vi = 0; vi < body.volumes.length; vi++) {
               const v = body.volumes[vi] || {};
               seqCursor += 1;
+              while (usedAutoNos.has(`REG-${String(seqCursor).padStart(6, '0')}`)) {
+                seqCursor += 1;
+              }
               const autoNo = `REG-${String(seqCursor).padStart(6, '0')}`;
+              usedAutoNos.add(autoNo);
               const refNo = manualRefNo
                 ? (body.volumes.length > 1 ? `${manualRefNo}/V${String(vi + 1).padStart(2, '0')}` : manualRefNo)
                 : `INV/${year}/${String(seqCursor).padStart(4, '0')}`;
@@ -7305,15 +7324,29 @@ export default async function handler(req, res) {
           return res.status(400).json({ success: false, error: 'Total Pages must be a whole number of at least 1.' });
         }
 
-        // Auto-generate sequential Ref No & Auto No if not provided
-        const countRes = await db.query(`SELECT COUNT(*)::int AS cnt FROM record_room_register_inventory`);
-        const nextNum = Number(countRes.rows[0]?.cnt || 0) + 1;
+        // Auto-generate sequential Ref No & Auto No (never reuse or duplicate existing Register Numbers)
+        const seqRes = await db.query(
+          `SELECT
+            COUNT(*)::int AS cnt,
+            COALESCE(MAX(CASE WHEN auto_no ~ '^REG-[0-9]+$' THEN SUBSTRING(auto_no FROM 5)::int ELSE 0 END), 0)::int AS max_reg
+           FROM record_room_register_inventory`
+        );
+        const sRow = seqRes.rows[0] || {};
+        let nextNum = Math.max(Number(sRow.cnt) || 0, Number(sRow.max_reg) || 0) + 1;
+        const existingAutoRes = await db.query(`SELECT UPPER(TRIM(auto_no)) AS ano FROM record_room_register_inventory WHERE TRIM(auto_no) <> ''`);
+        const usedAutoNos = new Set((existingAutoRes.rows || []).map((x) => x.ano));
+        while (usedAutoNos.has(`REG-${String(nextNum).padStart(6, '0')}`)) {
+          nextNum += 1;
+        }
         let refNo = String(body.refNo || '').trim();
         if (!refNo) {
           const year = new Date().getFullYear();
           refNo = `RR/${year}/${String(nextNum).padStart(4, '0')}`;
         }
         const autoNo = String(body.autoNo || '').trim() || `REG-${String(nextNum).padStart(6, '0')}`;
+        if (usedAutoNos.has(autoNo.toUpperCase())) {
+          return res.status(409).json({ success: false, error: `Duplicate Register Number (${autoNo}) is not allowed.` });
+        }
 
         const ins = await db.query(
           `INSERT INTO record_room_register_inventory
