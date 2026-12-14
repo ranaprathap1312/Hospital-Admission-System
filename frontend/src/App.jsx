@@ -67,6 +67,19 @@ import './App.css';
 
 installGlobalTextCaseFormatter();
 
+// Route all https://api.ghvdm.org requests to same-origin /api/... when running on ghvdm.org
+if (typeof window !== 'undefined' && window.location.hostname.includes('ghvdm.org')) {
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    if (typeof input === 'string' && input.startsWith('https://api.ghvdm.org')) {
+      input = input.replace(/^https:\/\/api\.ghvdm\.org/, '');
+    } else if (typeof Request !== 'undefined' && input instanceof Request && input.url.startsWith('https://api.ghvdm.org')) {
+      input = new Request(input.url.replace(/^https:\/\/api\.ghvdm\.org/, ''), input);
+    }
+    return originalFetch(input, init);
+  };
+}
+
 
 // Helper to decode token safely
 const decodeToken = (token) => {
