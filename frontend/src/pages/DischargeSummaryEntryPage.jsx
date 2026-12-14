@@ -50,6 +50,50 @@ const DEFAULT_CLINICAL_SENTENCES = [
 ];
 
 const SENTENCES_LOCAL_KEY = 'ghvdm_clinical_sentence_master_v2';
+const SHORTCUT_MASTER_LOCAL_KEY = 'ghvdm_shortcut_master_v1';
+
+const DEFAULT_CTRL_SHORTCUTS = [
+  { id: 'ctrl-1', key: 'Ctrl + 1', code: '1', group: 'CTRL', templateName: 'BP', inputFormat: '000/000', autoOutput: 'BP : 120/80 mmHg.' },
+  { id: 'ctrl-2', key: 'Ctrl + 2', code: '2', group: 'CTRL', templateName: 'Platelet', inputFormat: '#.## L / ### TH', autoOutput: 'Platelet : 1.50 L (1,50,000)' },
+  { id: 'ctrl-3', key: 'Ctrl + 3', code: '3', group: 'CTRL', templateName: 'FBS', inputFormat: '###', autoOutput: 'FBS : 92 mg/dL' },
+  { id: 'ctrl-4', key: 'Ctrl + 4', code: '4', group: 'CTRL', templateName: 'RBS', inputFormat: '###', autoOutput: 'RBS : 138 mg/dL' },
+  { id: 'ctrl-5', key: 'Ctrl + 5', code: '5', group: 'CTRL', templateName: 'Hb', inputFormat: '#.##', autoOutput: 'Hb : 10.8 g/dL' },
+  { id: 'ctrl-6', key: 'Ctrl + 6', code: '6', group: 'CTRL', templateName: 'Others', inputFormat: 'Text', autoOutput: 'Patient clinically stable. Advised to continue medication and follow up in OPD.' },
+  { id: 'ctrl-7', key: 'Ctrl + 7', code: '7', group: 'CTRL', templateName: 'Inj. Ceftriaxone', inputFormat: '1 g', autoOutput: 'Inj. Ceftriaxone – 1 g IV BD' },
+  { id: 'ctrl-8', key: 'Ctrl + 8', code: '8', group: 'CTRL', templateName: 'Inj. Diclofenac', inputFormat: '1 Amp', autoOutput: 'Inj. Diclofenac – 1 Amp IM OD' },
+  { id: 'ctrl-9', key: 'Ctrl + 9', code: '9', group: 'CTRL', templateName: 'Diet Advice', inputFormat: 'Text', autoOutput: 'Diet Advice : Light Diet, Take medicines regularly.' },
+];
+
+const DEFAULT_SHIFT_SHORTCUTS = [
+  { id: 'shift-1', key: 'Shift + 1', code: '1', group: 'SHIFT', templateName: 'General Advice', inputFormat: 'Text', autoOutput: 'Advice : Take prescribed medicines regularly.' },
+  { id: 'shift-2', key: 'Shift + 2', code: '2', group: 'SHIFT', templateName: 'Activity', inputFormat: 'Text', autoOutput: 'Activity : Normal ambulation, avoid heavy exertion.' },
+  { id: 'shift-3', key: 'Shift + 3', code: '3', group: 'SHIFT', templateName: 'Diet', inputFormat: 'Text', autoOutput: 'Diet : Soft nutritious diet, avoid oily and spicy food.' },
+  { id: 'shift-4', key: 'Shift + 4', code: '4', group: 'SHIFT', templateName: 'Rest', inputFormat: 'Text', autoOutput: 'Rest : Adequate bed rest for 5 days.' },
+  { id: 'shift-5', key: 'Shift + 5', code: '5', group: 'SHIFT', templateName: 'Follow Up', inputFormat: 'Text', autoOutput: 'Follow Up : Review after 7 days in concerned OPD.' },
+  { id: 'shift-6', key: 'Shift + 6', code: '6', group: 'SHIFT', templateName: 'Warning Signs', inputFormat: 'Text', autoOutput: 'Warning Signs : Report immediately if fever, severe pain, or breathlessness occurs.' },
+  { id: 'shift-7', key: 'Shift + 7', code: '7', group: 'SHIFT', templateName: 'Physiotherapy', inputFormat: 'Text', autoOutput: 'Physiotherapy : Limb mobilization exercises as advised.' },
+  { id: 'shift-8', key: 'Shift + 8', code: '8', group: 'SHIFT', templateName: 'Others', inputFormat: 'Text', autoOutput: 'Tab. Paracetamol – 1-0-1, Tab. Ranitidine – 1-0-0, Tab. Amoxicillin – 1-0-1.' },
+  { id: 'shift-9', key: 'Shift + 9', code: '9', group: 'SHIFT', templateName: 'Special Note', inputFormat: 'Text', autoOutput: 'Special Note : Continue ongoing medications and bring previous records on review.' },
+];
+
+const DEFAULT_CASE_SHORTCUTS = [
+  { id: 'case-1', key: 'F1', code: 'F1', group: 'CASE', templateName: 'Accident Cases', inputFormat: 'Trauma / Ortho', autoOutput: 'Inj. Tetanus Toxoid – 0.5 mL IM Stat, Inj. Diclofenac – 1 Amp IM BD, Tab. Paracetamol – 1-0-1, Tab. Amoxicillin – 1-0-1, Tab. Ranitidine – 1-0-0.' },
+  { id: 'case-2', key: 'F2', code: 'F2', group: 'CASE', templateName: 'Stomach Pain Cases', inputFormat: 'Gastric / Abdomen', autoOutput: 'Tab. Pantoprazole – 1-0-0, Tab. Dicyclomine – 1-0-1, Tab. Paracetamol – 1-0-1, Diet Advice : Avoid oily and spicy food.' },
+  { id: 'case-3', key: 'F3', code: 'F3', group: 'CASE', templateName: 'Operation Cases', inputFormat: 'Post-Op', autoOutput: 'Inj. Ceftriaxone – 1 g IV BD, Tab. Amoxicillin – 1-0-1, Tab. Paracetamol – 1-0-1, Tab. Ranitidine – 1-0-0, Follow Up : Suture removal / wound check after 7 days in OPD.' },
+  { id: 'case-4', key: 'F4', code: 'F4', group: 'CASE', templateName: 'Delivery Cases', inputFormat: 'OBG / Postnatal', autoOutput: 'Tab. Amoxicillin – 1-0-1, Tab. Paracetamol – 1-0-1, Tab. Iron & Folic Acid – 0-1-0, Tab. Calcium – 0-1-0, Advice : Exclusive breastfeeding and postnatal care.' },
+  { id: 'case-5', key: 'F5', code: 'F5', group: 'CASE', templateName: 'Vomiting Cases', inputFormat: 'Emesis', autoOutput: 'Inj. Ondansetron – 4 mg IV Stat, Tab. Ondansetron – 1-0-1, Tab. Pantoprazole – 1-0-0, Advice : Oral rehydration and light liquid diet.' },
+  { id: 'case-6', key: 'F6', code: 'F6', group: 'CASE', templateName: 'Diarrhoea Cases', inputFormat: 'AGE', autoOutput: 'Tab. Ciprofloxacin – 1-0-1, Tab. Metronidazole – 1-1-1, ORS Powder – 1 sachet in 1L water frequently, Tab. Zinc – 0-1-0.' },
+  { id: 'case-7', key: 'F7', code: 'F7', group: 'CASE', templateName: 'Chest Pain Cases', inputFormat: 'Thoracic / Resp', autoOutput: 'Tab. Paracetamol – 1-0-1, Tab. Pantoprazole – 1-0-0, Rest : Complete physical rest, Warning Signs : Report immediately if pain radiates or breathlessness occurs.' },
+  { id: 'case-8', key: 'F8', code: 'F8', group: 'CASE', templateName: 'Heart Pain Cases', inputFormat: 'Cardiac', autoOutput: 'Tab. Aspirin 75 mg – 0-1-0, Tab. Atorvastatin 20 mg – 0-0-1, Tab. Clopidogrel 75 mg – 0-1-0, Tab. Pantoprazole – 1-0-0, Follow Up : Cardiology review in OPD.' },
+  { id: 'case-9', key: 'F9', code: 'F9', group: 'CASE', templateName: 'Joint Pain Cases', inputFormat: 'Arthralgia', autoOutput: 'Tab. Diclofenac – 1-0-1, Tab. Paracetamol – 1-0-1, Tab. Ranitidine – 1-0-0, Tab. Calcium – 0-1-0, Advice : Hot fomentation and gentle joint rest.' },
+  { id: 'case-10', key: 'F10', code: 'F10', group: 'CASE', templateName: 'Other Cases', inputFormat: 'General', autoOutput: 'Tab. Paracetamol – 1-0-1, Tab. Ranitidine – 1-0-0, Tab. B-Complex – 0-1-0, Follow Up : Review after 7 days in OPD.' },
+];
+
+const DEFAULT_SHORTCUT_MASTER = [
+  ...DEFAULT_CTRL_SHORTCUTS,
+  ...DEFAULT_SHIFT_SHORTCUTS,
+  ...DEFAULT_CASE_SHORTCUTS,
+];
 
 const formatDateDDMMYYYY = (val) => {
   if (!val) return '—';
@@ -188,6 +232,20 @@ const DischargeSummaryEntryPage = () => {
   const [editingSentenceId, setEditingSentenceId] = useState(null);
   const [editingSentenceText, setEditingSentenceText] = useState('');
   const [editingSentenceStatus, setEditingSentenceStatus] = useState('Active');
+
+  // Shortcut Master – Setup & Mapping (Ctrl+1~9, Shift+1~9, F1~F10 Cases)
+  const [shortcutMaster, setShortcutMaster] = useState(() => {
+    try {
+      const raw = localStorage.getItem(SHORTCUT_MASTER_LOCAL_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    } catch {}
+    return DEFAULT_SHORTCUT_MASTER;
+  });
+  const [shortcutTab, setShortcutTab] = useState('CTRL'); // 'CTRL' | 'SHIFT' | 'CASE'
+  const [selectedShortcutId, setSelectedShortcutId] = useState('ctrl-1');
+  const [shortcutModal, setShortcutModal] = useState({ open: false, mode: 'ADD', id: null, group: 'CTRL', key: '', code: '', templateName: '', inputFormat: '', autoOutput: '' });
+  const [shortcutModalError, setShortcutModalError] = useState('');
 
   // F2 / F3 Suggestion state + cursor tracking
   const [selectedSuggestionIdx, setSelectedSuggestionIdx] = useState(0);
@@ -434,23 +492,106 @@ const DischargeSummaryEntryPage = () => {
     });
   }, [clinicalSummary, filteredSuggestions, selectedSuggestionIdx]);
 
-  // GLOBAL CAPTURE KEYBOARD HANDLER: F2 (Full Sentence) & F3 (Single Sentence)
-  // Blocks browser F3 Find bar, popups, page refresh, and any other shortcut!
+  const saveShortcutMaster = useCallback((nextList) => {
+    setShortcutMaster(nextList);
+    try {
+      localStorage.setItem(SHORTCUT_MASTER_LOCAL_KEY, JSON.stringify(nextList));
+    } catch {}
+  }, []);
+
+  const insertShortcutOutput = useCallback((rawText) => {
+    const clean = String(rawText || '').trim();
+    if (!clean) return;
+    const ta = textareaRef.current;
+    const pos = ta ? (ta.selectionStart ?? clinicalSummary.length) : clinicalSummary.length;
+    const endPos = ta ? (ta.selectionEnd ?? pos) : pos;
+    const before = clinicalSummary.slice(0, pos);
+    const after = clinicalSummary.slice(endPos);
+    const trimmedBefore = before.replace(/\s+$/, '');
+    let sep = '';
+    if (trimmedBefore.length > 0) {
+      sep = /[,.;:]$/.test(trimmedBefore) ? ' ' : ', ';
+    }
+    const afterSep = after.length > 0 && !/^\s/.test(after) ? ' ' : '';
+    const updated = `${trimmedBefore}${sep}${clean}${afterSep}${after}`;
+    const nextPos = trimmedBefore.length + sep.length + clean.length;
+    setClinicalSummary(updated);
+    setCursorPos(nextPos);
+    requestAnimationFrame(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        textareaRef.current.setSelectionRange(nextPos, nextPos);
+      }
+    });
+  }, [clinicalSummary]);
+
+  // GLOBAL CAPTURE KEYBOARD HANDLER: F2/F3 Sentence Master + Ctrl+1~9, Shift+1~9, F1/F4~F10 Shortcuts
   useEffect(() => {
     const onGlobalKeyDown = (e) => {
-      if (showSentenceMasterModal) return;
-      if (e.key === 'F2' || e.key === 'F3') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (typeof e.stopImmediatePropagation === 'function') {
-          e.stopImmediatePropagation();
+      if (showSentenceMasterModal || shortcutModal.open) return;
+
+      // Ctrl + 1..9
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
+        const match = shortcutMaster.find((s) => s.group === 'CTRL' && String(s.code) === e.key);
+        if (match) {
+          e.preventDefault();
+          e.stopPropagation();
+          setSelectedShortcutId(match.id);
+          insertShortcutOutput(match.autoOutput);
+          showToast(`Inserted ${match.key}: ${match.templateName}`);
+          return;
         }
-        insertAtCursor(e.key === 'F3' ? 'SINGLE' : 'FULL');
+      }
+
+      // Shift + 1..9 (note: e.code Digit1..Digit9 handles Shift+number symbols like !,@,#)
+      if (e.shiftKey && !e.ctrlKey && !e.altKey && /^Digit[1-9]$/.test(e.code || '')) {
+        const digit = e.code.replace('Digit', '');
+        const match = shortcutMaster.find((s) => s.group === 'SHIFT' && String(s.code) === digit);
+        if (match && document.activeElement?.tagName !== 'INPUT') {
+          e.preventDefault();
+          e.stopPropagation();
+          setSelectedShortcutId(match.id);
+          insertShortcutOutput(match.autoOutput);
+          showToast(`Inserted ${match.key}: ${match.templateName}`);
+          return;
+        }
+      }
+
+      // F1, F4..F10 Case Prescriptions (Alt+F2/F3 or F1/F4..F10)
+      if (!e.ctrlKey && !e.altKey && /^F([1-9]|10)$/.test(e.key)) {
+        if (e.key === 'F2' || e.key === 'F3') {
+          if (e.shiftKey) {
+            const caseMatch = shortcutMaster.find((s) => s.group === 'CASE' && s.code === e.key);
+            if (caseMatch) {
+              e.preventDefault();
+              e.stopPropagation();
+              setSelectedShortcutId(caseMatch.id);
+              insertShortcutOutput(caseMatch.autoOutput);
+              showToast(`Inserted ${caseMatch.key}: ${caseMatch.templateName}`);
+              return;
+            }
+          }
+          e.preventDefault();
+          e.stopPropagation();
+          if (typeof e.stopImmediatePropagation === 'function') {
+            e.stopImmediatePropagation();
+          }
+          insertAtCursor(e.key === 'F3' ? 'SINGLE' : 'FULL');
+          return;
+        }
+        const caseMatch = shortcutMaster.find((s) => s.group === 'CASE' && s.code === e.key);
+        if (caseMatch) {
+          e.preventDefault();
+          e.stopPropagation();
+          setSelectedShortcutId(caseMatch.id);
+          insertShortcutOutput(caseMatch.autoOutput);
+          showToast(`Inserted ${caseMatch.key}: ${caseMatch.templateName}`);
+        }
       }
     };
     window.addEventListener('keydown', onGlobalKeyDown, true);
     return () => window.removeEventListener('keydown', onGlobalKeyDown, true);
-  }, [insertAtCursor, showSentenceMasterModal]);
+  }, [insertAtCursor, insertShortcutOutput, shortcutMaster, shortcutModal.open, showSentenceMasterModal, showToast]);
 
   const handleTextareaKeyDown = (e) => {
     if (e.key === 'F2' || e.key === 'F3') {
@@ -694,13 +835,16 @@ const DischargeSummaryEntryPage = () => {
   return (
     <div style={{ minHeight: '100vh', backgroundColor: '#e2e8f0', padding: '0.75rem', fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" }}>
       <style>{`
+        @page {
+          size: A4 portrait;
+          margin: 2mm;
+        }
         @media print {
           body * { visibility: hidden !important; }
           .ds-print-area, .ds-print-area * { visibility: visible !important; }
           .ds-print-area { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; padding: 0 !important; margin: 0 !important; }
           .ds-page-badge { display: none !important; }
-          .ds-a4-card { box-shadow: none !important; border: none !important; page-break-after: always; margin: 0 !important; }
-          .ds-a4-card:last-child { page-break-after: auto; }
+          .ds-a4-card { box-shadow: none !important; border: none !important; page-break-after: avoid !important; break-inside: avoid !important; margin: 0 !important; max-height: 292mm !important; overflow: hidden !important; }
         }
       `}</style>
 
@@ -948,35 +1092,40 @@ const DischargeSummaryEntryPage = () => {
                   )}
                 </div>
 
-                {/* CLINICAL SUMMARY REPORT + F2 / F3 + SENTENCE MASTER */}
+                {/* UNIFIED CLINICAL SUMMARY & MEDICINE PRESCRIPTION (SINGLE PARAGRAPH BOX) */}
                 {!isViewerOnly && (
                 <div style={{ border: '1.5px solid #93c5fd', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
                   <div style={{ backgroundColor: '#eff6ff', padding: '6px 10px', borderBottom: '1px solid #bfdbfe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                     <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#0f3b7a' }}>
-                      CLINICAL SUMMARY REPORT
+                      CLINICAL SUMMARY &amp; MEDICINE PRESCRIPTION (Single Paragraph)
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSentenceMasterError('');
-                        setShowSentenceMasterModal(true);
-                      }}
-                      style={{
-                        backgroundColor: '#7c3aed',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '6px',
-                        padding: '4px 10px',
-                        fontSize: '0.76rem',
-                        fontWeight: '800',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px'
-                      }}
-                    >
-                      <BookOpen size={13} /> Sentence Master ({activeSentences.length})
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <span style={{ backgroundColor: '#ede9fe', color: '#5b21b6', border: '1px solid #c4b5fd', borderRadius: '6px', padding: '3px 9px', fontSize: '0.73rem', fontWeight: '800' }}>
+                        ⚡ Quick Insert (Ctrl / Shift / F1–F10)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSentenceMasterError('');
+                          setShowSentenceMasterModal(true);
+                        }}
+                        style={{
+                          backgroundColor: '#7c3aed',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '6px',
+                          padding: '4px 10px',
+                          fontSize: '0.76rem',
+                          fontWeight: '800',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px'
+                        }}
+                      >
+                        <BookOpen size={13} /> Sentence Master ({activeSentences.length})
+                      </button>
+                    </div>
                   </div>
 
                   <div style={{ backgroundColor: '#fef9c3', borderBottom: '1px solid #fde047', padding: '6px 10px', fontSize: '0.77rem', fontWeight: '700', color: '#854d0e', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -1000,7 +1149,7 @@ const DischargeSummaryEntryPage = () => {
                       onClick={(e) => setCursorPos(e.target.selectionStart || 0)}
                       onKeyUp={(e) => setCursorPos(e.target.selectionStart || 0)}
                       onKeyDown={handleTextareaKeyDown}
-                      placeholder="Type clinical summary here... Press F2 (Full Sentence) or F3 (Single Sentence) to insert at cursor."
+                      placeholder="Type or insert BP, Hb, Platelet, Medicines (Tab. Paracetamol – 1-0-1, Tab. Ranitidine – 1-0-0, ...), Injections, Advice & Follow Up in a single paragraph..."
                       style={{
                         width: '100%',
                         padding: '8px 10px',
@@ -1124,13 +1273,25 @@ const DischargeSummaryEntryPage = () => {
                       <RotateCcw size={15} /> Clear
                     </button>
                     {!isViewerOnly && (
+                    <>
                     <button
                       type="button"
                       onClick={handleSaveDraft}
-                      style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '8px 16px', fontSize: '0.84rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                      style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '8px 14px', fontSize: '0.84rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                     >
                       <Save size={15} /> Save Draft
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleSaveDraft();
+                        showToast(`Discharge Summary saved for ${ipDisplay} ✓`);
+                      }}
+                      style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '8px 16px', fontSize: '0.84rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                    >
+                      <Check size={15} /> Save
+                    </button>
+                    </>
                     )}
                   </div>
 
@@ -1158,14 +1319,10 @@ const DischargeSummaryEntryPage = () => {
           </div>
         </div>
 
-        {/* ================= RIGHT PANE: LIVE A4 PREVIEW (Hidden on View Page; kept off-screen only for Print/PDF export) ================= */}
+        {/* ================= OFF-SCREEN SINGLE-PAGE A4 PRINT / PDF TEMPLATE ================= */}
         <div
           className="ds-print-area"
-          style={
-            isViewerOnly
-              ? { position: 'fixed', left: '-99999px', top: 0, width: '794px', pointerEvents: 'none', zIndex: -1, display: 'flex', flexDirection: 'column', gap: '14px' }
-              : { display: 'flex', flexDirection: 'column', gap: '14px' }
-          }
+          style={{ position: 'fixed', left: '-99999px', top: 0, width: '794px', pointerEvents: 'none', zIndex: -1, display: 'flex', flexDirection: 'column', gap: '10px' }}
         >
           {/* PAGE 1 (A4) */}
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
@@ -1285,14 +1442,23 @@ const DischargeSummaryEntryPage = () => {
                 </span>
               </div>
 
-              {/* Clinical Summary Box */}
+              {/* Unified Clinical Summary & Medicine Prescription Box (Single Page A4 Auto-Scale) */}
               {!isViewerOnly && (
-              <div style={{ border: '1px solid #93c5fd', borderRadius: '6px', overflow: 'hidden', minHeight: '140px', display: 'flex', flexDirection: 'column' }}>
-                <div style={{ backgroundColor: '#eff6ff', padding: '4px 8px', borderBottom: '1px solid #bfdbfe', fontSize: '0.76rem', fontWeight: '900', color: '#0f3b7a' }}>
-                  CLINICAL SUMMARY REPORT
+              <div style={{ border: '1px solid #93c5fd', borderRadius: '6px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                <div style={{ backgroundColor: '#eff6ff', padding: '4px 8px', borderBottom: '1px solid #bfdbfe', fontSize: '0.74rem', fontWeight: '900', color: '#0f3b7a' }}>
+                  CLINICAL SUMMARY &amp; MEDICINE PRESCRIPTION
                 </div>
-                <div style={{ padding: '8px 10px', fontSize: '0.77rem', lineHeight: '1.55', color: '#0f172a', whiteSpace: 'pre-wrap', flex: 1 }}>
-                  {page1Text || 'Enter clinical summary notes in the left panel...'}
+                <div
+                  style={{
+                    padding: clinicalSummary.length > 750 ? '5px 8px' : '8px 10px',
+                    fontSize: clinicalSummary.length > 900 ? '0.64rem' : clinicalSummary.length > 650 ? '0.69rem' : clinicalSummary.length > 400 ? '0.73rem' : '0.77rem',
+                    lineHeight: clinicalSummary.length > 750 ? '1.32' : '1.45',
+                    color: '#0f172a',
+                    whiteSpace: 'pre-wrap',
+                    flex: 1,
+                  }}
+                >
+                  {clinicalSummary || '—'}
                 </div>
               </div>
               )}
@@ -1314,67 +1480,159 @@ const DischargeSummaryEntryPage = () => {
               Page - 1<br />(A4)
             </div>
           </div>
+        </div>
 
-          {/* PAGE 2 (A4) — Continuation Page */}
-          {!isViewerOnly && page2Text && (
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
-              <div
-                ref={page2Ref}
-                className="ds-a4-card"
-                style={{
-                  flex: 1,
-                  backgroundColor: '#ffffff',
-                  borderRadius: '10px',
-                  border: '1.5px solid #94a3b8',
-                  boxShadow: '0 6px 20px rgba(15, 23, 42, 0.12)',
-                  padding: '16px 18px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '10px'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', borderBottom: '2px solid #0f3b7a', paddingBottom: '6px' }}>
-                  <img src="/new_logo.jpg" alt="Logo" style={{ width: '34px', height: '34px', borderRadius: '50%', objectFit: 'cover' }} />
-                  <div style={{ flex: 1, textAlign: 'center', paddingRight: '30px', fontSize: '0.96rem', fontWeight: '900', color: '#0f2d5c' }}>
-                    GOVERNMENT HOSPITAL, VIRUDHACHALAM
-                  </div>
+        {/* ================= RIGHT PANE (ENTRY MODE): SHORTCUT MASTER & WORKFLOW ================= */}
+        {!isViewerOnly && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {/* Shortcut Master – Setup & Mapping */}
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', boxShadow: '0 8px 24px rgba(15, 45, 92, 0.1)', overflow: 'hidden' }}>
+              <div style={{ padding: '10px 14px', background: 'linear-gradient(180deg, #eff6ff 0%, #ffffff 100%)', borderBottom: '1px solid #cbd5e1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ fontWeight: '900', fontSize: '0.96rem', color: '#0f2d5c', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <span>⚙️ Shortcut Master – Setup &amp; Mapping</span>
                 </div>
-
-                <div style={{ backgroundColor: '#e0f2fe', border: '1px solid #7dd3fc', borderRadius: '6px', padding: '4px 8px', textAlign: 'center', fontSize: '0.76rem', fontWeight: '900', color: '#0f3b7a' }}>
-                  Discharge Summary - Continuation (Page 2)
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                  <div style={{ backgroundColor: '#fef08a', border: '2px solid #eab308', borderRadius: '6px', padding: '4px 8px' }}>
-                    <span style={{ fontSize: '0.62rem', fontWeight: '900', color: '#854d0e' }}>PATIENT IP NUMBER: </span>
-                    <span style={{ fontFamily: 'monospace', fontSize: '1.05rem', fontWeight: '900', color: '#0f172a' }}>{ipDisplay}</span>
-                  </div>
-                  <div style={{ backgroundColor: '#f5d0fe', border: '2px solid #c026d3', borderRadius: '6px', padding: '4px 8px' }}>
-                    <span style={{ fontSize: '0.62rem', fontWeight: '900', color: '#701a75' }}>PATIENT FULL NAME: </span>
-                    <span style={{ fontSize: '1rem', fontWeight: '900', color: '#1e1b4b' }}>{nameDisplay}</span>
-                  </div>
-                </div>
-
-                <div style={{ border: '1px solid #93c5fd', borderRadius: '6px', overflow: 'hidden', minHeight: '150px', display: 'flex', flexDirection: 'column' }}>
-                  <div style={{ backgroundColor: '#eff6ff', padding: '4px 8px', borderBottom: '1px solid #bfdbfe', fontSize: '0.76rem', fontWeight: '900', color: '#0f3b7a' }}>
-                    CLINICAL SUMMARY REPORT (Continued...)
-                  </div>
-                  <div style={{ padding: '8px 10px', fontSize: '0.77rem', lineHeight: '1.55', color: '#0f172a', whiteSpace: 'pre-wrap', flex: 1 }}>
-                    {page2Text}
-                  </div>
-                </div>
-
-                <div style={{ textAlign: 'right', fontSize: '0.72rem', fontWeight: '700', color: '#475569' }}>
-                  Page 2 of 2
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShortcutModalError('');
+                      setShortcutModal({
+                        open: true,
+                        mode: 'ADD',
+                        id: null,
+                        group: shortcutTab,
+                        key: shortcutTab === 'CTRL' ? 'Ctrl + ' : shortcutTab === 'SHIFT' ? 'Shift + ' : 'F',
+                        code: '',
+                        templateName: '',
+                        inputFormat: 'Text',
+                        autoOutput: '',
+                      });
+                    }}
+                    style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '5px 11px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <Plus size={14} /> Add
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sel = shortcutMaster.find((s) => s.id === selectedShortcutId) || shortcutMaster.find((s) => s.group === shortcutTab);
+                      if (!sel) {
+                        showToast('Select a shortcut row first.');
+                        return;
+                      }
+                      setShortcutModalError('');
+                      setShortcutModal({ open: true, mode: 'EDIT', ...sel });
+                    }}
+                    style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '5px 11px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <Pencil size={13} /> Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sel = shortcutMaster.find((s) => s.id === selectedShortcutId);
+                      if (!sel) {
+                        showToast('Select a shortcut row to delete.');
+                        return;
+                      }
+                      const next = shortcutMaster.filter((s) => s.id !== sel.id);
+                      saveShortcutMaster(next);
+                      setSelectedShortcutId(next[0]?.id || null);
+                      showToast(`Deleted shortcut ${sel.key}`);
+                    }}
+                    style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '5px 11px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <Trash2 size={13} /> Delete
+                  </button>
                 </div>
               </div>
 
-              <div className="ds-page-badge" style={{ backgroundColor: '#fce7f3', border: '1.5px solid #f472b6', color: '#9d174d', fontWeight: '800', fontSize: '0.76rem', padding: '6px 8px', borderRadius: '8px', textAlign: 'center', minWidth: '64px', marginTop: '48px' }}>
-                Page - 2<br />(A4)
+              {/* Tabs: Control (Ctrl + 1 ~ 9) | Shift (Shift + 1 ~ 9) | F1–F10 Cases */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', borderBottom: '1px solid #cbd5e1', backgroundColor: '#f8fafc' }}>
+                {[
+                  { id: 'CTRL', label: 'Control (Ctrl + 1 ~ 9)', activeBg: '#dbeafe', activeColor: '#1e3a8a' },
+                  { id: 'SHIFT', label: 'Shift (Shift + 1 ~ 9)', activeBg: '#dcfce7', activeColor: '#166534' },
+                  { id: 'CASE', label: 'F1–F10 Cases', activeBg: '#fef3c7', activeColor: '#92400e' },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setShortcutTab(t.id)}
+                    style={{
+                      padding: '8px 6px',
+                      border: 'none',
+                      borderBottom: shortcutTab === t.id ? '3px solid #1d4ed8' : '3px solid transparent',
+                      backgroundColor: shortcutTab === t.id ? t.activeBg : 'transparent',
+                      color: shortcutTab === t.id ? t.activeColor : '#475569',
+                      fontWeight: '800',
+                      fontSize: '0.78rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Active Tab Table */}
+              <div style={{ overflowX: 'auto', maxHeight: '420px', overflowY: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#0f4c9c', color: '#ffffff', position: 'sticky', top: 0 }}>
+                      <th style={{ padding: '6px 8px', textAlign: 'left', width: '44px' }}>S.No</th>
+                      <th style={{ padding: '6px 8px', textAlign: 'left', width: '88px' }}>Key</th>
+                      <th style={{ padding: '6px 8px', textAlign: 'left', width: '130px' }}>Template Name</th>
+                      <th style={{ padding: '6px 8px', textAlign: 'left', width: '105px' }}>Input Format</th>
+                      <th style={{ padding: '6px 8px', textAlign: 'left' }}>Auto Output (Click to Insert)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shortcutMaster
+                      .filter((s) => s.group === shortcutTab)
+                      .map((row, idx) => {
+                        const isSelected = row.id === selectedShortcutId;
+                        return (
+                          <tr
+                            key={row.id}
+                            onClick={() => {
+                              setSelectedShortcutId(row.id);
+                              insertShortcutOutput(row.autoOutput);
+                              showToast(`Inserted ${row.key}: ${row.templateName}`);
+                            }}
+                            style={{
+                              cursor: 'pointer',
+                              backgroundColor: isSelected ? '#eff6ff' : idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                              borderBottom: '1px solid #e2e8f0',
+                            }}
+                            title="Click to insert into Clinical Summary & Medicine Prescription paragraph"
+                          >
+                            <td style={{ padding: '6px 8px', fontWeight: '700', color: '#334155' }}>{idx + 1}</td>
+                            <td style={{ padding: '6px 8px', fontWeight: '800', color: '#1d4ed8', whiteSpace: 'nowrap' }}>{row.key}</td>
+                            <td style={{ padding: '6px 8px', fontWeight: '700', color: '#0f172a' }}>{row.templateName}</td>
+                            <td style={{ padding: '6px 8px', color: '#475569' }}>{row.inputFormat}</td>
+                            <td style={{ padding: '6px 8px', color: '#0f172a' }}>{row.autoOutput}</td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
               </div>
             </div>
-          )}
-        </div>
+
+            {/* Workflow / செயல்முறை Card */}
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #c4b5fd', boxShadow: '0 4px 14px rgba(91, 33, 182, 0.08)', overflow: 'hidden' }}>
+              <div style={{ backgroundColor: '#ede9fe', padding: '7px 14px', borderBottom: '1px solid #ddd6fe', fontWeight: '900', fontSize: '0.86rem', color: '#4c1d95', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Info size={16} color="#6d28d9" /> Workflow / செயல்முறை (Workflow)
+              </div>
+              <div style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', fontWeight: '700', color: '#1e293b' }}>
+                <div>1️⃣ நோயாளியைத் தேடிச் சேமிக்கவும். (Patient Search → Select IP Number)</div>
+                <div>2️⃣ சம்பந்தமான Template-ஐ (Ctrl+1~9 / Shift+1~9 / F1–F10) தேர்வு செய்து, விவரங்களை ஒரே Paragraph-ல் பெறவும்.</div>
+                <div>3️⃣ தேவையான மாற்றங்களைச் செய்து Save செய்யவும்.</div>
+                <div>4️⃣ Single-Page A4 Print (2mm Margin) / Download PDF செய்து பதிவை முடிக்கவும்.</div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ================= CLINICAL SUMMARY SENTENCE MASTER MODAL ================= */}
@@ -1558,6 +1816,139 @@ const DischargeSummaryEntryPage = () => {
                 Close
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* ================= SHORTCUT MASTER ADD / EDIT MODAL ================= */}
+      {shortcutModal.open && (
+        <div
+          onClick={() => setShortcutModal((p) => ({ ...p, open: false }))}
+          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.72)', zIndex: 10080, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ backgroundColor: '#ffffff', borderRadius: '12px', maxWidth: '540px', width: '96%', overflow: 'hidden', border: '2px solid #1d4ed8', boxShadow: '0 20px 50px rgba(0,0,0,0.35)' }}
+          >
+            <div style={{ background: 'linear-gradient(135deg, #0f2d5c 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.85rem 1.15rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: '900', fontSize: '0.98rem' }}>
+                {shortcutModal.mode === 'ADD' ? 'Add Shortcut Template' : 'Edit Shortcut Template'}
+              </span>
+              <button type="button" onClick={() => setShortcutModal((p) => ({ ...p, open: false }))} style={{ background: 'none', border: 'none', color: '#ffffff', cursor: 'pointer' }}>
+                <X size={18} />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!shortcutModal.key.trim() || !shortcutModal.templateName.trim() || !shortcutModal.autoOutput.trim()) {
+                  setShortcutModalError('Key, Template Name, and Auto Output are required.');
+                  return;
+                }
+                const derivedCode = shortcutModal.code.trim() || shortcutModal.key.replace(/[^0-9F]/gi, '').toUpperCase();
+                if (shortcutModal.mode === 'ADD') {
+                  const newItem = {
+                    id: `sc-${Date.now()}`,
+                    group: shortcutModal.group,
+                    key: shortcutModal.key.trim(),
+                    code: derivedCode,
+                    templateName: shortcutModal.templateName.trim(),
+                    inputFormat: shortcutModal.inputFormat.trim() || 'Text',
+                    autoOutput: shortcutModal.autoOutput.trim(),
+                  };
+                  saveShortcutMaster([...shortcutMaster, newItem]);
+                  setSelectedShortcutId(newItem.id);
+                  showToast('Shortcut added ✓');
+                } else {
+                  const updated = shortcutMaster.map((s) =>
+                    s.id === shortcutModal.id
+                      ? {
+                          ...s,
+                          group: shortcutModal.group,
+                          key: shortcutModal.key.trim(),
+                          code: derivedCode,
+                          templateName: shortcutModal.templateName.trim(),
+                          inputFormat: shortcutModal.inputFormat.trim() || 'Text',
+                          autoOutput: shortcutModal.autoOutput.trim(),
+                        }
+                      : s
+                  );
+                  saveShortcutMaster(updated);
+                  showToast('Shortcut updated ✓');
+                }
+                setShortcutModal((p) => ({ ...p, open: false }));
+              }}
+              style={{ padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '10px' }}
+            >
+              {shortcutModalError && (
+                <div style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '6px 10px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '700' }}>
+                  {shortcutModalError}
+                </div>
+              )}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div>
+                  <label style={{ fontSize: '0.76rem', fontWeight: '800', color: '#334155' }}>Group</label>
+                  <select
+                    value={shortcutModal.group}
+                    onChange={(e) => setShortcutModal((p) => ({ ...p, group: e.target.value }))}
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontWeight: '700', fontSize: '0.84rem' }}
+                  >
+                    <option value="CTRL">Control (Ctrl + 1 ~ 9)</option>
+                    <option value="SHIFT">Shift (Shift + 1 ~ 9)</option>
+                    <option value="CASE">F1–F10 Case</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.76rem', fontWeight: '800', color: '#334155' }}>Shortcut Key</label>
+                  <input
+                    type="text"
+                    value={shortcutModal.key}
+                    onChange={(e) => setShortcutModal((p) => ({ ...p, key: e.target.value }))}
+                    placeholder="e.g. Ctrl + 1 or F1"
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontWeight: '700', fontSize: '0.84rem', boxSizing: 'border-box' }}
+                  />
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div>
+                  <label style={{ fontSize: '0.76rem', fontWeight: '800', color: '#334155' }}>Template Name</label>
+                  <input
+                    type="text"
+                    value={shortcutModal.templateName}
+                    onChange={(e) => setShortcutModal((p) => ({ ...p, templateName: e.target.value }))}
+                    placeholder="e.g. BP / Accident Cases"
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontWeight: '700', fontSize: '0.84rem', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.76rem', fontWeight: '800', color: '#334155' }}>Input Format</label>
+                  <input
+                    type="text"
+                    value={shortcutModal.inputFormat}
+                    onChange={(e) => setShortcutModal((p) => ({ ...p, inputFormat: e.target.value }))}
+                    placeholder="e.g. 000/000 or Text"
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontWeight: '700', fontSize: '0.84rem', boxSizing: 'border-box' }}
+                  />
+                </div>
+              </div>
+              <div>
+                <label style={{ fontSize: '0.76rem', fontWeight: '800', color: '#334155' }}>Auto Output (Paragraph Format)</label>
+                <textarea
+                  rows={3}
+                  value={shortcutModal.autoOutput}
+                  onChange={(e) => setShortcutModal((p) => ({ ...p, autoOutput: e.target.value }))}
+                  placeholder="e.g. Tab. Paracetamol – 1-0-1, Tab. Ranitidine – 1-0-0."
+                  style={{ width: '100%', padding: '6px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontWeight: '600', fontSize: '0.84rem', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+                <button type="button" onClick={() => setShortcutModal((p) => ({ ...p, open: false }))} style={{ backgroundColor: '#e2e8f0', color: '#334155', border: 'none', borderRadius: '6px', padding: '7px 14px', fontWeight: '700', cursor: 'pointer' }}>
+                  Cancel
+                </button>
+                <button type="submit" style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '7px 16px', fontWeight: '800', cursor: 'pointer' }}>
+                  Save Shortcut
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
