@@ -395,45 +395,6 @@ const LettersLoginPage = () => {
             </button>
           </form>
         </div>
-
-        {/* Bottom Three Letter Models Strip */}
-        <div
-          style={{
-            backgroundColor: '#f8fafc',
-            borderTop: '1px solid #e2e8f0',
-            padding: '0.9rem 1.5rem',
-          }}
-        >
-          <div style={{ textAlign: 'center', fontSize: '0.8rem', fontWeight: '800', color: '#475569', marginBottom: '0.6rem' }}>
-            Letter Models / கடித மாதிரிகள்
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
-            {[
-              { title: 'Model Letter – 1', sub: 'அதிகாரப்பூர்வ கடிதம்', bg: '#eff6ff', border: '#93c5fd', color: '#1e3a8a' },
-              { title: 'Model Letter – 2', sub: 'கடித மாதிரி – 2', bg: '#f5f3ff', border: '#c4b5fd', color: '#5b21b6' },
-              { title: 'Model Letter – 3', sub: 'கடித மாதிரி – 3', bg: '#fff7ed', border: '#fdba74', color: '#9a3412' },
-            ].map((m) => (
-              <div
-                key={m.title}
-                style={{
-                  backgroundColor: m.bg,
-                  border: `1.5px solid ${m.border}`,
-                  borderRadius: '8px',
-                  padding: '0.55rem 0.85rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                }}
-              >
-                <FileText size={20} color={m.color} />
-                <div>
-                  <div style={{ fontSize: '0.84rem', fontWeight: '900', color: m.color }}>{m.title}</div>
-                  <div style={{ fontSize: '0.74rem', fontWeight: '700', color: '#334155' }}>{m.sub}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
       </div>
     </div>
   );
