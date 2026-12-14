@@ -60,6 +60,8 @@ import DischargeSummaryEntryPage from './pages/DischargeSummaryEntryPage';
 import { useAutoLogout } from './hooks/useAutoLogout';
 import { DialogProvider } from './components/DialogContext';
 import { RedCloseButton, GlobalRedCloseManager } from './components/RedCloseButton';
+import GlobalTicketHelpWidget from './components/GlobalTicketHelpWidget';
+import TicketManagementPanel from './components/TicketManagementPanel';
 import { installGlobalTextCaseFormatter } from './utils/globalTextCaseFormatter';
 import './App.css';
 
@@ -645,8 +647,12 @@ function AppLayout() {
             </ErrorBoundary>
           } />
 
+          {/* Central Admin Ticket & Auto-Correction Management */}
+          <Route path="/ticket-management" element={<ErrorBoundary><TicketManagementPanel /></ErrorBoundary>} />
+
         </Routes>
       </main>
+      <GlobalTicketHelpWidget />
     </div>
   );
 }

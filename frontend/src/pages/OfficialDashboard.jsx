@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShieldCheck, LogOut, Check, X, Clock, UserCheck, Lock, Unlock, Phone } from 'lucide-react';
 import { LiveReportModal } from '../components/LiveReportModal';
+import TicketManagementPanel from '../components/TicketManagementPanel';
 import './OfficialDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -1204,6 +1205,13 @@ const OfficialDashboard = () => {
             Pending Bills Access ({grantedBillAccesses.length})
           </button>
           <button 
+            className={`btn ${activeTab === 'tickets' ? 'btn-primary' : 'btn-outline'}`}
+            onClick={() => setActiveTab('tickets')}
+            style={{ borderColor: '#dc2626', color: activeTab === 'tickets' ? '#fff' : '#dc2626', backgroundColor: activeTab === 'tickets' ? '#dc2626' : 'transparent' }}
+          >
+            Ticket / Help Management
+          </button>
+          <button 
             className={`btn ${activeTab === 'granted' ? 'btn-primary' : 'btn-outline'}`}
             onClick={() => setActiveTab('granted')}
             style={{ marginLeft: 'auto', backgroundColor: activeTab === 'granted' ? '#10b981' : 'transparent', color: activeTab === 'granted' ? '#fff' : '#10b981', borderColor: '#10b981' }}
@@ -1282,6 +1290,8 @@ const OfficialDashboard = () => {
               ? renderPendingBillsAccessTable()
               : activeTab === 'granted'
               ? renderGrantedSection()
+              : activeTab === 'tickets'
+              ? <TicketManagementPanel />
               : null
           )}
         </div>

@@ -2,6 +2,7 @@ import http from 'node:http';
 import tendersSql from './api/tenders-sql.js';
 import sendVendorOtp from './api/send-vendor-otp.js';
 import sendEtenderEmail from './api/send-etender-email.js';
+import handleHelpTickets from './api/help-tickets.js';
 
 const PORT = Number(process.env.PORT || 3001);
 
@@ -98,6 +99,16 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname === '/api/tenders-sql') {
       return await tendersSql(req, res);
+    }
+
+    if (pathname === '/api/help-tickets') {
+      return await handleHelpTickets(req, res);
+    }
+    const ticketMatch = pathname.match(/^\/api\/help-tickets\/([^/]+)(?:\/(status))?$/);
+    if (ticketMatch) {
+      req.query.id = decodeURIComponent(ticketMatch[1]);
+      if (ticketMatch[2]) req.query.action = ticketMatch[2];
+      return await handleHelpTickets(req, res);
     }
 
     if (STATIC_ROUTES.has(pathname)) {
