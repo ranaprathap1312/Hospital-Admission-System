@@ -3,9 +3,12 @@ import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { Truck, Lock, User, LogIn, AlertCircle, Users, ArrowLeft, FileText, CheckCircle, Stethoscope, Award } from 'lucide-react';
 import './LoginPage.css';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+const API_BASE_URL =
+  typeof window !== 'undefined' && window.location.hostname.includes('ghvdm.org')
+    ? ''
+    : (import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org');
 
-const fetchWithTimeout = async (url, options = {}, timeoutMs = 3500) => {
+const fetchWithTimeout = async (url, options = {}, timeoutMs = 8000) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -253,6 +256,8 @@ const AssistantLoginPage = () => {
               <User size={20} className="input-icon" />
               <input
                 type="text"
+                data-no-case-format="true"
+                autoComplete="username"
                 placeholder={'Email or Phone Number'}
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
@@ -273,8 +278,8 @@ const AssistantLoginPage = () => {
 
             <button 
               type="submit" 
+              disabled={isLoading}
               className="btn btn-primary btn-block"
-              
             >
               {isLoading ? 'Logging in...' : (
                 <>
