@@ -784,25 +784,184 @@ const DischargeSummaryEntryPage = () => {
   };
 
   const handleDownloadPdf = async () => {
-    if (!page1Ref.current || exportingPdf) return;
+    if (exportingPdf) return;
     setExportingPdf(true);
     try {
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = pdf.internal.pageSize.getHeight();
+      const pageW = pdf.internal.pageSize.getWidth();   // 210 mm
+      const pageH = pdf.internal.pageSize.getHeight();  // 297 mm
+      const marginX = 6;
+      const topY = 2; // 2 mm top margin
+      const bottomY = 2; // 2 mm bottom margin
+      const contentW = pageW - marginX * 2;
+      let y = topY + 4;
 
-      const canvas1 = await html2canvas(page1Ref.current, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
-      const img1 = canvas1.toDataURL('image/png');
-      const h1 = Math.min(pdfHeight, (canvas1.height * pdfWidth) / canvas1.width);
-      pdf.addImage(img1, 'PNG', 0, 0, pdfWidth, h1);
+      // Outer border
+      pdf.setDrawColor(148, 163, 184);
+      pdf.setLineWidth(0.35);
+      pdf.rect(marginX - 2, topY, contentW + 4, pageH - topY - bottomY);
 
-      if (page2Ref.current) {
-        const canvas2 = await html2canvas(page2Ref.current, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
-        const img2 = canvas2.toDataURL('image/png');
-        const h2 = Math.min(pdfHeight, (canvas2.height * pdfWidth) / canvas2.width);
-        pdf.addPage();
-        pdf.addImage(img2, 'PNG', 0, 0, pdfWidth, h2);
+      // Header
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(13);
+      pdf.setTextColor(15, 45, 92);
+      pdf.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageW / 2, y, { align: 'center' });
+      y += 4.2;
+      pdf.setFontSize(8);
+      pdf.setTextColor(71, 85, 105);
+      pdf.text('DEPARTMENT OF HEALTH & FAMILY WELFARE • GOVERNMENT OF TAMIL NADU', pageW / 2, y, { align: 'center' });
+      y += 2.5;
+      pdf.setDrawColor(15, 59, 122);
+      pdf.setLineWidth(0.6);
+      pdf.line(marginX, y, pageW - marginX, y);
+      y += 3.5;
+
+      // Banner
+      pdf.setFillColor(224, 242, 254);
+      pdf.setDrawColor(125, 211, 252);
+      pdf.setLineWidth(0.25);
+      pdf.roundedRect(marginX, y, contentW, 10, 1.5, 1.5, 'FD');
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9.5);
+      pdf.setTextColor(15, 45, 92);
+      pdf.text('COMPREHENSIVE PATIENT CLINICAL & INPATIENT MEDICAL REPORT', pageW / 2, y + 4.3, { align: 'center' });
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(29, 78, 216);
+      pdf.text('– Discharge Summary –', pageW / 2, y + 8.3, { align: 'center' });
+      y += 12.5;
+
+      // IP Number + Patient Name Boxes
+      const halfW = (contentW - 4) / 2;
+      pdf.setFillColor(254, 240, 138);
+      pdf.setDrawColor(234, 179, 8);
+      pdf.setLineWidth(0.5);
+      pdf.roundedRect(marginX, y, halfW, 14, 1.5, 1.5, 'FD');
+      pdf.setFontSize(7);
+      pdf.setTextColor(133, 77, 14);
+      pdf.text('PATIENT IP NUMBER', marginX + 3, y + 4);
+      pdf.setFontSize(14);
+      pdf.setTextColor(15, 23, 42);
+      pdf.text(String(ipDisplay || '—'), marginX + 3, y + 11);
+
+      const rightBoxX = marginX + halfW + 4;
+      pdf.setFillColor(245, 208, 254);
+      pdf.setDrawColor(192, 38, 211);
+      pdf.roundedRect(rightBoxX, y, halfW, 14, 1.5, 1.5, 'FD');
+      pdf.setFontSize(7);
+      pdf.setTextColor(112, 26, 117);
+      pdf.text('PATIENT FULL NAME', rightBoxX + 3, y + 4);
+      pdf.setFontSize(12);
+      pdf.setTextColor(30, 27, 75);
+      const nameClipped = pdf.splitTextToSize(String(nameDisplay || '—'), halfW - 6)[0] || '';
+      pdf.text(nameClipped, rightBoxX + 3, y + 11);
+      y += 16.5;
+
+      // Discharge Type & Date/Time Row
+      pdf.setFillColor(248, 250, 252);
+      pdf.setDrawColor(203, 213, 225);
+      pdf.setLineWidth(0.25);
+      pdf.roundedRect(marginX, y, contentW, 7.5, 1, 1, 'FD');
+      pdf.setFontSize(8);
+      pdf.setTextColor(15, 45, 92);
+      pdf.text(`Discharge Type : ${dischargeType}`, marginX + 3, y + 5);
+      pdf.text(`Discharge Date & Time : ${disDateDisplay} ${disTimeDisplay}`, pageW - marginX - 3, y + 5, { align: 'right' });
+      y += 10;
+
+      // Particulars Table
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(29, 78, 216);
+      pdf.text('1. PATIENT & CLINICAL DIAGNOSIS PARTICULARS', marginX, y);
+      y += 2;
+
+      const colW = [32, contentW / 2 - 32, 36, contentW / 2 - 36];
+      const tableRows = [
+        ['Age / Gender', ageGenderDisplay, 'Admission Date & Time', admDateTimeDisplay || '—'],
+        ['IP No / Case Type', `${ipDisplay} / ${patient?.caseType || 'NON MLC'}`, 'Admitted Ward', patient?.wardName || '—'],
+        ['Mobile', patient?.mobileNo || '—', 'Attender / Relative', patient?.motherName || '—'],
+      ];
+      pdf.setFillColor(15, 76, 156);
+      pdf.rect(marginX, y, contentW, 5.5, 'F');
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(255, 255, 255);
+      let cx = marginX;
+      ['Field', 'Details', 'Field', 'Details'].forEach((h, i) => {
+        pdf.text(h, cx + 2, y + 3.8);
+        cx += colW[i];
+      });
+      y += 5.5;
+
+      tableRows.forEach((r) => {
+        pdf.setDrawColor(203, 213, 225);
+        pdf.rect(marginX, y, contentW, 5.8);
+        let rx = marginX;
+        r.forEach((cell, i) => {
+          pdf.setFont('helvetica', i % 2 === 0 ? 'bold' : 'normal');
+          pdf.setTextColor(15, 23, 42);
+          const txt = pdf.splitTextToSize(String(cell || '—'), colW[i] - 3)[0] || '';
+          pdf.text(txt, rx + 2, y + 4);
+          rx += colW[i];
+        });
+        y += 5.8;
+      });
+      y += 3.5;
+
+      // Condition at Discharge
+      pdf.setFillColor(220, 252, 231);
+      pdf.setDrawColor(134, 239, 172);
+      pdf.roundedRect(marginX, y, contentW, 7, 1.2, 1.2, 'FD');
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(22, 101, 52);
+      pdf.text(`Condition at Discharge : ${effectiveCondition}`, pageW / 2, y + 4.8, { align: 'center' });
+      y += 9.5;
+
+      // Unified Clinical Summary & Medicine Prescription Box (Auto-scaled to fit 1 A4 Page)
+      const footerReserve = 16;
+      const boxMaxH = Math.max(40, pageH - bottomY - footerReserve - y);
+      pdf.setDrawColor(147, 197, 253);
+      pdf.setFillColor(239, 246, 255);
+      pdf.rect(marginX, y, contentW, 6, 'FD');
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(8);
+      pdf.setTextColor(15, 59, 122);
+      pdf.text('CLINICAL SUMMARY & MEDICINE PRESCRIPTION', marginX + 2.5, y + 4.2);
+
+      const summaryBodyY = y + 6;
+      const summaryBodyH = boxMaxH - 6;
+      pdf.setFillColor(255, 255, 255);
+      pdf.rect(marginX, summaryBodyY, contentW, summaryBodyH, 'D');
+
+      const summaryText = String(clinicalSummary || '—').trim() || '—';
+      let fontSize = 9;
+      let lines = [];
+      let lineHeightMm = 4.2;
+      while (fontSize >= 5.5) {
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(fontSize);
+        lineHeightMm = fontSize * 0.45;
+        lines = pdf.splitTextToSize(summaryText, contentW - 5);
+        if (lines.length * lineHeightMm <= summaryBodyH - 4) break;
+        fontSize -= 0.5;
       }
+      const maxLines = Math.max(1, Math.floor((summaryBodyH - 4) / lineHeightMm));
+      pdf.setTextColor(15, 23, 42);
+      pdf.text(lines.slice(0, maxLines), marginX + 2.5, summaryBodyY + 4.5);
+
+      // Footer
+      const footerY = pageH - bottomY - 9;
+      pdf.setDrawColor(203, 213, 225);
+      pdf.line(marginX, footerY - 3, pageW - marginX, footerY - 3);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(8);
+      pdf.setTextColor(15, 23, 42);
+      pdf.text('Prepared By / Staff Nurse', marginX + 2, footerY + 1);
+      pdf.text('Medical Officer / Duty Doctor', pageW - marginX - 2, footerY + 1, { align: 'right' });
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(7);
+      pdf.setTextColor(100, 116, 139);
+      pdf.text('Medical Records Section, GH Virudhachalam', marginX + 2, footerY + 5);
+      pdf.text(`Generated on : ${generatedAt}`, pageW - marginX - 2, footerY + 5, { align: 'right' });
 
       const fileName = `${(patient?.patientId || 'Discharge_Summary').replace(/[^A-Za-z0-9_-]/g, '_')}.pdf`;
       pdf.save(fileName);
@@ -1455,6 +1614,8 @@ const DischargeSummaryEntryPage = () => {
                     lineHeight: clinicalSummary.length > 750 ? '1.32' : '1.45',
                     color: '#0f172a',
                     whiteSpace: 'pre-wrap',
+                    overflowWrap: 'anywhere',
+                    wordBreak: 'break-word',
                     flex: 1,
                   }}
                 >
