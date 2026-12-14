@@ -22,6 +22,7 @@ import {
 
 const LETTERS_API = '/api/letters-otp/letters';
 const AI_REFINE_API = '/api/letters-otp/ai-refine';
+const AI_EXTRACT_API = '/api/letters-otp/ai-extract';
 
 const getTodayIso = () => {
   const d = new Date();
@@ -104,10 +105,14 @@ const LettersDashboard = () => {
   const [exportingPdf, setExportingPdf] = useState(false);
   const [toast, setToast] = useState('');
 
-  // Voice Recognition state (Per-field + Global default language)
+  // Voice Recognition state (Per-field + Global default language + Panel B Quick Input)
   const [globalVoiceLang, setGlobalVoiceLang] = useState('ta-IN'); // 'ta-IN' | 'en-IN'
   const [fieldLangs, setFieldLangs] = useState({});
   const [activeMicField, setActiveMicField] = useState(null);
+  const [quickInputMode, setQuickInputMode] = useState('VOICE'); // 'VOICE' | 'TYPE'
+  const [quickInputText, setQuickInputText] = useState('');
+  const [extractingAi, setExtractingAi] = useState(false);
+  const [aiDraftReady, setAiDraftReady] = useState(false);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -139,6 +144,10 @@ const LettersDashboard = () => {
   const appendSpokenToField = useCallback((fieldKey, spokenText) => {
     const clean = String(spokenText || '').trim();
     if (!clean) return;
+    if (fieldKey === 'quickInput') {
+      setQuickInputText((prev) => (prev ? `${prev.trimEnd()} ${clean}` : clean));
+      return;
+    }
     if (fieldKey === 'letterDate') {
       // If user speaks a date or keep existing ISO
       const m = clean.match(/(\d{1,2})[./-\s](\d{1,2})[./-\s](\d{4})/);
@@ -306,6 +315,42 @@ const LettersDashboard = () => {
       return `${cleanDept} – அரசு மருத்துவமனை, விருதாச்சலம் – ................................ தொடர்பாக.`;
     }
     return `${cleanDept} – அரசு மருத்துவமனை, விருதாச்சலம் – ${cleanSum} தொடர்பாக.`;
+  };
+
+  const handleQuickAiFillFormA = async () => {
+    stopVoiceInput();
+    if (!String(quickInputText || '').trim()) {
+      showToast('Please speak or type your letter details in Panel B first.');
+      return;
+    }
+    setExtractingAi(true);
+    try {
+      const res = await fetch(AI_EXTRACT_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ quickText: quickInputText, currentForm: model1 }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.extracted) {
+        setModel1((prev) => ({
+          ...prev,
+          refNo: data.extracted.refNo || prev.refNo,
+          letterDate: data.extracted.letterDate || prev.letterDate,
+          toAddress: data.extracted.toAddress || prev.toAddress,
+          department: data.extracted.department || prev.department,
+          subjectSummary: data.extracted.subjectSummary || prev.subjectSummary,
+          bodyText: data.extracted.bodyText || prev.bodyText,
+        }));
+        setAiDraftReady(true);
+        showToast('AI Draft Ready — Form A auto-filled! Review & Edit if needed ✓');
+      } else {
+        showToast(data.error || 'Failed to extract Form A fields.');
+      }
+    } catch (err) {
+      showToast(err.message || 'Network error during AI extraction.');
+    } finally {
+      setExtractingAi(false);
+    }
   };
 
   const handleAiLetterProcessing = async () => {
@@ -784,12 +829,142 @@ const LettersDashboard = () => {
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: viewMode === 'PREVIEW' ? '1fr' : 'minmax(480px, 1.15fr) minmax(400px, 0.85fr)',
-                  gap: '14px',
+                  gridTemplateColumns:
+                    viewMode === 'PREVIEW'
+                      ? '1fr'
+                      : activeModel === 'MODEL_1'
+                      ? 'minmax(265px, 0.72fr) minmax(440px, 1.18fr) minmax(350px, 0.9fr)'
+                      : 'minmax(440px, 1.1fr) minmax(380px, 0.9fr)',
+                  gap: '12px',
                   alignItems: 'start',
                 }}
               >
-                {/* LEFT: TWO-COLUMN TABLE INPUT FORM */}
+                {/* PANEL B: QUICK INPUT – VOICE / TEXT (MODEL 1) */}
+                {viewMode !== 'PREVIEW' && activeModel === 'MODEL_1' && (
+                  <div
+                    className="no-print"
+                    style={{
+                      backgroundColor: '#ffffff',
+                      borderRadius: '12px',
+                      border: '1.5px solid #7c3aed',
+                      overflow: 'hidden',
+                      display: 'flex',
+                      flexDirection: 'column',
+                    }}
+                  >
+                    <div style={{ backgroundColor: '#f5f3ff', padding: '10px 12px', borderBottom: '1px solid #ddd6fe', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ backgroundColor: '#7c3aed', color: '#ffffff', width: '24px', height: '24px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: '900', fontSize: '0.82rem' }}>B</span>
+                      <div>
+                        <div style={{ fontWeight: '900', fontSize: '0.86rem', color: '#4c1d95' }}>Quick Input – Voice / Text</div>
+                        <div style={{ fontSize: '0.7rem', color: '#6b21a8', fontWeight: '700' }}>(விரைவான உள்ளீடு – குரல் / உரை)</div>
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                        <button
+                          type="button"
+                          onClick={() => setQuickInputMode('VOICE')}
+                          style={{
+                            padding: '6px',
+                            borderRadius: '7px',
+                            border: 'none',
+                            backgroundColor: quickInputMode === 'VOICE' ? '#7c3aed' : '#f1f5f9',
+                            color: quickInputMode === 'VOICE' ? '#ffffff' : '#334155',
+                            fontWeight: '800',
+                            fontSize: '0.74rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          🎤 Voice Input (மைக்)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setQuickInputMode('TYPE')}
+                          style={{
+                            padding: '6px',
+                            borderRadius: '7px',
+                            border: 'none',
+                            backgroundColor: quickInputMode === 'TYPE' ? '#1d4ed8' : '#f1f5f9',
+                            color: quickInputMode === 'TYPE' ? '#ffffff' : '#334155',
+                            fontWeight: '800',
+                            fontSize: '0.74rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          ⌨ Type / Paste
+                        </button>
+                      </div>
+
+                      {quickInputMode === 'VOICE' && (
+                        <div style={{ backgroundColor: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: '8px', padding: '10px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            <button type="button" onClick={() => setGlobalVoiceLang('ta-IN')} style={{ padding: '3px 10px', borderRadius: '999px', border: '1px solid #7e22ce', backgroundColor: globalVoiceLang === 'ta-IN' ? '#7e22ce' : '#fff', color: globalVoiceLang === 'ta-IN' ? '#fff' : '#6b21a8', fontWeight: '800', fontSize: '0.72rem', cursor: 'pointer' }}>தமிழ்</button>
+                            <button type="button" onClick={() => setGlobalVoiceLang('en-IN')} style={{ padding: '3px 10px', borderRadius: '999px', border: '1px solid #1d4ed8', backgroundColor: globalVoiceLang === 'en-IN' ? '#1d4ed8' : '#fff', color: globalVoiceLang === 'en-IN' ? '#fff' : '#1e3a8a', fontWeight: '800', fontSize: '0.72rem', cursor: 'pointer' }}>English</button>
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px', width: '100%' }}>
+                            <button
+                              type="button"
+                              onClick={() => startOrToggleMic('quickInput', globalVoiceLang)}
+                              style={{ flex: 1, backgroundColor: activeMicField === 'quickInput' ? '#dc2626' : '#7c3aed', color: '#fff', border: 'none', borderRadius: '7px', padding: '7px 8px', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
+                            >
+                              <Mic size={14} /> {activeMicField === 'quickInput' ? 'Listening...' : 'Start Speaking'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={stopVoiceInput}
+                              style={{ backgroundColor: '#fee2e2', color: '#b91c1c', border: '1px solid #fca5a5', borderRadius: '7px', padding: '7px 10px', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer' }}
+                            >
+                              ■ Stop
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      <div style={{ fontSize: '0.71rem', color: '#475569', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '6px 8px', lineHeight: 1.4 }}>
+                        <strong>Example:</strong> கடிதத்தின் முழு கருத்தையும் பேசுங்கள் / எழுதுங்கள் (From, To, Ref.No., Date உட்பட).
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: '800', color: '#4c1d95', marginBottom: '3px' }}>
+                          Recognised Text (AI – Voice to Text)
+                        </label>
+                        <textarea
+                          rows={6}
+                          value={quickInputText}
+                          onChange={(e) => setQuickInputText(e.target.value)}
+                          placeholder="தமிழ் அல்லது ஆங்கிலத்தில் பேசவும் அல்லது Type / Paste செய்யவும்..."
+                          style={{ ...inputBoxStyle, lineHeight: '1.45' }}
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={extractingAi}
+                        onClick={handleQuickAiFillFormA}
+                        style={{
+                          width: '100%',
+                          background: 'linear-gradient(90deg, #6d28d9 0%, #4338ca 100%)',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '9px 12px',
+                          fontSize: '0.8rem',
+                          fontWeight: '900',
+                          cursor: extractingAi ? 'wait' : 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '6px',
+                        }}
+                      >
+                        <Sparkles size={15} /> {extractingAi ? 'Extracting...' : 'Generate & Fill Form A (AI மூலம் நிரப்பவும்)'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* PANEL A: TWO-COLUMN TABLE INPUT FORM */}
                 {viewMode !== 'PREVIEW' && (
                   <div
                     className="no-print"
@@ -800,12 +975,19 @@ const LettersDashboard = () => {
                       overflow: 'hidden',
                     }}
                   >
-                    <div style={{ backgroundColor: '#eff6ff', padding: '10px 14px', borderBottom: '1px solid #bfdbfe', fontWeight: '900', color: '#0f2d5c', fontSize: '0.96rem', textAlign: 'center' }}>
-                      {activeModel === 'MODEL_1'
-                        ? 'Model Letter – 1 (அதிகாரப்பூர்வ கடிதம் தயாரிக்கும் உள்ளீட்டு படிவம்)'
-                        : activeModel === 'MODEL_2'
-                        ? 'Model Letter – 2 (கடித மாதிரி – 2)'
-                        : 'Model Letter – 3 (கடித மாதிரி – 3)'}
+                    <div style={{ backgroundColor: '#eff6ff', padding: '10px 14px', borderBottom: '1px solid #bfdbfe', fontWeight: '900', color: '#0f2d5c', fontSize: '0.92rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                      <span>
+                        {activeModel === 'MODEL_1'
+                          ? 'A. Detailed Input Form – Auto Filled by AI (Model Letter – 1)'
+                          : activeModel === 'MODEL_2'
+                          ? 'Model Letter – 2 (கடித மாதிரி – 2)'
+                          : 'Model Letter – 3 (கடித மாதிரி – 3)'}
+                      </span>
+                      {aiDraftReady && activeModel === 'MODEL_1' && (
+                        <span style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac', padding: '2px 9px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: '800' }}>
+                          ✓ AI Draft Ready
+                        </span>
+                      )}
                     </div>
 
                     {activeModel === 'MODEL_1' && (
@@ -1317,6 +1499,57 @@ const LettersDashboard = () => {
                       </div>
                     </div>
                   </div>
+                </div>
+              </div>
+
+              {/* 4-STEP AI WORKFLOW STRIP */}
+              <div
+                className="no-print"
+                style={{
+                  backgroundColor: '#ffffff',
+                  borderRadius: '10px',
+                  border: '1.5px solid #cbd5e1',
+                  padding: '8px 14px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  flexWrap: 'wrap',
+                  boxShadow: '0 2px 6px rgba(15,23,42,0.05)',
+                }}
+              >
+                <div style={{ fontWeight: '800', fontSize: '0.82rem', color: '#1e3a8a', whiteSpace: 'nowrap' }}>
+                  Workflow (செயல்முறை)
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: 1, justifyContent: 'space-around' }}>
+                  {[
+                    { num: '1.', title: 'Speak / Type Full Content', sub: '(முழு கருத்தையும் பேச / எழுத)', active: Boolean(quickInputText.trim()) },
+                    { num: '2.', title: 'AI Understands & Extracts', sub: '(AI கருத்தை புரிந்து பகுப்பாய்வு செய்கிறது)', active: extractingAi || aiDraftReady },
+                    { num: '3.', title: 'Auto Fill Form A', sub: '(Form A-ஐ தானாக நிரப்புகிறது)', active: aiDraftReady },
+                    { num: '4.', title: 'Generate Letter', sub: '(கடிதத்தை உருவாக்குகிறது)', active: viewMode === 'PREVIEW' },
+                  ].map((step, idx, arr) => (
+                    <React.Fragment key={step.num}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '4px 10px',
+                          borderRadius: '8px',
+                          backgroundColor: step.active ? '#eef2ff' : '#f8fafc',
+                          border: step.active ? '1px solid #818cf8' : '1px solid #e2e8f0',
+                        }}
+                      >
+                        <span style={{ fontWeight: '800', fontSize: '0.78rem', color: step.active ? '#4338ca' : '#1e293b' }}>
+                          {step.num} {step.title}
+                        </span>
+                        <span style={{ fontSize: '0.68rem', color: '#475569' }}>{step.sub}</span>
+                      </div>
+                      {idx < arr.length - 1 && (
+                        <span style={{ color: '#64748b', fontWeight: '800', fontSize: '0.9rem' }}>→</span>
+                      )}
+                    </React.Fragment>
+                  ))}
                 </div>
               </div>
 

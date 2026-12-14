@@ -112,7 +112,7 @@ const server = http.createServer(async (req, res) => {
       return await handleHelpTickets(req, res);
     }
 
-    const lettersOtpMatch = pathname.match(/^\/api\/letters-otp\/(send|verify|letters|ai-refine)$/);
+    const lettersOtpMatch = pathname.match(/^\/api\/letters-otp\/(send|verify|letters|ai-refine|ai-extract)$/);
     if (lettersOtpMatch) {
       req.query.action = lettersOtpMatch[1];
       return await handleLettersOtp(req, res);

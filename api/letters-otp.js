@@ -314,5 +314,73 @@ export default async function handleLettersOtp(req, res) {
     });
   }
 
+  // 5. POST /api/letters-otp/ai-extract — Extract structured Form A fields from Quick Voice/Text Input
+  if (action === 'ai-extract' && method === 'POST') {
+    const rawText = String(req.body?.quickText || '').trim();
+    if (!rawText) {
+      return res.status(400).json({ success: false, error: 'Please speak or type your letter content first.' });
+    }
+
+    const existing = req.body?.currentForm || {};
+
+    // Extract Reference Number if mentioned (e.g., Ref.No. 123/A2/2026 or ந.க.எண் 523/OS/2026)
+    const refMatch = rawText.match(/(?:ந\.க\.எண்|ref\.?\s*no\.?|k\.?dis\.?\s*no\.?)[:\s.-]*([A-Za-z0-9/.-]+)/i);
+    const extractedRef = refMatch ? refMatch[1] : (existing.refNo || '');
+
+    // Extract Date if mentioned (DD.MM.YYYY or DD/MM/YYYY)
+    let extractedDate = existing.letterDate || '';
+    const dateMatch = rawText.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{4})/);
+    if (dateMatch) {
+      extractedDate = `${dateMatch[3]}-${dateMatch[2].padStart(2, '0')}-${dateMatch[1].padStart(2, '0')}`;
+    }
+
+    // Detect To Address / Receiver role if mentioned
+    let extractedTo = existing.toAddress || '';
+    if (!extractedTo) {
+      if (/இணை\s*இயக்குநர்|joint\s*director/i.test(rawText)) {
+        extractedTo = 'இணை இயக்குநர் (மருத்துவ சேவைகள்),\nமருத்துவம் மற்றும் ஊரக நலப்பணிகள்,\nகடலூர்.';
+      } else if (/மாவட்ட\s*சுகாதார|district\s*health/i.test(rawText)) {
+        extractedTo = 'மாவட்ட சுகாதார அலுவலர்,\nகடலூர் மாவட்டம்.';
+      } else if (/இயக்குநர்|directorate/i.test(rawText)) {
+        extractedTo = 'இயக்குநர்,\nமருத்துவம் மற்றும் ஊரக நலப்பணிகள்,\nசென்னை.';
+      }
+    }
+
+    // Detect Department / Section
+    let extractedDept = existing.department || 'நிர்வாகம்';
+    if (/டயாலிசிஸ்|dialysis/i.test(rawText)) extractedDept = 'டயாலிசிஸ் பிரிவு';
+    else if (/மருந்து|medicine|drug/i.test(rawText)) extractedDept = 'மருந்துகள்';
+    else if (/கணக்கு|account|bill/i.test(rawText)) extractedDept = 'கணக்குப் பிரிவு';
+    else if (/ஸ்டோர்|store/i.test(rawText)) extractedDept = 'ஸ்டோர்';
+    else if (/கிடங்கு|warehouse/i.test(rawText)) extractedDept = 'கிடங்கு பிரிவு';
+
+    // Build concise subject & refined singular body
+    let bodyText = rawText
+      .replace(/தெரிவிக்கின்றோம்/g, 'தெரிவிக்கிறேன்')
+      .replace(/தெரிவித்துக்கொள்கிறோம்/g, 'தெரிவித்துக்கொள்கிறேன்')
+      .replace(/கேட்டுக்கொள்கிறோம்/g, 'கேட்டுக்கொள்கிறேன்')
+      .replace(/சமர்ப்பிக்கிறோம்/g, 'சமர்ப்பிக்கிறேன்')
+      .replace(/கோருகிறோம்/g, 'கோருகிறேன்')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (bodyText && !/[.!?।]$/.test(bodyText)) bodyText = `${bodyText}.`;
+
+    const firstSentence = bodyText.split(/[.!?]/)[0].trim().slice(0, 90);
+    const subjectSummary = existing.subjectSummary || (firstSentence ? `${firstSentence} தொடர்பாக.` : '');
+
+    return res.status(200).json({
+      success: true,
+      extracted: {
+        refNo: extractedRef,
+        letterDate: extractedDate,
+        toAddress: extractedTo,
+        department: extractedDept,
+        subjectSummary,
+        bodyText,
+      },
+      message: 'Form A auto-filled by AI ✓',
+    });
+  }
+
   return res.status(404).json({ error: 'Unknown letters-otp route' });
 }
