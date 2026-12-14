@@ -213,6 +213,17 @@ const GlobalTicketHelpWidget = () => {
   return (
     <>
       <style>{`
+        aside, [class*="sidebar"] {
+          padding-bottom: 64px;
+        }
+        @media (max-width: 768px) {
+          .ghvdm-floating-ticket-btn {
+            bottom: 10px !important;
+            left: 10px !important;
+            padding: 6px 10px !important;
+            font-size: 0.76rem !important;
+          }
+        }
         @media print {
           .ghvdm-floating-ticket-btn,
           .ghvdm-ticket-modal-overlay {
@@ -229,8 +240,8 @@ const GlobalTicketHelpWidget = () => {
         title="Ticket / Help – Correction & Update Request"
         style={{
           position: 'fixed',
-          bottom: '16px',
-          left: '16px',
+          bottom: '14px',
+          left: '14px',
           zIndex: 9990,
           backgroundColor: '#0f172a',
           color: '#ffffff',

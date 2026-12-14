@@ -215,6 +215,39 @@ export function GlobalRedCloseManager() {
           }
         }
         setHasTopRightHeaderBtn(foundTopRight);
+
+        // 3. Ensure top headers / admin-logout bars leave at least 64px on the right
+        // whenever the global fixed Close (✕) button is shown at top:10px, right:12px
+        const isRoot = location.pathname === '/' || location.pathname === '/home';
+        const headerCandidates = document.querySelectorAll(
+          'header, .app-header, .dept-header, [class*="header"], [class*="topbar"], [class*="top-bar"]'
+        );
+        headerCandidates.forEach((el) => {
+          if (el.closest('.ghvdm-ticket-modal-overlay')) return;
+          if (!foundTopRight && !isRoot) {
+            const r = el.getBoundingClientRect();
+            const st = window.getComputedStyle(el);
+            if (
+              r.width >= vw * 0.45 &&
+              r.height >= 36 &&
+              r.height <= 145 &&
+              r.top >= -4 &&
+              r.top <= 24 &&
+              vw - r.right <= 56 &&
+              st.display !== 'none' &&
+              st.visibility !== 'hidden'
+            ) {
+              const curPadRight = parseFloat(st.paddingRight || '0') || 0;
+              if (curPadRight < 62 && el.getAttribute('data-gh-header-padded') !== 'true') {
+                el.setAttribute('data-gh-header-padded', 'true');
+                el.style.setProperty('padding-right', '64px', 'important');
+              }
+            }
+          } else if (el.getAttribute('data-gh-header-padded') === 'true') {
+            el.removeAttribute('data-gh-header-padded');
+            el.style.removeProperty('padding-right');
+          }
+        });
       } catch (e) {
         // Ignore transient DOM errors
       }
