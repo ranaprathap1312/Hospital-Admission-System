@@ -528,6 +528,7 @@ function AppLayout() {
           <Route path="/cash-balance-tally" element={<CashBalanceTallyDashboard />} />
           <Route path="/accounts-map" element={<AccountsDashboard initialTab="Plan Map" />} />
           <Route path="/plan-map" element={<AccountsDashboard initialTab="Plan Map" />} />
+          <Route path="/gpf" element={<ErrorBoundary><AccountsDashboard initialTab="GPF" /></ErrorBoundary>} />
 
           {/* Petty Cash Temporary Advance (Due Sheet Register) */}
           <Route path="/cmchis-salary-login" element={<CmchisSalaryLoginPage />} />
