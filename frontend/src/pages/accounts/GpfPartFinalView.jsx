@@ -1,148 +1,364 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Calculator,
   FileText,
   Printer,
   RotateCcw,
-  CheckCircle2,
-  ArrowRight,
+  Save,
   Plus,
   Trash2,
+  CheckCircle2,
+  AlertTriangle,
+  FolderOpen,
 } from 'lucide-react';
 
-const DEFAULT_SUBSCRIPTION_ROWS = [
-  { month: 'Feb-26', subscription: 0, refund: 0, installment: '', withdrawal: '' },
-  { month: 'Mar-26', subscription: 29700, refund: 0, installment: '', withdrawal: '' },
-  { month: 'Apr-26', subscription: 29700, refund: 0, installment: '', withdrawal: '' },
-  { month: 'May-26', subscription: 30100, refund: 0, installment: '', withdrawal: '' },
-  { month: 'Jun-26', subscription: 30100, refund: 0, installment: '', withdrawal: '' },
-  { month: 'Jul-26', subscription: 30100, refund: 0, installment: '', withdrawal: '' },
-  { month: 'Aug-26', subscription: 30100, refund: 0, installment: '', withdrawal: '' },
-  { month: 'Sep-26', subscription: 30100, refund: 0, installment: '', withdrawal: '' },
-  { month: 'Oct-26', subscription: 30100, refund: 0, installment: '', withdrawal: '' },
-  { month: 'Nov-26', subscription: 0, refund: 0, installment: '', withdrawal: '' },
-  { month: 'Dec-26', subscription: 0, refund: 0, installment: '', withdrawal: '' },
-  { month: 'Jan-27', subscription: 0, refund: 0, installment: '', withdrawal: '' },
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
 ];
 
-const INITIAL_ORDER_FORM = {
+const RULE_15A_REASONS = [
+  { code: '15-A (c)', label: '15-A (c) – மருத்துவ செலவு (Medical Expenses)', group: 'MEDICAL', maxCap: 500000, goRef: 'Rule 15-A (c) & Rule 15-B (G.O.Ms.No.46, 20.02.2026)' },
+  { code: '15-A (a)', label: '15-A (a) – குழந்தைகளின் உயர்கல்வி (Higher Education)', group: 'EDUCATION', maxCap: 500000, goRef: 'Rule 15-A (a) & Rule 15-B (G.O.Ms.No.46, 20.02.2026)' },
+  { code: '15-A (b)', label: '15-A (b) – திருமணம் (Marriage)', group: 'MARRIAGE', maxCap: 500000, goRef: 'Rule 15-A (b) & Rule 15-B (G.O.Ms.No.46, 20.02.2026)' },
+  { code: '15-A (d)', label: '15-A (d) – வீடு கட்டுதல் / வாங்குதல் (House Construction / Purchase)', group: 'HOUSING', maxCap: 2000000, goRef: 'Rule 15-A (d) & Rule 15-B (G.O.Ms.No.46, 20.02.2026)' },
+  { code: '15-A (e)', label: '15-A (e) – வீட்டு மனை வாங்குதல் (House Site Purchase)', group: 'HOUSING', maxCap: 2000000, goRef: 'Rule 15-A (e) & Rule 15-B (G.O.Ms.No.46, 20.02.2026)' },
+  { code: '15-A (f)', label: '15-A (f) – வீடு கட்டுதல் / விரிவாக்கம் (House Extension)', group: 'HOUSING', maxCap: 2000000, goRef: 'Rule 15-A (f) & Rule 15-B (G.O.Ms.No.46, 20.02.2026)' },
+  { code: '15-A (g)', label: '15-A (g) – விவசாய நிலம் / வணிகக் கட்டிடம் (Land / Building)', group: 'HOUSING', maxCap: 2000000, goRef: 'Rule 15-A (g) & Rule 15-B (G.O.Ms.No.46, 20.02.2026)' },
+  { code: '15-A (h)', label: '15-A (h) – மோட்டார் வாகனம் / Consumer Durables', group: 'DURABLES', maxCap: 500000, goRef: 'Rule 15-A (h) & Rule 15-B (G.O.Ms.No.46, 20.02.2026)' },
+];
+
+const formatINR = (num) => (Number(num) || 0).toLocaleString('en-IN');
+
+const formatDateDot = (iso) => {
+  if (!iso) return '—';
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : iso;
+};
+
+// Exact TN Govt 60-year Retirement Rule:
+// If DOB day === 1 -> last day of previous month in (year + 60)
+// Else -> last day of DOB month in (year + 60)
+const computeRetirementDetails = (dobIso, doaIso) => {
+  const dobMatch = String(dobIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!dobMatch) return { retirementIso: '', retirementDisplay: '', totalServiceYears: 0, fifteenYearsDisplay: '' };
+  const y = Number(dobMatch[1]);
+  const m = Number(dobMatch[2]); // 1..12
+  const d = Number(dobMatch[3]);
+  let retDate;
+  if (d === 1) {
+    // Day 0 of DOB month in (y + 60) gives last day of previous month
+    retDate = new Date(Date.UTC(y + 60, m - 1, 0));
+  } else {
+    // Day 0 of next month gives last day of DOB month in (y + 60)
+    retDate = new Date(Date.UTC(y + 60, m, 0));
+  }
+  const ry = retDate.getUTCFullYear();
+  const rm = String(retDate.getUTCMonth() + 1).padStart(2, '0');
+  const rd = String(retDate.getUTCDate()).padStart(2, '0');
+  const retirementIso = `${ry}-${rm}-${rd}`;
+  const retirementDisplay = `${rd}.${rm}.${ry} பிற்பகல்`;
+
+  let totalServiceYears = 0;
+  let fifteenYearsDisplay = '';
+  const doaMatch = String(doaIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (doaMatch) {
+    const ay = Number(doaMatch[1]);
+    const am = Number(doaMatch[2]);
+    const ad = Number(doaMatch[3]);
+    const doaDate = new Date(Date.UTC(ay, am - 1, ad));
+    const now = new Date();
+    totalServiceYears = Math.max(0, Math.floor((now.getTime() - doaDate.getTime()) / (365.25 * 86400000)));
+    fifteenYearsDisplay = `${String(ad).padStart(2, '0')}.${String(am).padStart(2, '0')}.${ay + 15}`;
+  }
+  return { retirementIso, retirementDisplay, totalServiceYears, fifteenYearsDisplay };
+};
+
+const generateMonthsBetween = (fromIso, toIso, slipYearLabel = '') => {
+  const fM = String(fromIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const tM = String(toIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!fM || !tM) return [];
+  let curY = Number(fM[1]);
+  let curM = Number(fM[2]) - 1;
+  const endY = Number(tM[1]);
+  const endM = Number(tM[2]) - 1;
+  if (curY > endY || (curY === endY && curM > endM)) return [];
+  const list = [];
+  let guard = 0;
+  while ((curY < endY || (curY === endY && curM <= endM)) && guard < 60) {
+    list.push({
+      slipYear: slipYearLabel || `${fromIso.slice(0, 4)}-${toIso.slice(0, 4)}`,
+      month: MONTH_NAMES[curM],
+      year: curY,
+      subscription: 0,
+      refund: 0,
+    });
+    curM += 1;
+    if (curM > 11) {
+      curM = 0;
+      curY += 1;
+    }
+    guard += 1;
+  }
+  return list;
+};
+
+const DEFAULT_EMPLOYEE = {
+  employeeName: 'திருமதி. S. சாந்தி',
+  designation: 'சுகாதார மேற்பார்வையாளர்',
+  gazettedStatus: 'அரசிதழ் பதிவு பெறாதவர்',
+  officeName: 'அரசு மருத்துவமனை, விருத்தாச்சலம்',
+  districtName: 'கடலூர் மாவட்டம்',
+  gpfAccountNo: '133437 / மருத்துவம்',
+  basicPay: 49000,
+  dob: '1971-05-19',
+  dateOfAppointment: '2001-02-20',
+  dateOfRetirement: '2031-05-31',
+  referenceNo: '2040/ஏ3/2026',
+  prevSanctionOrderNo: '—',
+  prevSanctionOrderDate: '',
+  reasonCode: '15-A (c)',
+  medicalPatient: 'சந்தாதாரரின் ஆதாரவில் உள்ளவர்',
+  medicalRelation: 'தாயார்',
+};
+
+const DEFAULT_SLIPS = [
+  { slipYear: '2024-2025', fromDate: '2025-04-01', toDate: '2026-03-31', slipAmount: 334550 },
+];
+
+const DEFAULT_SUBSCRIPTIONS = generateMonthsBetween('2025-04-01', '2026-03-31', '2024-2025').map((r, i) => ({
+  ...r,
+  subscription: i < 10 ? 20000 : 0,
+  refund: 0,
+}));
+
+const DEFAULT_ORDER_META = {
   officeHeader: 'கடலூர் மாவட்ட நலப்பணிகள் இணை இயக்குநரின் செயல்முறை ஆணை',
   presidingOfficer: 'மரு. S. பிரமிளா, MBBS.,',
   procNo: '872/க1/2026',
   procDate: '20.02.2026',
-  officeName: 'அரசு மருத்துவமனை, விருத்தாச்சலம்',
-  districtName: 'கடலூர் மாவட்டம்',
-  subscriberName: 'திருமதி. S. சாந்தி',
-  designation: 'சுகாதார மேற்பார்வையாளர்',
-  gazettedStatus: 'அரசிதழ் பதிவு பெறாதவர்',
-  gpfAccountNo: '133437 / மருத்துவம்',
-  basicPay: 'Rs. 49,000/-',
-  totalService: '24 வருடங்கள்',
-  dob: '19.05.1971',
-  joiningDate: '20.02.2001',
-  fifteenYearsDate: '20.02.2016',
-  retirementDate: '31.05.2031 பிற்பகல்',
-  sanctionPercent: '75',
-  sanctionAmountNum: '4,00,000',
-  sanctionAmountWords: 'ரூபாய் நான்கு இலட்சம் மட்டும்',
-  agSlipPeriod: '24-25',
-  agSlipBalance: '3,34,550',
-  subsequentDeposit: '2,00,000',
-  subsequentWithdrawal: 'இல்லை',
   ref1: 'அரசாணை எண். 1606/நிதி நாள் 07.01.1979 மற்றும் அரசாணை எண். 173/நிதி, நாள். 19.02.1980',
   ref2: 'அரசாணை எண். 424/கல்வி (ஜி2), நாள். 27.04.1993',
   ref3: 'ந.க.எண். 2040/ஏ3/2026, நாள். 27.01.2026 தலைமை குடிமை மருத்துவ அலுவலர், அரசு மருத்துவமனை, விருத்தாச்சலம்',
-  reasonCategory: 'மருத்துவ செலவிற்காக',
-  medicalPatient: 'சந்தாதாரரின் ஆதாரவில் உள்ளவர்',
-  medicalRelation: 'தாயார்',
-  ruleSection: '14 (1) (a) (i) & c (iii)',
   treasuryName: 'சார் கருவூலம், விருத்தாச்சலம்',
 };
 
-const formatINR = (num) => {
-  const n = Number(num) || 0;
-  return n.toLocaleString('en-IN');
-};
-
-const parseCleanNumber = (val) => {
-  const n = Number(String(val ?? '').replace(/[^0-9.-]/g, ''));
-  return Number.isFinite(n) ? n : 0;
-};
-
 const GpfPartFinalView = () => {
-  const [subTab, setSubTab] = useState('PART_FINAL'); // 'PART_FINAL' | 'CALCULATOR'
-
-  // Calculator state
-  const [calcInfo, setCalcInfo] = useState({
-    subscriberNameDesig: 'Dr. P. Saminathan, Chief Civil Surgeon, Medical Officer, Govt. Hospital, Virudhachalam',
-    retirementAge: 60,
-    dob: '25-10-1971',
-    doa: '20-10-1997',
-    dor: '31-10-2031',
-    basicPay: 155900,
-    accountNo: '124320',
-    deptSuffix: 'Medl',
-    loanType: '2', // '1' = Part Final, '2' = Temporary Advance
-    agPeriod: '2024-2025',
-    subsequentPeriod: '03/2026-10/2026',
-    agBalance: 302462,
-    subsequentWithdrawals: 0,
-    requestedAdvance: 400000,
+  const [applicationId, setApplicationId] = useState(0);
+  const [applicationType, setApplicationType] = useState('PART_FINAL'); // 'PART_FINAL' | 'TEMP_ADVANCE' | 'RETIREMENT_90'
+  const [employee, setEmployee] = useState(DEFAULT_EMPLOYEE);
+  const [slips, setSlips] = useState(DEFAULT_SLIPS);
+  const [subscriptions, setSubscriptions] = useState(DEFAULT_SUBSCRIPTIONS);
+  const [withdrawals, setWithdrawals] = useState([]);
+  const [selectedPercentage, setSelectedPercentage] = useState(75); // 75 | 50 | 90
+  const [tempAdvance, setTempAdvance] = useState({
+    reason: 'Medical / Family Necessity',
+    requestedAmount: 400000,
     pendingRecovery: 0,
-    aggregatingConsol: 399600,
-    recoverInstallments: 36,
-    lastOrderNo: 'K.dis.No:1389/A2/2022 M.O.GH, Vridhachalam',
+    installments: 36,
   });
-  const [subRows, setSubRows] = useState(DEFAULT_SUBSCRIPTION_ROWS);
+  const [orderMeta, setOrderMeta] = useState(DEFAULT_ORDER_META);
 
-  // Official 4-Page Order Form State
-  const [form, setForm] = useState(INITIAL_ORDER_FORM);
+  const [savedApps, setSavedApps] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [toastMsg, setToastMsg] = useState('');
+  const [activeStage, setActiveStage] = useState('ENTRY'); // 'ENTRY' | 'PREVIEW'
 
-  const calcTotals = useMemo(() => {
-    const totalSub = subRows.reduce((s, r) => s + (Number(r.subscription) || 0), 0);
-    const totalRef = subRows.reduce((s, r) => s + (Number(r.refund) || 0), 0);
-    const subsequentDeposit = totalSub + totalRef;
-    const totalWithSlip = (Number(calcInfo.agBalance) || 0) + subsequentDeposit;
-    const balanceAsOnDate = Math.max(0, totalWithSlip - (Number(calcInfo.subsequentWithdrawals) || 0));
-    const eligible75 = Math.floor(balanceAsOnDate * 0.75);
-    const reqAdv = Number(calcInfo.requestedAdvance) || 0;
-    const isEligible = reqAdv > 0 && reqAdv <= eligible75;
-    const instCount = Math.max(1, Number(calcInfo.recoverInstallments) || 36);
-    const monthlyRecovery = Math.ceil(reqAdv / instCount);
+  const showToast = useCallback((msg) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 3500);
+  }, []);
+
+  const fetchSavedApplications = useCallback(async () => {
+    try {
+      for (const ep of [
+        `/api/tenders-sql?route=gpf-applications`,
+        `${API_BASE_URL}/api/tenders-sql?route=gpf-applications`,
+      ]) {
+        try {
+          const res = await fetch(ep);
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.applications)) {
+              setSavedApps(data.applications);
+              return;
+            }
+          }
+        } catch {}
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    fetchSavedApplications();
+  }, [fetchSavedApplications]);
+
+  // Auto-calculate Retirement Date whenever DOB or Appointment Date changes
+  const retInfo = useMemo(
+    () => computeRetirementDetails(employee.dob, employee.dateOfAppointment),
+    [employee.dob, employee.dateOfAppointment]
+  );
+
+  useEffect(() => {
+    if (retInfo.retirementIso && retInfo.retirementIso !== employee.dateOfRetirement) {
+      setEmployee((p) => ({ ...p, dateOfRetirement: retInfo.retirementIso }));
+    }
+  }, [retInfo.retirementIso, employee.dateOfRetirement]);
+
+  // Calculation Engine (Part Final / 90% / Temporary Advance)
+  const calc = useMemo(() => {
+    const accountSlipAmount = slips.reduce((s, x) => s + (Number(x.slipAmount) || 0), 0);
+    const slip75Amount = Math.floor(accountSlipAmount * 0.75);
+    const addOnSubscriptionDeposit = subscriptions.reduce((s, x) => s + (Number(x.subscription) || 0), 0);
+    const refundAmount = subscriptions.reduce((s, x) => s + (Number(x.refund) || 0), 0);
+    const totalEligibleAmount = accountSlipAmount + addOnSubscriptionDeposit + refundAmount;
+    const totalWithdrawalAmount = withdrawals.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+    const balanceAmount = Math.max(0, totalEligibleAmount - totalWithdrawalAmount);
+
+    const ruleObj = RULE_15A_REASONS.find((r) => r.code === employee.reasonCode) || RULE_15A_REASONS[0];
+    const basicPayNum = Number(employee.basicPay) || 0;
+    const rule15BCap = Math.min(ruleObj.maxCap, basicPayNum * 75);
+
+    const effectivePct = applicationType === 'RETIREMENT_90' ? 90 : selectedPercentage;
+    let calculatedAmount = 0;
+    let roundedAmount = 0;
+    let ruleApplied = '';
+    let eligibilityOk = true;
+    let eligibilityNote = '';
+
+    if (applicationType === 'TEMP_ADVANCE') {
+      const max3MonthsOr50 = Math.min(Math.floor(balanceAmount * 0.5), basicPayNum * 3);
+      const req = Number(tempAdvance.requestedAmount) || 0;
+      const netConsolidate = req + (Number(tempAdvance.pendingRecovery) || 0);
+      calculatedAmount = req;
+      roundedAmount = Math.round(req / 1000) * 1000;
+      ruleApplied = 'Rule 14 – Temporary Advance';
+      eligibilityOk = req > 0 && netConsolidate <= Math.max(balanceAmount * 0.75, max3MonthsOr50);
+      eligibilityNote = eligibilityOk
+        ? `Eligible under Rule 14 (Monthly Recovery: ₹${formatINR(Math.ceil(netConsolidate / Math.max(1, Number(tempAdvance.installments) || 36)))})`
+        : 'Requested Temporary Advance exceeds permissible limit.';
+    } else if (applicationType === 'RETIREMENT_90') {
+      calculatedAmount = Number((balanceAmount * 0.9).toFixed(2));
+      roundedAmount = Math.round(calculatedAmount / 1000) * 1000;
+      ruleApplied = 'Rule 27-A (G.O.Ms.No.535, 19.07.1991) – 90% Retirement Withdrawal';
+      eligibilityOk = balanceAmount > 0;
+      eligibilityNote = 'Eligible within 12 months prior to retirement (no reason required).';
+    } else {
+      calculatedAmount = Number(((balanceAmount * effectivePct) / 100).toFixed(2));
+      const nearest1000 = Math.round(calculatedAmount / 1000) * 1000;
+      roundedAmount = basicPayNum > 0 ? Math.min(nearest1000, rule15BCap) : nearest1000;
+      ruleApplied = ruleObj.goRef;
+      const yearsToRetire = retInfo.retirementIso
+        ? (new Date(retInfo.retirementIso).getTime() - Date.now()) / (365.25 * 86400000)
+        : 99;
+      eligibilityOk = retInfo.totalServiceYears >= 15 || yearsToRetire <= 10;
+      eligibilityNote = eligibilityOk
+        ? `Eligible (${retInfo.totalServiceYears} yrs service). Rule 15-B Cap: ₹${formatINR(rule15BCap)}`
+        : 'Requires 15+ years service or within 10 years of retirement under Rule 15-A.';
+    }
+
     return {
-      totalSub,
-      totalRef,
-      subsequentDeposit,
-      totalWithSlip,
-      balanceAsOnDate,
-      eligible75,
-      isEligible,
-      monthlyRecovery,
+      accountSlipAmount,
+      slip75Amount,
+      addOnSubscriptionDeposit,
+      refundAmount,
+      totalEligibleAmount,
+      totalWithdrawalAmount,
+      balanceAmount,
+      selectedPercentage: effectivePct,
+      calculatedAmount,
+      roundedAmount,
+      rule15BCap,
+      ruleApplied,
+      eligibilityOk,
+      eligibilityNote,
+      monthlyRecovery:
+        applicationType === 'TEMP_ADVANCE'
+          ? Math.ceil(((Number(tempAdvance.requestedAmount) || 0) + (Number(tempAdvance.pendingRecovery) || 0)) / Math.max(1, Number(tempAdvance.installments) || 36))
+          : 0,
     };
-  }, [subRows, calcInfo]);
+  }, [slips, subscriptions, withdrawals, employee.reasonCode, employee.basicPay, applicationType, selectedPercentage, tempAdvance, retInfo]);
 
-  const agBalNum = parseCleanNumber(form.agSlipBalance);
-  const subDepNum = parseCleanNumber(form.subsequentDeposit);
-  const subWdNum = /இல்லை|nil|none/i.test(form.subsequentWithdrawal) ? 0 : parseCleanNumber(form.subsequentWithdrawal);
-  const totalBalanceNum = agBalNum + subDepNum;
-  const netBalanceNum = Math.max(0, totalBalanceNum - subWdNum);
+  const handleGenerateMonthsForSlip = (slipIdx) => {
+    const s = slips[slipIdx];
+    if (!s || !s.fromDate || !s.toDate) {
+      showToast('Enter Account Slip From Date and To Date first.');
+      return;
+    }
+    const generated = generateMonthsBetween(s.fromDate, s.toDate, s.slipYear);
+    if (generated.length === 0) {
+      showToast('Invalid From Date / To Date range.');
+      return;
+    }
+    setSubscriptions((prev) => {
+      const otherSlips = prev.filter((row) => row.slipYear !== s.slipYear);
+      return [...otherSlips, ...generated];
+    });
+    showToast(`Generated ${generated.length} monthly rows for ${s.slipYear} ✓`);
+  };
 
-  const handleApplyCalculatorToOrder = () => {
-    setForm((p) => ({
-      ...p,
-      subscriberName: calcInfo.subscriberNameDesig.split(',')[0].trim() || p.subscriberName,
-      gpfAccountNo: `${calcInfo.accountNo} / ${calcInfo.deptSuffix}`,
-      basicPay: `Rs. ${formatINR(calcInfo.basicPay)}/-`,
-      dob: calcInfo.dob.replace(/-/g, '.'),
-      joiningDate: calcInfo.doa.replace(/-/g, '.'),
-      retirementDate: `${calcInfo.dor.replace(/-/g, '.')} பிற்பகல்`,
-      agSlipPeriod: calcInfo.agPeriod,
-      agSlipBalance: formatINR(calcInfo.agBalance),
-      subsequentDeposit: formatINR(calcTotals.subsequentDeposit),
-      subsequentWithdrawal: calcInfo.subsequentWithdrawals > 0 ? formatINR(calcInfo.subsequentWithdrawals) : 'இல்லை',
-      sanctionAmountNum: formatINR(calcInfo.requestedAdvance),
-    }));
-    setSubTab('PART_FINAL');
+  const handleSaveApplication = async () => {
+    if (!employee.employeeName.trim() || !employee.gpfAccountNo.trim()) {
+      showToast('Employee Name and GPF Account Number are required.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = {
+        id: applicationId,
+        applicationType,
+        employee,
+        slips,
+        subscriptions,
+        withdrawals,
+        tempAdvance,
+        calculation: calc,
+        orderForm: orderMeta,
+      };
+      let res = null;
+      for (const ep of [
+        `/api/tenders-sql?route=gpf-applications`,
+        `${API_BASE_URL}/api/tenders-sql?route=gpf-applications`,
+      ]) {
+        try {
+          res = await fetch(ep, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (res.ok) break;
+        } catch {}
+      }
+      const data = res ? await res.json().catch(() => ({})) : {};
+      if (!res || !res.ok || !data?.success) {
+        showToast(data?.error || 'Failed to save GPF record.');
+        return;
+      }
+      setApplicationId(Number(data.id) || applicationId);
+      await fetchSavedApplications();
+      showToast('GPF Application saved to PostgreSQL & 4-Page PDF ready ✓');
+      setActiveStage('PREVIEW');
+    } catch (err) {
+      showToast(err.message || 'Save failed.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleLoadSaved = (app) => {
+    const p = app.payload || {};
+    setApplicationId(app.id);
+    setApplicationType(app.applicationType || p.applicationType || 'PART_FINAL');
+    if (p.employee) setEmployee(p.employee);
+    if (Array.isArray(p.slips)) setSlips(p.slips);
+    if (Array.isArray(p.subscriptions)) setSubscriptions(p.subscriptions);
+    if (Array.isArray(p.withdrawals)) setWithdrawals(p.withdrawals);
+    if (p.tempAdvance) setTempAdvance(p.tempAdvance);
+    if (p.orderForm) setOrderMeta(p.orderForm);
+    if (p.calculation?.selectedPercentage) setSelectedPercentage(p.calculation.selectedPercentage);
+    showToast(`Loaded ${app.employeeName} (${app.gpfAccountNo}) ✓`);
   };
 
   const inputStyle = {
@@ -165,6 +381,9 @@ const GpfPartFinalView = () => {
     display: 'block',
   };
 
+  const latestSlipPeriod = slips.length > 0 ? slips[slips.length - 1].slipYear : '2024-2025';
+  const latestSlipFromTo = slips.length > 0 ? `${formatDateDot(slips[slips.length - 1].fromDate)} – ${formatDateDot(slips[slips.length - 1].toDate)}` : '';
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', fontFamily: "'Noto Sans Tamil', 'Latha', 'Segoe UI', sans-serif" }}>
       <style>{`
@@ -179,7 +398,13 @@ const GpfPartFinalView = () => {
         }
       `}</style>
 
-      {/* Top Banner & Mode Switch */}
+      {toastMsg && (
+        <div className="no-print" style={{ position: 'fixed', top: '16px', right: '20px', zIndex: 9999, backgroundColor: '#15803d', color: '#ffffff', padding: '10px 16px', borderRadius: '8px', fontWeight: 800, fontSize: '0.86rem', boxShadow: '0 6px 20px rgba(0,0,0,0.25)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <CheckCircle2 size={16} /> {toastMsg}
+        </div>
+      )}
+
+      {/* Top Header + Stage Switch */}
       <div
         className="no-print"
         style={{
@@ -192,168 +417,277 @@ const GpfPartFinalView = () => {
           justifyContent: 'space-between',
           flexWrap: 'wrap',
           gap: '0.75rem',
-          boxShadow: '0 6px 18px rgba(15, 45, 92, 0.2)',
         }}
       >
         <div>
           <div style={{ fontSize: '1.08rem', fontWeight: 900 }}>
-            GPF – பகுதி இறுதித் தொகை (Part Final) &amp; Eligibility Calculator
+            GPF – Part Final / Temporary Advance Auto-Fill System (TN GPF Rules)
           </div>
-          <div style={{ fontSize: '0.78rem', color: '#bfdbfe' }}>
-            Government Hospital, Virudhachalam • Cuddalore District (No Password Required)
+          <div style={{ fontSize: '0.76rem', color: '#bfdbfe' }}>
+            Government Hospital, Virudhachalam • Multi-Year Slips, Auto Retirement, Rule 14 / 15-A / 15-B / 27-A &amp; 4-Page PDF
           </div>
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <button
             type="button"
-            onClick={() => setSubTab('PART_FINAL')}
-            style={{
-              backgroundColor: subTab === 'PART_FINAL' ? '#facc15' : 'rgba(255,255,255,0.16)',
-              color: subTab === 'PART_FINAL' ? '#0f172a' : '#ffffff',
-              border: 'none',
-              borderRadius: '8px',
-              padding: '0.48rem 1rem',
-              fontWeight: 900,
-              fontSize: '0.84rem',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
+            onClick={() => setActiveStage('ENTRY')}
+            style={{ backgroundColor: activeStage === 'ENTRY' ? '#facc15' : 'rgba(255,255,255,0.16)', color: activeStage === 'ENTRY' ? '#0f172a' : '#ffffff', border: 'none', borderRadius: '8px', padding: '0.48rem 1rem', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
           >
-            <FileText size={16} /> 4-Page Part Final Order (Auto Fill)
+            <Calculator size={15} /> 1. Data Entry &amp; Calculation
           </button>
           <button
             type="button"
-            onClick={() => setSubTab('CALCULATOR')}
-            style={{
-              backgroundColor: subTab === 'CALCULATOR' ? '#facc15' : 'rgba(255,255,255,0.16)',
-              color: subTab === 'CALCULATOR' ? '#0f172a' : '#ffffff',
-              border: 'none',
-              borderRadius: '8px',
-              padding: '0.48rem 1rem',
-              fontWeight: 900,
-              fontSize: '0.84rem',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
+            onClick={() => setActiveStage('PREVIEW')}
+            style={{ backgroundColor: activeStage === 'PREVIEW' ? '#facc15' : 'rgba(255,255,255,0.16)', color: activeStage === 'PREVIEW' ? '#0f172a' : '#ffffff', border: 'none', borderRadius: '8px', padding: '0.48rem 1rem', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
           >
-            <Calculator size={16} /> GPF Subscription &amp; Eligibility Sheet
+            <FileText size={15} /> 2. Preview 4-Page PDF
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleSaveApplication}
+            style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.48rem 1.05rem', fontWeight: 900, fontSize: '0.82rem', cursor: saving ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          >
+            <Save size={15} /> {saving ? 'Saving...' : 'Save & Generate PDF'}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setActiveStage('PREVIEW'); setTimeout(() => window.print(), 150); }}
+            style={{ backgroundColor: '#ffffff', color: '#0f2d5c', border: 'none', borderRadius: '8px', padding: '0.48rem 1rem', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          >
+            <Printer size={15} /> Print / PDF
           </button>
         </div>
       </div>
 
-      {/* TAB A: GPF SUBSCRIPTION & ELIGIBILITY CALCULATOR */}
-      {subTab === 'CALCULATOR' && (
-        <div className="no-print" style={{ display: 'grid', gridTemplateColumns: '1.15fr 0.85fr', gap: '1rem', alignItems: 'start' }}>
-          {/* Left: Subscriber Info & 16-Month Subscription Table */}
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
-            <div style={{ fontWeight: 900, fontSize: '0.95rem', color: '#1e3a8a', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.4rem' }}>
-              1. Subscriber Details &amp; Monthly Subscription Sheet
+      {/* Saved Applications Bar */}
+      {savedApps.length > 0 && activeStage === 'ENTRY' && (
+        <div className="no-print" style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '10px', padding: '0.6rem 0.9rem', display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 900, fontSize: '0.8rem', color: '#1e3a8a', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <FolderOpen size={15} /> Saved Employees ({savedApps.length}):
+          </span>
+          {savedApps.slice(0, 8).map((app) => (
+            <button
+              key={app.id}
+              type="button"
+              onClick={() => handleLoadSaved(app)}
+              style={{
+                backgroundColor: applicationId === app.id ? '#1d4ed8' : '#ffffff',
+                color: applicationId === app.id ? '#ffffff' : '#0f172a',
+                border: '1px solid #93c5fd',
+                borderRadius: '6px',
+                padding: '3px 9px',
+                fontSize: '0.76rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {app.employeeName} ({app.gpfAccountNo}) — ₹{formatINR(app.roundedAmount)}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {activeStage === 'ENTRY' && (
+        <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          {/* STEP 0: APPLICATION TYPE */}
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '0.85rem 1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div style={{ fontWeight: 900, fontSize: '0.92rem', color: '#0f2d5c' }}>
+              GPF Application Type Selection
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '0.6rem' }}>
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+              {[
+                { id: 'PART_FINAL', label: 'Part Final Withdrawal (Rule 15-A & 15-B)' },
+                { id: 'TEMP_ADVANCE', label: 'Temporary Advance (Rule 14)' },
+                { id: 'RETIREMENT_90', label: '90% Retirement Withdrawal (Rule 27-A)' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setApplicationType(t.id)}
+                  style={{
+                    padding: '0.45rem 0.9rem',
+                    borderRadius: '8px',
+                    border: applicationType === t.id ? '2px solid #1d4ed8' : '1.5px solid #cbd5e1',
+                    backgroundColor: applicationType === t.id ? '#dbeafe' : '#ffffff',
+                    color: applicationType === t.id ? '#1e3a8a' : '#334155',
+                    fontWeight: 800,
+                    fontSize: '0.8rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* STEP 1: BASIC DETAILS + AUTO RETIREMENT */}
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <div style={{ fontWeight: 900, fontSize: '0.94rem', color: '#1e3a8a', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.35rem' }}>
+              1. GPF Basic Details – Input Form (Auto Retirement Calculation)
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.65rem' }}>
               <div>
-                <label style={labelStyle}>Name &amp; Designation of Subscriber</label>
-                <input type="text" value={calcInfo.subscriberNameDesig} onChange={(e) => setCalcInfo((p) => ({ ...p, subscriberNameDesig: e.target.value }))} style={inputStyle} />
+                <label style={labelStyle}>1. Employee Name *</label>
+                <input type="text" value={employee.employeeName} onChange={(e) => setEmployee((p) => ({ ...p, employeeName: e.target.value }))} style={inputStyle} />
               </div>
               <div>
-                <label style={labelStyle}>Account No.</label>
-                <input type="text" value={calcInfo.accountNo} onChange={(e) => setCalcInfo((p) => ({ ...p, accountNo: e.target.value }))} style={inputStyle} />
+                <label style={labelStyle}>2. Designation *</label>
+                <input type="text" value={employee.designation} onChange={(e) => setEmployee((p) => ({ ...p, designation: e.target.value }))} style={inputStyle} />
               </div>
               <div>
-                <label style={labelStyle}>Dept Suffix</label>
-                <input type="text" value={calcInfo.deptSuffix} onChange={(e) => setCalcInfo((p) => ({ ...p, deptSuffix: e.target.value }))} style={inputStyle} />
+                <label style={labelStyle}>3. Office Name</label>
+                <input type="text" value={employee.officeName} onChange={(e) => setEmployee((p) => ({ ...p, officeName: e.target.value }))} style={inputStyle} />
+              </div>
+              <div>
+                <label style={labelStyle}>4. GPF Account Number *</label>
+                <input type="text" value={employee.gpfAccountNo} onChange={(e) => setEmployee((p) => ({ ...p, gpfAccountNo: e.target.value }))} style={inputStyle} />
+              </div>
+              <div>
+                <label style={labelStyle}>5. Basic Pay (₹) *</label>
+                <input type="number" value={employee.basicPay} onChange={(e) => setEmployee((p) => ({ ...p, basicPay: Number(e.target.value) || 0 }))} style={inputStyle} />
+              </div>
+              <div>
+                <label style={labelStyle}>6. Date of Birth *</label>
+                <input type="date" value={employee.dob} onChange={(e) => setEmployee((p) => ({ ...p, dob: e.target.value }))} style={inputStyle} />
+              </div>
+              <div>
+                <label style={labelStyle}>7. Date of Appointment *</label>
+                <input type="date" value={employee.dateOfAppointment} onChange={(e) => setEmployee((p) => ({ ...p, dateOfAppointment: e.target.value }))} style={inputStyle} />
+              </div>
+              <div>
+                <label style={labelStyle}>8. Date of Retirement (Auto 60 Yrs)</label>
+                <input disabled value={retInfo.retirementDisplay || formatDateDot(employee.dateOfRetirement)} style={{ ...inputStyle, backgroundColor: '#fef9c3', fontWeight: 900 }} />
+              </div>
+              <div>
+                <label style={labelStyle}>9. Reference Number</label>
+                <input type="text" value={employee.referenceNo} onChange={(e) => setEmployee((p) => ({ ...p, referenceNo: e.target.value }))} style={inputStyle} />
+              </div>
+              <div>
+                <label style={labelStyle}>10. Previous Sanction Order No.</label>
+                <input type="text" value={employee.prevSanctionOrderNo} onChange={(e) => setEmployee((p) => ({ ...p, prevSanctionOrderNo: e.target.value }))} style={inputStyle} />
+              </div>
+              <div>
+                <label style={labelStyle}>11. Previous Sanction Order Date</label>
+                <input type="date" value={employee.prevSanctionOrderDate} onChange={(e) => setEmployee((p) => ({ ...p, prevSanctionOrderDate: e.target.value }))} style={inputStyle} />
+              </div>
+              <div>
+                <label style={labelStyle}>Rule 15-A Withdrawal Reason</label>
+                <select value={employee.reasonCode} onChange={(e) => setEmployee((p) => ({ ...p, reasonCode: e.target.value }))} style={inputStyle}>
+                  {RULE_15A_REASONS.map((r) => (
+                    <option key={r.code} value={r.code}>{r.label}</option>
+                  ))}
+                </select>
               </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.6rem' }}>
-              <div>
-                <label style={labelStyle}>Date of Birth</label>
-                <input type="text" value={calcInfo.dob} onChange={(e) => setCalcInfo((p) => ({ ...p, dob: e.target.value }))} style={inputStyle} />
+          </div>
+
+          {/* STEP 2: MULTI-YEAR ACCOUNT SLIPS & MONTH-WISE SUBSCRIPTION + REFUND */}
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <div style={{ fontWeight: 900, fontSize: '0.94rem', color: '#1e3a8a' }}>
+                2. Account Slip Periods (Multi-Year) &amp; Month-wise Subscription / Refund
               </div>
-              <div>
-                <label style={labelStyle}>Date of Appointment</label>
-                <input type="text" value={calcInfo.doa} onChange={(e) => setCalcInfo((p) => ({ ...p, doa: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>Date of Retirement</label>
-                <input type="text" value={calcInfo.dor} onChange={(e) => setCalcInfo((p) => ({ ...p, dor: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>Basic Pay (Rs.)</label>
-                <input type="number" value={calcInfo.basicPay} onChange={(e) => setCalcInfo((p) => ({ ...p, basicPay: Number(e.target.value) || 0 }))} style={inputStyle} />
-              </div>
+              <button
+                type="button"
+                onClick={() => setSlips((p) => [...p, { slipYear: '2025-2026', fromDate: '2025-04-01', toDate: '2026-03-31', slipAmount: 0 }])}
+                style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+              >
+                <Plus size={14} /> Add Account Slip Year
+              </button>
             </div>
 
-            <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '8px' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
-                <thead>
+            {slips.map((s, idx) => (
+              <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr auto auto', gap: '0.55rem', alignItems: 'end', backgroundColor: '#f8fafc', padding: '0.6rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
+                <div>
+                  <label style={labelStyle}>Slip Year (e.g. 2024-2025)</label>
+                  <input type="text" value={s.slipYear} onChange={(e) => setSlips((p) => p.map((x, i) => (i === idx ? { ...x, slipYear: e.target.value } : x)))} style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>From Date</label>
+                  <input type="date" value={s.fromDate} onChange={(e) => setSlips((p) => p.map((x, i) => (i === idx ? { ...x, fromDate: e.target.value } : x)))} style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>To Date</label>
+                  <input type="date" value={s.toDate} onChange={(e) => setSlips((p) => p.map((x, i) => (i === idx ? { ...x, toDate: e.target.value } : x)))} style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>Account Slip Amount (₹)</label>
+                  <input type="number" value={s.slipAmount} onChange={(e) => setSlips((p) => p.map((x, i) => (i === idx ? { ...x, slipAmount: Number(e.target.value) || 0 } : x)))} style={inputStyle} />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleGenerateMonthsForSlip(idx)}
+                  style={{ backgroundColor: '#7c3aed', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.46rem 0.75rem', fontSize: '0.76rem', fontWeight: 800, cursor: 'pointer' }}
+                >
+                  Generate Months
+                </button>
+                {slips.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setSlips((p) => p.filter((_, i) => i !== idx))}
+                    style={{ backgroundColor: '#fee2e2', color: '#dc2626', border: '1px solid #fca5a5', borderRadius: '6px', padding: '0.46rem 0.6rem', cursor: 'pointer' }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </div>
+            ))}
+
+            {/* Month-wise Subscription & Refund Table */}
+            <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '8px', maxHeight: '340px', overflowY: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                <thead style={{ position: 'sticky', top: 0 }}>
                   <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff' }}>
                     <th style={{ padding: '6px' }}>Sl.No</th>
+                    <th style={{ padding: '6px' }}>Year Group</th>
                     <th style={{ padding: '6px' }}>Month</th>
-                    <th style={{ padding: '6px' }}>Subscriptions</th>
-                    <th style={{ padding: '6px' }}>Refund</th>
-                    <th style={{ padding: '6px' }}>Total</th>
-                    <th style={{ padding: '6px' }}>Del</th>
+                    <th style={{ padding: '6px' }}>Year</th>
+                    <th style={{ padding: '6px' }}>Subscription (₹)</th>
+                    <th style={{ padding: '6px' }}>Refund (₹)</th>
+                    <th style={{ padding: '6px' }}>Remove</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {subRows.map((r, idx) => {
-                    const rowTotal = (Number(r.subscription) || 0) + (Number(r.refund) || 0);
-                    return (
-                      <tr key={idx} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                        <td style={{ padding: '4px 6px', textAlign: 'center', fontWeight: 700 }}>{idx + 1}</td>
-                        <td style={{ padding: '4px 6px' }}>
-                          <input
-                            type="text"
-                            value={r.month}
-                            onChange={(e) => setSubRows((prev) => prev.map((x, i) => (i === idx ? { ...x, month: e.target.value } : x)))}
-                            style={{ ...inputStyle, padding: '2px 5px', fontSize: '0.76rem' }}
-                          />
-                        </td>
-                        <td style={{ padding: '4px 6px' }}>
-                          <input
-                            type="number"
-                            value={r.subscription}
-                            onChange={(e) => setSubRows((prev) => prev.map((x, i) => (i === idx ? { ...x, subscription: Number(e.target.value) || 0 } : x)))}
-                            style={{ ...inputStyle, padding: '2px 5px', fontSize: '0.76rem', textAlign: 'right' }}
-                          />
-                        </td>
-                        <td style={{ padding: '4px 6px' }}>
-                          <input
-                            type="number"
-                            value={r.refund}
-                            onChange={(e) => setSubRows((prev) => prev.map((x, i) => (i === idx ? { ...x, refund: Number(e.target.value) || 0 } : x)))}
-                            style={{ ...inputStyle, padding: '2px 5px', fontSize: '0.76rem', textAlign: 'right' }}
-                          />
-                        </td>
-                        <td style={{ padding: '4px 6px', textAlign: 'right', fontWeight: 800, color: '#dc2626' }}>
-                          {formatINR(rowTotal)}
-                        </td>
-                        <td style={{ padding: '4px 6px', textAlign: 'center' }}>
-                          <button type="button" onClick={() => setSubRows((prev) => prev.filter((_, i) => i !== idx))} style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}>
-                            <Trash2 size={14} />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {subscriptions.map((row, idx) => (
+                    <tr key={idx} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                      <td style={{ padding: '4px 6px', textAlign: 'center', fontWeight: 700 }}>{idx + 1}</td>
+                      <td style={{ padding: '4px 6px', fontSize: '0.74rem', color: '#475569' }}>{row.slipYear}</td>
+                      <td style={{ padding: '4px 6px' }}>
+                        <input type="text" value={row.month} onChange={(e) => setSubscriptions((p) => p.map((x, i) => (i === idx ? { ...x, month: e.target.value } : x)))} style={{ ...inputStyle, padding: '2px 5px' }} />
+                      </td>
+                      <td style={{ padding: '4px 6px' }}>
+                        <input type="number" value={row.year} onChange={(e) => setSubscriptions((p) => p.map((x, i) => (i === idx ? { ...x, year: Number(e.target.value) || 0 } : x)))} style={{ ...inputStyle, padding: '2px 5px', width: '76px' }} />
+                      </td>
+                      <td style={{ padding: '4px 6px' }}>
+                        <input type="number" value={row.subscription} onChange={(e) => setSubscriptions((p) => p.map((x, i) => (i === idx ? { ...x, subscription: Number(e.target.value) || 0 } : x)))} style={{ ...inputStyle, padding: '2px 5px', textAlign: 'right' }} />
+                      </td>
+                      <td style={{ padding: '4px 6px' }}>
+                        <input type="number" value={row.refund} onChange={(e) => setSubscriptions((p) => p.map((x, i) => (i === idx ? { ...x, refund: Number(e.target.value) || 0 } : x)))} style={{ ...inputStyle, padding: '2px 5px', textAlign: 'right' }} />
+                      </td>
+                      <td style={{ padding: '4px 6px', textAlign: 'center' }}>
+                        <button type="button" onClick={() => setSubscriptions((p) => p.filter((_, i) => i !== idx))} style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}>
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
                 <tfoot>
                   <tr style={{ backgroundColor: '#eff6ff', fontWeight: 900 }}>
-                    <td colSpan={2} style={{ padding: '6px' }}>
+                    <td colSpan={4} style={{ padding: '6px' }}>
                       <button
                         type="button"
-                        onClick={() => setSubRows((p) => [...p, { month: 'Next', subscription: 0, refund: 0, installment: '', withdrawal: '' }])}
+                        onClick={() => setSubscriptions((p) => [...p, { slipYear: latestSlipPeriod, month: 'April', year: 2026, subscription: 0, refund: 0 }])}
                         style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '5px', padding: '2px 8px', fontSize: '0.74rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                       >
                         <Plus size={12} /> Add Month
                       </button>
+                      <span style={{ marginLeft: '12px' }}>Total ({subscriptions.length} Months)</span>
                     </td>
-                    <td style={{ padding: '6px', textAlign: 'right' }}>{formatINR(calcTotals.totalSub)}</td>
-                    <td style={{ padding: '6px', textAlign: 'right' }}>{formatINR(calcTotals.totalRef)}</td>
-                    <td style={{ padding: '6px', textAlign: 'right', color: '#15803d' }}>{formatINR(calcTotals.subsequentDeposit)}</td>
+                    <td style={{ padding: '6px', textAlign: 'right', color: '#15803d' }}>₹{formatINR(calc.addOnSubscriptionDeposit)}</td>
+                    <td style={{ padding: '6px', textAlign: 'right', color: '#1d4ed8' }}>₹{formatINR(calc.refundAmount)}</td>
                     <td />
                   </tr>
                 </tfoot>
@@ -361,377 +695,286 @@ const GpfPartFinalView = () => {
             </div>
           </div>
 
-          {/* Right: Eligibility Calculation Sheet */}
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            <div style={{ textAlign: 'center', padding: '0.45rem', borderRadius: '8px', backgroundColor: calcTotals.isEligible ? '#dcfce7' : '#fee2e2', color: calcTotals.isEligible ? '#15803d' : '#dc2626', fontWeight: 900, fontSize: '1.05rem', border: `2px solid ${calcTotals.isEligible ? '#22c55e' : '#ef4444'}` }}>
-              {calcTotals.isEligible ? '✓ ELIGIBLE (AMOUNT POSSIBLE)' : '✕ NOT ELIGIBLE (EXCEEDS 75% LIMIT)'}
+          {/* STEP 3 & 4: WITHDRAWAL DETAILS + CALCULATION + PERCENTAGE & ROUNDING */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', alignItems: 'start' }}>
+            {/* Step 3: Withdrawals */}
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ fontWeight: 900, fontSize: '0.94rem', color: '#1e3a8a' }}>
+                  3. GPF Withdrawal Details
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWithdrawals((p) => [...p, { withdrawalDate: '', month: '', year: '', referenceNo: '', amount: 0 }])}
+                  style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.76rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                >
+                  <Plus size={13} /> Add Withdrawal
+                </button>
+              </div>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', border: '1px solid #cbd5e1' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#334155', color: '#ffffff' }}>
+                    <th style={{ padding: '5px' }}>Sl</th>
+                    <th style={{ padding: '5px' }}>Date *</th>
+                    <th style={{ padding: '5px' }}>Month / Year</th>
+                    <th style={{ padding: '5px' }}>Ref. No.</th>
+                    <th style={{ padding: '5px' }}>Amount (₹)</th>
+                    <th style={{ padding: '5px' }}>Del</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {withdrawals.length === 0 ? (
+                    <tr><td colSpan={6} style={{ padding: '10px', textAlign: 'center', color: '#64748b' }}>No Withdrawals (₹0)</td></tr>
+                  ) : (
+                    withdrawals.map((w, idx) => (
+                      <tr key={idx} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                        <td style={{ padding: '4px', textAlign: 'center' }}>{idx + 1}</td>
+                        <td style={{ padding: '4px' }}>
+                          <input
+                            type="date"
+                            value={w.withdrawalDate}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const dm = val.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                              setWithdrawals((p) => p.map((x, i) => (i === idx ? {
+                                ...x,
+                                withdrawalDate: val,
+                                month: dm ? MONTH_NAMES[Number(dm[2]) - 1] : x.month,
+                                year: dm ? Number(dm[1]) : x.year,
+                              } : x)));
+                            }}
+                            style={{ ...inputStyle, padding: '2px 4px' }}
+                          />
+                        </td>
+                        <td style={{ padding: '4px', fontWeight: 700 }}>{w.month || '—'} {w.year || ''}</td>
+                        <td style={{ padding: '4px' }}>
+                          <input type="text" value={w.referenceNo} onChange={(e) => setWithdrawals((p) => p.map((x, i) => (i === idx ? { ...x, referenceNo: e.target.value } : x)))} style={{ ...inputStyle, padding: '2px 4px' }} />
+                        </td>
+                        <td style={{ padding: '4px' }}>
+                          <input type="number" value={w.amount} onChange={(e) => setWithdrawals((p) => p.map((x, i) => (i === idx ? { ...x, amount: Number(e.target.value) || 0 } : x)))} style={{ ...inputStyle, padding: '2px 4px', textAlign: 'right' }} />
+                        </td>
+                        <td style={{ padding: '4px', textAlign: 'center' }}>
+                          <button type="button" onClick={() => setWithdrawals((p) => p.filter((_, i) => i !== idx))} style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}>
+                            <Trash2 size={13} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                <tfoot>
+                  <tr style={{ backgroundColor: '#fee2e2', fontWeight: 900 }}>
+                    <td colSpan={4} style={{ padding: '5px' }}>Total Withdrawal Amount</td>
+                    <td colSpan={2} style={{ padding: '5px', textAlign: 'right', color: '#dc2626' }}>₹{formatINR(calc.totalWithdrawalAmount)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+
+              {applicationType === 'TEMP_ADVANCE' && (
+                <div style={{ backgroundColor: '#f5f3ff', border: '1px solid #c4b5fd', borderRadius: '8px', padding: '0.65rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                  <div style={{ gridColumn: '1 / -1', fontWeight: 900, fontSize: '0.82rem', color: '#5b21b6' }}>
+                    Temporary Advance (Rule 14) Details
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Requested Advance (₹)</label>
+                    <input type="number" value={tempAdvance.requestedAmount} onChange={(e) => setTempAdvance((p) => ({ ...p, requestedAmount: Number(e.target.value) || 0 }))} style={inputStyle} />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Pending Recovery (₹)</label>
+                    <input type="number" value={tempAdvance.pendingRecovery} onChange={(e) => setTempAdvance((p) => ({ ...p, pendingRecovery: Number(e.target.value) || 0 }))} style={inputStyle} />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Recovery Installments</label>
+                    <input type="number" value={tempAdvance.installments} onChange={(e) => setTempAdvance((p) => ({ ...p, installments: Number(e.target.value) || 36 }))} style={inputStyle} />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Reason</label>
+                    <input type="text" value={tempAdvance.reason} onChange={(e) => setTempAdvance((p) => ({ ...p, reason: e.target.value }))} style={inputStyle} />
+                  </div>
+                </div>
+              )}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
-              <div>
-                <label style={labelStyle}>A/C Slip Period</label>
-                <input type="text" value={calcInfo.agPeriod} onChange={(e) => setCalcInfo((p) => ({ ...p, agPeriod: e.target.value }))} style={inputStyle} />
+            {/* Step 4 & 5: Calculation Table + Percentage Selection + Rounding */}
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              <div style={{ fontWeight: 900, fontSize: '0.94rem', color: '#1e3a8a' }}>
+                4 &amp; 5. GPF Amount Calculation &amp; Eligibility Selection
               </div>
-              <div>
-                <label style={labelStyle}>A/C Slip Balance (A.G.)</label>
-                <input type="number" value={calcInfo.agBalance} onChange={(e) => setCalcInfo((p) => ({ ...p, agBalance: Number(e.target.value) || 0 }))} style={inputStyle} />
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', border: '1px solid #cbd5e1' }}>
+                <tbody>
+                  {[
+                    ['Account Slip Amount', `₹${formatINR(calc.accountSlipAmount)}`],
+                    ['75% of Account Slip Amount', `₹${formatINR(calc.slip75Amount)}`],
+                    ['Add-on Subscription Deposit', `₹${formatINR(calc.addOnSubscriptionDeposit)}`],
+                    ['Refund Amount', `₹${formatINR(calc.refundAmount)}`],
+                    ['Total Eligible Amount', `₹${formatINR(calc.totalEligibleAmount)}`],
+                    ['Total Withdrawal Amount', `₹${formatINR(calc.totalWithdrawalAmount)}`],
+                    ['Balance Amount', `₹${formatINR(calc.balanceAmount)}`],
+                  ].map(([k, v], i) => (
+                    <tr key={k} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: i === 6 ? '#eff6ff' : i % 2 === 0 ? '#ffffff' : '#f8fafc', fontWeight: i >= 4 ? 900 : 600 }}>
+                      <td style={{ padding: '5px 8px' }}>{k}</td>
+                      <td style={{ padding: '5px 8px', textAlign: 'right', color: i === 6 ? '#1d4ed8' : '#0f172a' }}>{v}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              {applicationType === 'PART_FINAL' && (
+                <div style={{ backgroundColor: '#fef9c3', border: '1.5px solid #eab308', borderRadius: '8px', padding: '0.6rem 0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <span style={{ fontWeight: 900, fontSize: '0.82rem', color: '#854d0e' }}>
+                    What percentage of GPF amount is required?
+                  </span>
+                  <div style={{ display: 'flex', gap: '0.75rem' }}>
+                    {[75, 50].map((pct) => (
+                      <label key={pct} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 900, fontSize: '0.84rem', cursor: 'pointer' }}>
+                        <input type="radio" name="gpfPct" checked={selectedPercentage === pct} onChange={() => setSelectedPercentage(pct)} />
+                        <span>{pct}% GPF</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '8px', padding: '0.65rem 0.8rem' }}>
+                <div>
+                  <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#166534' }}>Calculated Amount ({calc.selectedPercentage}%)</div>
+                  <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#0f172a' }}>₹{formatINR(calc.calculatedAmount)}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#166534' }}>Nearest ₹1,000 Rounded Amount</div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#15803d' }}>₹{formatINR(calc.roundedAmount)}</div>
+                </div>
               </div>
-              <div>
-                <label style={labelStyle}>Subsequent Deposit (Auto)</label>
-                <input disabled value={formatINR(calcTotals.subsequentDeposit)} style={{ ...inputStyle, backgroundColor: '#f1f5f9' }} />
-              </div>
-              <div>
-                <label style={labelStyle}>Subsequent Withdrawals</label>
-                <input type="number" value={calcInfo.subsequentWithdrawals} onChange={(e) => setCalcInfo((p) => ({ ...p, subsequentWithdrawals: Number(e.target.value) || 0 }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>Balance as on Date</label>
-                <input disabled value={formatINR(calcTotals.balanceAsOnDate)} style={{ ...inputStyle, backgroundColor: '#eff6ff', fontWeight: 900 }} />
-              </div>
-              <div>
-                <label style={labelStyle}>Max 75% Eligible</label>
-                <input disabled value={formatINR(calcTotals.eligible75)} style={{ ...inputStyle, backgroundColor: '#fef9c3', fontWeight: 900 }} />
-              </div>
-              <div>
-                <label style={labelStyle}>Sanction / Requested Amount</label>
-                <input type="number" value={calcInfo.requestedAdvance} onChange={(e) => setCalcInfo((p) => ({ ...p, requestedAdvance: Number(e.target.value) || 0 }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>Recovery Installments</label>
-                <input type="number" value={calcInfo.recoverInstallments} onChange={(e) => setCalcInfo((p) => ({ ...p, recoverInstallments: Number(e.target.value) || 36 }))} style={inputStyle} />
+
+              <div style={{ backgroundColor: calc.eligibilityOk ? '#dcfce7' : '#fee2e2', color: calc.eligibilityOk ? '#166534' : '#991b1b', padding: '0.5rem 0.75rem', borderRadius: '7px', fontSize: '0.78rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                {calc.eligibilityOk ? <CheckCircle2 size={15} /> : <AlertTriangle size={15} />}
+                <span>{calc.ruleApplied} — {calc.eligibilityNote}</span>
               </div>
             </div>
-
-            <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.6rem 0.8rem', fontSize: '0.82rem', fontWeight: 700, display: 'flex', justifyContent: 'space-between' }}>
-              <span>Monthly Recovery (if Temp Advance):</span>
-              <span style={{ color: '#1d4ed8', fontWeight: 900 }}>Rs. {formatINR(calcTotals.monthlyRecovery)} / month</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleApplyCalculatorToOrder}
-              style={{
-                backgroundColor: '#15803d',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '8px',
-                padding: '0.65rem 1rem',
-                fontWeight: 900,
-                fontSize: '0.9rem',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-              }}
-            >
-              <span>Apply to 4-Page GPF Part Final Form</span>
-              <ArrowRight size={17} />
-            </button>
           </div>
         </div>
       )}
 
-      {/* TAB B: 1. DATA ENTRY FORM (LEFT) + 3. AUTO-FILLED 4-PAGE OFFICIAL ORDER (RIGHT) */}
-      {subTab === 'PART_FINAL' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '420px 1fr', gap: '1rem', alignItems: 'start' }}>
-          {/* LEFT: DATA ENTRY FORM */}
-          <div className="no-print" style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.7rem', boxShadow: '0 4px 14px rgba(15,23,42,0.08)' }}>
-            <div style={{ fontWeight: 900, fontSize: '0.96rem', color: '#0f2d5c', borderBottom: '2px solid #bfdbfe', paddingBottom: '0.4rem' }}>
-              1. இன்புட் ஃபார்ம் (GPF – Part Final Data Entry)
+      {/* PREVIEW / PRINT: ORIGINAL 4-PAGE OFFICIAL TAMIL ORDER */}
+      {activeStage === 'PREVIEW' && (
+        <div className="gpf-print-root" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '820px', margin: '0 auto', width: '100%' }}>
+          {/* PAGE 1 */}
+          <div className="gpf-a4-page" style={{ backgroundColor: '#ffffff', border: '1.5px solid #94a3b8', borderRadius: '8px', padding: '24px 28px', color: '#000000', fontSize: '0.84rem', lineHeight: 1.55, boxShadow: '0 4px 14px rgba(15,23,42,0.08)' }}>
+            <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '0.96rem', textDecoration: 'underline' }}>{orderMeta.officeHeader}</div>
+            <div style={{ textAlign: 'center', fontWeight: 800, marginTop: '4px', textDecoration: 'underline' }}>முன்னிலை : {orderMeta.presidingOfficer}</div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '10px', fontWeight: 800 }}>
+              <span>மூ.மு. எண். {orderMeta.procNo}</span>
+              <span>நாள். {orderMeta.procDate}</span>
             </div>
-
-            <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#1d4ed8', backgroundColor: '#eff6ff', padding: '4px 8px', borderRadius: '5px' }}>
-              A. அலுவலக / ஆணை விபரம்
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '85px 1fr', gap: '4px', marginTop: '10px' }}>
+              <div style={{ fontWeight: 800 }}>பொருள்:</div>
               <div>
-                <label style={labelStyle}>மூ.மு. எண்</label>
-                <input type="text" value={form.procNo} onChange={(e) => setForm((p) => ({ ...p, procNo: e.target.value }))} style={inputStyle} />
+                பொது சேமநலநிதி – {applicationType === 'TEMP_ADVANCE' ? 'தற்காலிக முன்பணம்' : 'பகுதி இறுதித் தொகை'} – {employee.employeeName}, {employee.designation}, {employee.officeName}, {employee.districtName} – {calc.selectedPercentage}% ரூ. {formatINR(calc.roundedAmount)}/- வழங்க ஒப்பளிப்பு ஆணை – வழங்குதல் – தொடர்பாக
               </div>
-              <div>
-                <label style={labelStyle}>நாள்</label>
-                <input type="text" value={form.procDate} onChange={(e) => setForm((p) => ({ ...p, procDate: e.target.value }))} style={inputStyle} />
-              </div>
-            </div>
-            <div>
-              <label style={labelStyle}>முன்னிலை (அலுவலர்)</label>
-              <input type="text" value={form.presidingOfficer} onChange={(e) => setForm((p) => ({ ...p, presidingOfficer: e.target.value }))} style={inputStyle} />
-            </div>
-
-            <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#1d4ed8', backgroundColor: '#eff6ff', padding: '4px 8px', borderRadius: '5px' }}>
-              B. பணியாளர் விபரம்
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-              <div>
-                <label style={labelStyle}>சந்தாதாரரின் பெயர்</label>
-                <input type="text" value={form.subscriberName} onChange={(e) => setForm((p) => ({ ...p, subscriberName: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>பதவி</label>
-                <input type="text" value={form.designation} onChange={(e) => setForm((p) => ({ ...p, designation: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>அரசிதழ் பதிவு நிலை</label>
-                <input type="text" value={form.gazettedStatus} onChange={(e) => setForm((p) => ({ ...p, gazettedStatus: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>அலுவலகம்</label>
-                <input type="text" value={form.officeName} onChange={(e) => setForm((p) => ({ ...p, officeName: e.target.value }))} style={inputStyle} />
+              <div style={{ fontWeight: 800, marginTop: '4px' }}>பார்வை :</div>
+              <div style={{ marginTop: '4px' }}>
+                <div>1. {orderMeta.ref1}</div>
+                <div>2. {orderMeta.ref2}</div>
+                <div>3. ந.க.எண். {employee.referenceNo}, தலைமை குடிமை மருத்துவ அலுவலர், {employee.officeName}</div>
               </div>
             </div>
-
-            <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#1d4ed8', backgroundColor: '#eff6ff', padding: '4px 8px', borderRadius: '5px' }}>
-              C. GPF &amp; சேவை விபரம்
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-              <div>
-                <label style={labelStyle}>GPF கணக்கு எண்</label>
-                <input type="text" value={form.gpfAccountNo} onChange={(e) => setForm((p) => ({ ...p, gpfAccountNo: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>அடிப்படைச் சம்பளம்</label>
-                <input type="text" value={form.basicPay} onChange={(e) => setForm((p) => ({ ...p, basicPay: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>மொத்த பணிக்காலம்</label>
-                <input type="text" value={form.totalService} onChange={(e) => setForm((p) => ({ ...p, totalService: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>பிறந்த தேதி</label>
-                <input type="text" value={form.dob} onChange={(e) => setForm((p) => ({ ...p, dob: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>பணியில் இணைந்த தேதி</label>
-                <input type="text" value={form.joiningDate} onChange={(e) => setForm((p) => ({ ...p, joiningDate: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>15 ஆண்டுகள் முடித்த நாள்</label>
-                <input type="text" value={form.fifteenYearsDate} onChange={(e) => setForm((p) => ({ ...p, fifteenYearsDate: e.target.value }))} style={inputStyle} />
-              </div>
-            </div>
-            <div>
-              <label style={labelStyle}>பணியிலிருந்து ஓய்வு பெறும் நாள்</label>
-              <input type="text" value={form.retirementDate} onChange={(e) => setForm((p) => ({ ...p, retirementDate: e.target.value }))} style={inputStyle} />
-            </div>
-
-            <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#1d4ed8', backgroundColor: '#eff6ff', padding: '4px 8px', borderRadius: '5px' }}>
-              D. தொகை &amp; காரணம் விபரம்
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-              <div>
-                <label style={labelStyle}>ஒப்பளிப்பு தொகை (Rs.)</label>
-                <input type="text" value={form.sanctionAmountNum} onChange={(e) => setForm((p) => ({ ...p, sanctionAmountNum: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>சதவீதம் (%)</label>
-                <input type="text" value={form.sanctionPercent} onChange={(e) => setForm((p) => ({ ...p, sanctionPercent: e.target.value }))} style={inputStyle} />
-              </div>
-            </div>
-            <div>
-              <label style={labelStyle}>தொகை எழுத்தால்</label>
-              <input type="text" value={form.sanctionAmountWords} onChange={(e) => setForm((p) => ({ ...p, sanctionAmountWords: e.target.value }))} style={inputStyle} />
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-              <div>
-                <label style={labelStyle}>கணக்குச் சீட்டு இருப்பு ({form.agSlipPeriod})</label>
-                <input type="text" value={form.agSlipBalance} onChange={(e) => setForm((p) => ({ ...p, agSlipBalance: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>அதன் பின் செலுத்திய சந்தா</label>
-                <input type="text" value={form.subsequentDeposit} onChange={(e) => setForm((p) => ({ ...p, subsequentDeposit: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>காரணம்</label>
-                <input type="text" value={form.reasonCategory} onChange={(e) => setForm((p) => ({ ...p, reasonCategory: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>உறவு (மருத்துவம்)</label>
-                <input type="text" value={form.medicalRelation} onChange={(e) => setForm((p) => ({ ...p, medicalRelation: e.target.value }))} style={inputStyle} />
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.3rem' }}>
-              <button
-                type="button"
-                onClick={() => setForm(INITIAL_ORDER_FORM)}
-                style={{ flex: 1, backgroundColor: '#f1f5f9', color: '#334155', border: '1.5px solid #cbd5e1', borderRadius: '8px', padding: '0.55rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
-              >
-                <RotateCcw size={15} /> சுத்தம் செய்
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                style={{ flex: 1.5, backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.55rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-              >
-                <Printer size={16} /> Print / Save 4-Page PDF
-              </button>
-            </div>
+            <div style={{ textAlign: 'center', margin: '8px 0', letterSpacing: '3px' }}>**********</div>
+            <div style={{ fontWeight: 900, textDecoration: 'underline', marginBottom: '4px' }}>ஆணை :</div>
+            <p style={{ textIndent: '28px', margin: '0 0 10px 0', textAlign: 'justify' }}>
+              {calc.ruleApplied} விதிகளின் படியும் தமிழ்நாடு சேம நல நிதி விதிகளின் படியும் {employee.districtName}, {employee.officeName}த்தில் {employee.designation}ராக பணிபுரியும் {employee.employeeName} என்பவருக்கு கீழே குறிப்பிட்டுள்ள விவரங்களின்படி அவருடைய பொது சேம நல நிதியிலிருந்து ரூ. {formatINR(calc.roundedAmount)}/- ({calc.selectedPercentage}% – முன் கணக்கீடு ₹{formatINR(calc.calculatedAmount)}) பகுதி இறுதித் தொகை பெற ஒப்பளிப்பு வழங்கப்படுகிறது.
+            </p>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+              <tbody>
+                {[
+                  ['1.', 'சந்தாதாரரின் பெயர்', employee.employeeName],
+                  ['2.', 'பதவி (அரசிதழ் பதிவு பெற்றவரா / பெறாதவரா)', `${employee.designation}\n${employee.gazettedStatus}`],
+                  ['3.', 'பொது சேம நல நிதி கணக்கு எண் (துறை அடைமொழியுடன்)', employee.gpfAccountNo],
+                  ['4.', 'ஒப்பளிப்பு வழங்கும் நாளில் சந்தாதாரரின் அடிப்படைச் சம்பளம்', `Rs. ${formatINR(employee.basicPay)}/-`],
+                  ['5.', '1) மொத்த பணிக்காலம்\n2) பிறந்த தேதி\n3) பணியில் இணைந்த தேதி\n4) 15 ஆண்டுகள் பணி முடித்த நாள்\n5) பணியிலிருந்து ஓய்வு பெறும் நாள்', `${retInfo.totalServiceYears} வருடங்கள்\n${formatDateDot(employee.dob)}\n${formatDateDot(employee.dateOfAppointment)}\n${retInfo.fifteenYearsDisplay || '—'}\n${retInfo.retirementDisplay || formatDateDot(employee.dateOfRetirement)}`],
+                  ['6.', `ஒப்பளிக்கப்படும் தொகை (${calc.selectedPercentage}%)`, `ரூ. ${formatINR(calc.roundedAmount)}/-`],
+                ].map(([no, lbl, val]) => (
+                  <tr key={no} style={{ verticalAlign: 'top' }}>
+                    <td style={{ width: '28px', padding: '4px 2px', fontWeight: 700 }}>{no}</td>
+                    <td style={{ width: '52%', padding: '4px 6px', whiteSpace: 'pre-line' }}>{lbl}</td>
+                    <td style={{ width: '16px', padding: '4px 2px' }}>:</td>
+                    <td style={{ padding: '4px 6px', fontWeight: 700, whiteSpace: 'pre-line' }}>{val}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div style={{ textAlign: 'right', fontSize: '0.76rem', marginTop: '8px' }}>..2..</div>
           </div>
 
-          {/* RIGHT: 4-PAGE LIVE AUTO-FILLED TAMIL ORDER PREVIEW */}
-          <div className="gpf-print-root" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {/* PAGE 1 */}
-            <div className="gpf-a4-page" style={{ backgroundColor: '#ffffff', border: '1.5px solid #94a3b8', borderRadius: '8px', padding: '24px 28px', color: '#000000', fontSize: '0.84rem', lineHeight: 1.55, boxShadow: '0 4px 14px rgba(15,23,42,0.08)' }}>
-              <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '0.96rem', textDecoration: 'underline' }}>
-                {form.officeHeader}
-              </div>
-              <div style={{ textAlign: 'center', fontWeight: 800, marginTop: '4px', textDecoration: 'underline' }}>
-                முன்னிலை : {form.presidingOfficer}
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '10px', fontWeight: 800 }}>
-                <span>மூ.மு. எண். {form.procNo}</span>
-                <span>நாள். {form.procDate}</span>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '85px 1fr', gap: '4px', marginTop: '10px' }}>
-                <div style={{ fontWeight: 800 }}>பொருள்:</div>
-                <div>
-                  பொது சேமநலநிதி – பகுதி இறுதித் தொகை – {form.subscriberName}, {form.designation}, {form.officeName}, {form.districtName} – பகுதி இறுதித் தொகை {form.sanctionPercent}% ரூ. {form.sanctionAmountNum}/- வழங்க ஒப்பளிப்பு ஆணை – வழங்குதல் – தொடர்பாக
-                </div>
-                <div style={{ fontWeight: 800, marginTop: '4px' }}>பார்வை :</div>
-                <div style={{ marginTop: '4px' }}>
-                  <div>1. {form.ref1}</div>
-                  <div>2. {form.ref2}</div>
-                  <div>3. {form.ref3}</div>
-                </div>
-              </div>
-
-              <div style={{ textAlign: 'center', margin: '8px 0', letterSpacing: '3px' }}>**********</div>
-              <div style={{ fontWeight: 900, textDecoration: 'underline', marginBottom: '4px' }}>ஆணை :</div>
-              <p style={{ textIndent: '28px', margin: '0 0 10px 0', textAlign: 'justify' }}>
-                அரசாணை எண். 1606/நிதி நாள் 07.01.1979 மற்றும் அரசாணை எண். 249, நாள். 27.04.1980-ன் படியும் தமிழ்நாடு சேம நல நிதி விதிகளின் படியும் {form.districtName}, {form.officeName}த்தில் {form.designation}ராக பணிபுரியும் {form.subscriberName} என்பவருக்கு கீழே குறிப்பிட்டுள்ள விவரங்களின்படி அவருடைய பொது சேம நல நிதியிலிருந்து ரூ. {form.sanctionAmountNum}/- ({form.sanctionAmountWords}) பகுதி இறுதித் தொகை பெற ஒப்பளிப்பு வழங்கப்படுகிறது.
-              </p>
-
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
-                <tbody>
-                  {[
-                    ['1.', 'சந்தாதாரரின் பெயர்', form.subscriberName],
-                    ['2.', 'பதவி (அரசிதழ் பதிவு பெற்றவரா / பெறாதவரா)', `${form.designation}\n${form.gazettedStatus}`],
-                    ['3.', 'பொது சேம நல நிதி கணக்கு எண் (துறை அடைமொழியுடன்)', form.gpfAccountNo],
-                    ['4.', 'பகுதி இறுதித் தொகை திரும்பப் பெற ஒப்பளிப்பு வழங்கும் நாளில் சந்தாதாரரின் அடிப்படைச் சம்பளம்', form.basicPay],
-                    ['5.', '1) மொத்த பணிக்காலம் (பணி முறிவு உட்பட)\n2) பிறந்த தேதி\n3) பணியில் இணைந்த தேதி\n4) 15 ஆண்டுகள் பணி முடித்த நாள்\n5) பணியிலிருந்து ஓய்வு பெறும் நாள்', `${form.totalService}\n${form.dob}\n${form.joiningDate}\n${form.fifteenYearsDate}\n${form.retirementDate}`],
-                    ['6.', `ஒப்பளிக்கப்படும் பகுதி இறுதித் தொகை ${form.sanctionPercent}% எண்ணாலும், எழுத்தாலும்`, `ரூ. ${form.sanctionAmountNum}/-\n(${form.sanctionAmountWords})`],
-                  ].map(([no, lbl, val]) => (
-                    <tr key={no} style={{ verticalAlign: 'top' }}>
-                      <td style={{ width: '28px', padding: '4px 2px', fontWeight: 700 }}>{no}</td>
-                      <td style={{ width: '52%', padding: '4px 6px', whiteSpace: 'pre-line' }}>{lbl}</td>
-                      <td style={{ width: '16px', padding: '4px 2px' }}>:</td>
-                      <td style={{ padding: '4px 6px', fontWeight: 700, whiteSpace: 'pre-line' }}>{val}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div style={{ textAlign: 'right', fontSize: '0.76rem', marginTop: '8px' }}>..2..</div>
-            </div>
-
-            {/* PAGE 2 */}
-            <div className="gpf-a4-page" style={{ backgroundColor: '#ffffff', border: '1.5px solid #94a3b8', borderRadius: '8px', padding: '24px 28px', color: '#000000', fontSize: '0.82rem', lineHeight: 1.5, boxShadow: '0 4px 14px rgba(15,23,42,0.08)' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <tbody>
-                  {[
-                    ['7.', 'இந்நாளில் சந்தாதாரரின் கணக்கிலுள்ள இருப்பு தொகை', `Rs. ${formatINR(netBalanceNum)}/-`],
-                    ['', `1) மாநில கணக்காயரால் கடைசியாக வழங்கப்பட்ட கணக்குச் சீட்டின்படி இருப்புத் தொகை (${form.agSlipPeriod})`, `Rs. ${form.agSlipBalance}/-`],
-                    ['', '2) கூட்டுக : அதன் பின் செலுத்திய சந்தா தொகை', `Rs. ${form.subsequentDeposit}/-`],
-                    ['', '3) கூடுதல் தொகை', `Rs. ${formatINR(totalBalanceNum)}/-`],
-                    ['', '4) கழிக்கவும் அதன் பின் எடுத்திருப்பின் அத்தொகை', form.subsequentWithdrawal],
-                    ['', '5) நாளது தேதியில் இருப்புத் தொகை', `Rs. ${formatINR(netBalanceNum)}/-`],
-                    ['', '6) பொது சேம நல நிதியிலிருந்து பகுதி இறுதித் தொகை பெறுவதற்கான காரணம்', form.reasonCategory],
-                    ['8.', 'அ. திருமணம் (1–4) / ஆ. மேல்நிலைக் கல்வி (1–6)', '—'],
-                    ['9.', 'இ. மருத்துவ செலவு', ''],
-                    ['', '1) யாருடைய உடல் நலக்குறைவால் பணம் பெறப்படுகிறது. சந்தாதாரருக்கா அல்லது அவருடைய ஆதாரவில் உள்ளவருக்கா ?', form.medicalPatient],
-                    ['', '2) அந்த நபருக்கும் சந்தாதாரருக்கும் உள்ள உறவு அவர் உண்மையில் சந்தாதாரரின் முழு ஆதாரவில் உள்ளவரா ?', form.medicalRelation],
-                  ].map(([no, lbl, val], idx) => (
-                    <tr key={idx} style={{ verticalAlign: 'top' }}>
-                      <td style={{ width: '28px', padding: '4px 2px', fontWeight: 700 }}>{no}</td>
-                      <td style={{ width: '58%', padding: '4px 6px' }}>{lbl}</td>
-                      <td style={{ width: '16px', padding: '4px 2px' }}>{val ? ':' : ''}</td>
-                      <td style={{ padding: '4px 6px', fontWeight: 700 }}>{val}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div style={{ textAlign: 'right', fontSize: '0.76rem', marginTop: '12px' }}>..3..</div>
-            </div>
-
-            {/* PAGE 3 */}
-            <div className="gpf-a4-page" style={{ backgroundColor: '#ffffff', border: '1.5px solid #94a3b8', borderRadius: '8px', padding: '24px 28px', color: '#000000', fontSize: '0.81rem', lineHeight: 1.48, boxShadow: '0 4px 14px rgba(15,23,42,0.08)' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <tbody>
-                  {[
-                    ['10.', 'ஈ. வீடு கட்டுதல்', ''],
-                    ['', '1) ஏற்கனவே வாங்கப்பட்ட வீட்டு மனையில் தற்போது வீடு கட்டுவதற்காக சேமநல நிதி இருந்து பணம் வேண்டியிருந்தால், முன்பு வீட்டு மனை வாங்குவதற்காக சேம நல நிதியிலிருந்து வழங்கப்பட்ட தொகை', '—'],
-                    ['', '2) ஏற்கனவே வாங்கிய கடனைத் திரும்பச் செலுத்துவதற்காக பகுதி இறுதித் தொகை வேண்டியிருந்தால், அத்தொகை வீடு கட்டுவதற்காக வழங்கப்பட்டதா?', '—'],
-                    ['', '3) மாநில மற்றும் மத்திய அரசின் மூலம் வீடு கட்டும் திட்டத்தின் கீழ் கடன் வழங்கப்பட்டிருந்தால் விபரம்', '—'],
-                    ['', '4) அரசு மூலம் ஏதாவது பண உதவி வழங்கப்பட்டிருந்தால் அதன் விவரம்', '—'],
-                    ['', '5–11) வீடு கட்டும் சங்கம் / தவணை / முந்தைய பகுதி இறுதித் தொகை / அனுமதி விபரம்', '—'],
-                    ['11.', 'உ. மோட்டார் வாகன முன்பணம் (1) 28 ஆண்டு பணி முடித்த நாள் / 2) கார் / நிலுவை விபரம்)', '—'],
-                    ['12.', 'சந்தாதாரருக்கு எந்த நிதி முறைகளின்படி பகுதி இறுதித் தொகை வழங்கப்படுகிறது.', form.ruleSection],
-                  ].map(([no, lbl, val], idx) => (
-                    <tr key={idx} style={{ verticalAlign: 'top' }}>
-                      <td style={{ width: '28px', padding: '4px 2px', fontWeight: 700 }}>{no}</td>
-                      <td style={{ width: '62%', padding: '4px 6px' }}>{lbl}</td>
-                      <td style={{ width: '16px', padding: '4px 2px' }}>{val ? ':' : ''}</td>
-                      <td style={{ padding: '4px 6px', fontWeight: 700 }}>{val}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div style={{ textAlign: 'right', fontSize: '0.76rem', marginTop: '12px' }}>..4..</div>
-            </div>
-
-            {/* PAGE 4 */}
-            <div className="gpf-a4-page" style={{ backgroundColor: '#ffffff', border: '1.5px solid #94a3b8', borderRadius: '8px', padding: '24px 28px', color: '#000000', fontSize: '0.82rem', lineHeight: 1.5, boxShadow: '0 4px 14px rgba(15,23,42,0.08)' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '10px' }}>
-                <tbody>
-                  <tr style={{ verticalAlign: 'top' }}>
-                    <td style={{ width: '28px', padding: '4px 2px', fontWeight: 700 }}>13.</td>
-                    <td style={{ width: '58%', padding: '4px 6px' }}>உரிய அலுவலரால் ஒப்பளிப்பு வழங்கப்படுகிறதா ?</td>
+          {/* PAGE 2 */}
+          <div className="gpf-a4-page" style={{ backgroundColor: '#ffffff', border: '1.5px solid #94a3b8', borderRadius: '8px', padding: '24px 28px', color: '#000000', fontSize: '0.82rem', lineHeight: 1.5, boxShadow: '0 4px 14px rgba(15,23,42,0.08)' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <tbody>
+                {[
+                  ['7.', 'இந்நாளில் சந்தாதாரரின் கணக்கிலுள்ள இருப்பு தொகை', `Rs. ${formatINR(calc.balanceAmount)}/-`],
+                  ['', `1) மாநில கணக்காயர் கணக்குச் சீட்டின்படி இருப்புத் தொகை (${latestSlipPeriod})`, `Rs. ${formatINR(calc.accountSlipAmount)}/-`],
+                  ['', `2) கூட்டுக : அதன் பின் செலுத்திய சந்தா (${latestSlipFromTo})`, `Rs. ${formatINR(calc.addOnSubscriptionDeposit)}/-`],
+                  ['', '3) கூட்டுக : முன்பணத் தவணை திருப்பிச் செலுத்தியது (Refund)', `Rs. ${formatINR(calc.refundAmount)}/-`],
+                  ['', '4) கூடுதல் தொகை', `Rs. ${formatINR(calc.totalEligibleAmount)}/-`],
+                  ['', '5) கழிக்கவும் அதன் பின் எடுத்திருப்பின் அத்தொகை (Withdrawal)', calc.totalWithdrawalAmount > 0 ? `Rs. ${formatINR(calc.totalWithdrawalAmount)}/-` : 'இல்லை'],
+                  ['', '6) நாளது தேதியில் இருப்புத் தொகை', `Rs. ${formatINR(calc.balanceAmount)}/-`],
+                  ['', '7) பொது சேம நல நிதியிலிருந்து தொகை பெறுவதற்கான காரணம்', RULE_15A_REASONS.find((r) => r.code === employee.reasonCode)?.label || employee.reasonCode],
+                  ['9.', 'இ. மருத்துவ செலவு — 1) யாருடைய உடல் நலக்குறைவால் / 2) உறவு', `${employee.medicalPatient} / ${employee.medicalRelation}`],
+                ].map(([no, lbl, val], idx) => (
+                  <tr key={idx} style={{ verticalAlign: 'top' }}>
+                    <td style={{ width: '28px', padding: '4px 2px', fontWeight: 700 }}>{no}</td>
+                    <td style={{ width: '58%', padding: '4px 6px' }}>{lbl}</td>
                     <td style={{ width: '16px', padding: '4px 2px' }}>:</td>
-                    <td style={{ padding: '4px 6px', fontWeight: 700 }}>ஆம்</td>
+                    <td style={{ padding: '4px 6px', fontWeight: 700 }}>{val}</td>
                   </tr>
-                  <tr style={{ verticalAlign: 'top' }}>
-                    <td style={{ padding: '4px 2px', fontWeight: 700 }}>14.</td>
-                    <td style={{ padding: '4px 6px' }}>மாநிலக் கணக்காயரால் பணம் பெற்றுத் தர அதிகாரம் வழங்கப்பட வேண்டிய அலுவலர்</td>
-                    <td style={{ padding: '4px 2px' }}>:</td>
-                    <td style={{ padding: '4px 6px', fontWeight: 700 }}>முதன்மை குடிமை மருத்துவ அலுவலர், {form.officeName}</td>
+                ))}
+              </tbody>
+            </table>
+            <div style={{ textAlign: 'right', fontSize: '0.76rem', marginTop: '12px' }}>..3..</div>
+          </div>
+
+          {/* PAGE 3 */}
+          <div className="gpf-a4-page" style={{ backgroundColor: '#ffffff', border: '1.5px solid #94a3b8', borderRadius: '8px', padding: '24px 28px', color: '#000000', fontSize: '0.81rem', lineHeight: 1.48, boxShadow: '0 4px 14px rgba(15,23,42,0.08)' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <tbody>
+                {[
+                  ['10.', 'ஈ. வீடு கட்டுதல் (1–11 விவரங்கள்)', employee.reasonCode.match(/d|e|f|g/) ? 'பொருந்தும்' : '—'],
+                  ['11.', 'உ. மோட்டார் வாகன முன்பணம் (1) 28 ஆண்டு பணி முடித்த நாள் / 2) கார்)', '—'],
+                  ['12.', 'சந்தாதாரருக்கு எந்த நிதி முறைகளின்படி தொகை வழங்கப்படுகிறது', calc.ruleApplied],
+                ].map(([no, lbl, val], idx) => (
+                  <tr key={idx} style={{ verticalAlign: 'top' }}>
+                    <td style={{ width: '28px', padding: '4px 2px', fontWeight: 700 }}>{no}</td>
+                    <td style={{ width: '58%', padding: '4px 6px' }}>{lbl}</td>
+                    <td style={{ width: '16px', padding: '4px 2px' }}>:</td>
+                    <td style={{ padding: '4px 6px', fontWeight: 700 }}>{val}</td>
                   </tr>
-                  <tr style={{ verticalAlign: 'top' }}>
-                    <td style={{ padding: '4px 2px', fontWeight: 700 }}>15.</td>
-                    <td style={{ padding: '4px 6px' }}>பணம் பெறப்பட வேண்டிய கருவூலம்</td>
-                    <td style={{ padding: '4px 2px' }}>:</td>
-                    <td style={{ padding: '4px 6px', fontWeight: 700 }}>{form.treasuryName}</td>
-                  </tr>
-                </tbody>
-              </table>
+                ))}
+              </tbody>
+            </table>
+            <div style={{ textAlign: 'right', fontSize: '0.76rem', marginTop: '12px' }}>..4..</div>
+          </div>
 
-              <p style={{ textIndent: '24px', margin: '8px 0' }}>
-                இவ்வாணை 9வது பத்தியில் குறிப்பிட்டிருக்கும் விதிகளில் கூறப்பட்டிருப்பின் நிபந்தனைக்கு அனைத்திற்கும் நிறைவு செய்ய சான்று அளிக்கப்படுகிறது.
-              </p>
-
-              <div style={{ fontWeight: 900, textDecoration: 'underline', marginBottom: '4px' }}>சான்றுகள் :</div>
-              <ol style={{ margin: '0 0 14px 18px', padding: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <li>{form.subscriberName}, {form.designation}, {form.officeName}, {form.districtName} என்பவருக்கு கடந்த ஆறு மாதங்களில் தற்காலிக முன்பணம் வழங்கப்படவில்லை.</li>
-                <li>கடந்த ஓராண்டில் பகுதி இறுதித் தொகை பெறவோ அல்லது தற்காலிக முன்பணத்தை பகுதி இறுதிப் பணமாக மாற்றவில்லை என சான்றளிக்கப்படுகிறது.</li>
-                <li>சந்தாதாரர் பகுதி இறுதித் தொகை வழங்கப்பட்ட ஒருமாத காலத்திற்குள் எந்த காரணத்திற்காக பகுதி இறுதித் தொகை வழங்கப்பட்டதோ அந்த காரணத்திற்காகத்தான் பணம் உபயோகப்படுத்தப்பட்டது என்ற சான்றினை (இரு நகல்கள்) சமர்ப்பிக்க வேண்டும். இச்சான்றினை சமர்ப்பிக்கத் தவறினால் பகுதி இறுதிப் பணமாக வழங்கப்பட்ட தொகை முழுவதும் வட்டியுடன் சேர்த்து அன்னாரிடமிருந்து வசூலிக்கப்படும் என்பதையும் அறிவிக்கலாகிறது.</li>
-                <li>{form.agSlipPeriod} ஆம் ஆண்டு கணக்கு சீட்டு இத்துடன் திருப்பி அனுப்பப்படுகிறது.</li>
-              </ol>
-
-              <div style={{ textAlign: 'right', fontWeight: 900, marginTop: '14px', marginBottom: '12px' }}>
-                நலப்பணிகள் இணை இயக்குநர்,<br />{form.districtName}
-              </div>
-
-              <div style={{ fontSize: '0.8rem' }}>
-                <div style={{ fontWeight: 800 }}>பெறுநர்,</div>
-                <div style={{ marginLeft: '12px', marginBottom: '8px' }}>
-                  {form.subscriberName}, {form.designation}, {form.officeName}, {form.districtName} (முதன்மை குடிமை மருத்துவ அலுவலர் மூலமாக)<br />
-                  {form.agSlipPeriod} ஆம் ஆண்டு கணக்கு சீட்டு முந்தைய ஒப்பளிப்பு ஆணையுடன்
-                </div>
-                <div>நகல் – முதன்மை குடிமை மருத்துவ அலுவலர், {form.officeName}</div>
-                <div>நகல் – பட்டியலுக்கு</div>
-                <div>நகல் – சார் கருவூல அலுவலர், {form.treasuryName}</div>
-                <div>நகல் – மாநில கணக்காயர், சென்னை – 18</div>
-              </div>
+          {/* PAGE 4 */}
+          <div className="gpf-a4-page" style={{ backgroundColor: '#ffffff', border: '1.5px solid #94a3b8', borderRadius: '8px', padding: '24px 28px', color: '#000000', fontSize: '0.82rem', lineHeight: 1.5, boxShadow: '0 4px 14px rgba(15,23,42,0.08)' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '10px' }}>
+              <tbody>
+                <tr><td style={{ width: '28px', padding: '4px 2px', fontWeight: 700 }}>13.</td><td style={{ width: '58%', padding: '4px 6px' }}>உரிய அலுவலரால் ஒப்பளிப்பு வழங்கப்படுகிறதா ?</td><td style={{ width: '16px' }}>:</td><td style={{ fontWeight: 700 }}>ஆம்</td></tr>
+                <tr><td style={{ padding: '4px 2px', fontWeight: 700 }}>14.</td><td style={{ padding: '4px 6px' }}>அதிகாரம் வழங்கப்பட வேண்டிய அலுவலர்</td><td>:</td><td style={{ fontWeight: 700 }}>முதன்மை குடிமை மருத்துவ அலுவலர், {employee.officeName}</td></tr>
+                <tr><td style={{ padding: '4px 2px', fontWeight: 700 }}>15.</td><td style={{ padding: '4px 6px' }}>பணம் பெறப்பட வேண்டிய கருவூலம்</td><td>:</td><td style={{ fontWeight: 700 }}>{orderMeta.treasuryName}</td></tr>
+              </tbody>
+            </table>
+            <div style={{ fontWeight: 900, textDecoration: 'underline', marginBottom: '4px' }}>சான்றுகள் :</div>
+            <ol style={{ margin: '0 0 14px 18px', padding: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <li>{employee.employeeName}, {employee.designation}, {employee.officeName} என்பவருக்கு கடந்த ஆறு மாதங்களில் தற்காலிக முன்பணம் வழங்கப்படவில்லை.</li>
+              <li>கடந்த ஓராண்டில் பகுதி இறுதித் தொகை பெறவோ அல்லது தற்காலிக முன்பணத்தை பகுதி இறுதிப் பணமாக மாற்றவில்லை என சான்றளிக்கப்படுகிறது.</li>
+              <li>சந்தாதாரர் தொகை வழங்கப்பட்ட ஒருமாத காலத்திற்குள் உபயோகச் சான்றினை (இரு நகல்கள்) சமர்ப்பிக்க வேண்டும்.</li>
+              <li>{latestSlipPeriod} ஆம் ஆண்டு கணக்கு சீட்டு இத்துடன் திருப்பி அனுப்பப்படுகிறது.</li>
+            </ol>
+            <div style={{ textAlign: 'right', fontWeight: 900, marginTop: '14px', marginBottom: '12px' }}>
+              நலப்பணிகள் இணை இயக்குநர்,<br />{employee.districtName}
+            </div>
+            <div style={{ fontSize: '0.8rem' }}>
+              <div style={{ fontWeight: 800 }}>பெறுநர்: {employee.employeeName}, {employee.designation}, {employee.officeName}</div>
+              <div>நகல் – முதன்மை குடிமை மருத்துவ அலுவலர், {employee.officeName} | பட்டியலுக்கு | சார் கருவூல அலுவலர் | மாநில கணக்காயர், சென்னை – 18</div>
             </div>
           </div>
         </div>

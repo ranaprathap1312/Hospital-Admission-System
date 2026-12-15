@@ -7723,6 +7723,160 @@ export default async function handler(req, res) {
       return res.status(405).json({ error: 'Method not allowed' });
     }
 
+    // ---------------------------------------------------------
+    // 22. GPF PART FINAL & TEMPORARY ADVANCE (PERSISTENT DB)
+    // ---------------------------------------------------------
+    if (route === 'gpf-applications' || req.query.route === 'gpf-applications') {
+      await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_employee (id BIGSERIAL PRIMARY KEY, gpf_account_no VARCHAR(80) UNIQUE NOT NULL, employee_name VARCHAR(255) NOT NULL, designation VARCHAR(255) DEFAULT '', office_name VARCHAR(255) DEFAULT '', dob VARCHAR(32) DEFAULT '', date_of_appointment VARCHAR(32) DEFAULT '', date_of_retirement VARCHAR(64) DEFAULT '', created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP);`);
+      await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_account (id BIGSERIAL PRIMARY KEY, gpf_account_no VARCHAR(80) UNIQUE NOT NULL, basic_pay NUMERIC(14,2) DEFAULT 0, updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP);`);
+      await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_account_slip (id BIGSERIAL PRIMARY KEY, application_id BIGINT NOT NULL, slip_year VARCHAR(32) DEFAULT '', from_date VARCHAR(32) DEFAULT '', to_date VARCHAR(32) DEFAULT '', slip_amount NUMERIC(14,2) DEFAULT 0);`);
+      await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_monthly_subscription (id BIGSERIAL PRIMARY KEY, application_id BIGINT NOT NULL, slip_year VARCHAR(32) DEFAULT '', month_name VARCHAR(32) DEFAULT '', year_num INTEGER DEFAULT 0, subscription_amount NUMERIC(14,2) DEFAULT 0, refund_amount NUMERIC(14,2) DEFAULT 0);`);
+      await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_withdrawal (id BIGSERIAL PRIMARY KEY, application_id BIGINT NOT NULL, withdrawal_date VARCHAR(32) DEFAULT '', month_name VARCHAR(32) DEFAULT '', year_num INTEGER DEFAULT 0, reference_no VARCHAR(120) DEFAULT '', withdrawal_amount NUMERIC(14,2) DEFAULT 0);`);
+      await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_calculation (id BIGSERIAL PRIMARY KEY, application_id BIGINT UNIQUE NOT NULL, calc_json TEXT DEFAULT '{}', updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP);`);
+      await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_application (id BIGSERIAL PRIMARY KEY, application_type VARCHAR(64) NOT NULL DEFAULT 'PART_FINAL', gpf_account_no VARCHAR(80) NOT NULL, employee_name VARCHAR(255) NOT NULL, reference_no VARCHAR(120) DEFAULT '', rule_applied VARCHAR(120) DEFAULT '', percentage_selected INTEGER DEFAULT 75, calculated_amount NUMERIC(14,2) DEFAULT 0, rounded_amount NUMERIC(14,2) DEFAULT 0, payload_json TEXT NOT NULL DEFAULT '{}', created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP);`);
+      await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_pdf_records (id BIGSERIAL PRIMARY KEY, application_id BIGINT NOT NULL, proc_no VARCHAR(120) DEFAULT '', proc_date VARCHAR(32) DEFAULT '', generated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP);`);
+
+      if (req.method === 'GET') {
+        const resApps = await db.query(`SELECT * FROM gpf_application ORDER BY updated_at DESC, id DESC LIMIT 100`);
+        const applications = (resApps.rows || []).map((r) => {
+          let payload = {};
+          try { payload = JSON.parse(r.payload_json || '{}'); } catch {}
+          return {
+            id: Number(r.id),
+            applicationType: r.application_type,
+            gpfAccountNo: r.gpf_account_no,
+            employeeName: r.employee_name,
+            referenceNo: r.reference_no,
+            ruleApplied: r.rule_applied,
+            percentageSelected: Number(r.percentage_selected) || 75,
+            calculatedAmount: Number(r.calculated_amount) || 0,
+            roundedAmount: Number(r.rounded_amount) || 0,
+            payload,
+            createdAt: r.created_at,
+            updatedAt: r.updated_at,
+          };
+        });
+        return res.status(200).json({ success: true, applications });
+      }
+
+      if (req.method === 'POST') {
+        const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+        const emp = body.employee || {};
+        const calc = body.calculation || {};
+        const gpfAccountNo = String(emp.gpfAccountNo || body.gpfAccountNo || '').trim();
+        const employeeName = String(emp.employeeName || body.employeeName || '').trim();
+        if (!gpfAccountNo || !employeeName) {
+          return res.status(400).json({ success: false, error: 'Employee Name and GPF Account Number are required.' });
+        }
+
+        await db.query(
+          `INSERT INTO gpf_employee (gpf_account_no, employee_name, designation, office_name, dob, date_of_appointment, date_of_retirement, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+           ON CONFLICT (gpf_account_no) DO UPDATE
+           SET employee_name = EXCLUDED.employee_name, designation = EXCLUDED.designation, office_name = EXCLUDED.office_name,
+               dob = EXCLUDED.dob, date_of_appointment = EXCLUDED.date_of_appointment, date_of_retirement = EXCLUDED.date_of_retirement, updated_at = NOW()`,
+          [gpfAccountNo, employeeName, String(emp.designation || ''), String(emp.officeName || ''), String(emp.dob || ''), String(emp.dateOfAppointment || ''), String(emp.dateOfRetirement || '')]
+        );
+        await db.query(
+          `INSERT INTO gpf_account (gpf_account_no, basic_pay, updated_at)
+           VALUES ($1,$2,NOW())
+           ON CONFLICT (gpf_account_no) DO UPDATE SET basic_pay = EXCLUDED.basic_pay, updated_at = NOW()`,
+          [gpfAccountNo, Number(emp.basicPay) || 0]
+        );
+
+        const appId = Number(body.id) || 0;
+        let savedRow = null;
+        if (appId > 0) {
+          const upd = await db.query(
+            `UPDATE gpf_application
+             SET application_type = $2, gpf_account_no = $3, employee_name = $4, reference_no = $5,
+                 rule_applied = $6, percentage_selected = $7, calculated_amount = $8, rounded_amount = $9,
+                 payload_json = $10, updated_at = NOW()
+             WHERE id = $1 RETURNING *`,
+            [
+              appId,
+              String(body.applicationType || 'PART_FINAL'),
+              gpfAccountNo,
+              employeeName,
+              String(emp.referenceNo || ''),
+              String(calc.ruleApplied || ''),
+              Number(calc.selectedPercentage) || 75,
+              Number(calc.calculatedAmount) || 0,
+              Number(calc.roundedAmount) || 0,
+              JSON.stringify(body),
+            ]
+          );
+          savedRow = upd.rows[0] || null;
+        }
+        if (!savedRow) {
+          const ins = await db.query(
+            `INSERT INTO gpf_application (application_type, gpf_account_no, employee_name, reference_no, rule_applied, percentage_selected, calculated_amount, rounded_amount, payload_json, created_at, updated_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW(),NOW()) RETURNING *`,
+            [
+              String(body.applicationType || 'PART_FINAL'),
+              gpfAccountNo,
+              employeeName,
+              String(emp.referenceNo || ''),
+              String(calc.ruleApplied || ''),
+              Number(calc.selectedPercentage) || 75,
+              Number(calc.calculatedAmount) || 0,
+              Number(calc.roundedAmount) || 0,
+              JSON.stringify(body),
+            ]
+          );
+          savedRow = ins.rows[0];
+        }
+
+        const finalAppId = Number(savedRow.id);
+        await db.query(`DELETE FROM gpf_account_slip WHERE application_id = $1`, [finalAppId]);
+        for (const s of Array.isArray(body.slips) ? body.slips : []) {
+          await db.query(
+            `INSERT INTO gpf_account_slip (application_id, slip_year, from_date, to_date, slip_amount) VALUES ($1,$2,$3,$4,$5)`,
+            [finalAppId, String(s.slipYear || ''), String(s.fromDate || ''), String(s.toDate || ''), Number(s.slipAmount) || 0]
+          );
+        }
+        await db.query(`DELETE FROM gpf_monthly_subscription WHERE application_id = $1`, [finalAppId]);
+        for (const m of Array.isArray(body.subscriptions) ? body.subscriptions : []) {
+          await db.query(
+            `INSERT INTO gpf_monthly_subscription (application_id, slip_year, month_name, year_num, subscription_amount, refund_amount) VALUES ($1,$2,$3,$4,$5,$6)`,
+            [finalAppId, String(m.slipYear || ''), String(m.month || ''), Number(m.year) || 0, Number(m.subscription) || 0, Number(m.refund) || 0]
+          );
+        }
+        await db.query(`DELETE FROM gpf_withdrawal WHERE application_id = $1`, [finalAppId]);
+        for (const w of Array.isArray(body.withdrawals) ? body.withdrawals : []) {
+          await db.query(
+            `INSERT INTO gpf_withdrawal (application_id, withdrawal_date, month_name, year_num, reference_no, withdrawal_amount) VALUES ($1,$2,$3,$4,$5,$6)`,
+            [finalAppId, String(w.withdrawalDate || ''), String(w.month || ''), Number(w.year) || 0, String(w.referenceNo || ''), Number(w.amount) || 0]
+          );
+        }
+        await db.query(
+          `INSERT INTO gpf_calculation (application_id, calc_json, updated_at) VALUES ($1,$2,NOW())
+           ON CONFLICT (application_id) DO UPDATE SET calc_json = EXCLUDED.calc_json, updated_at = NOW()`,
+          [finalAppId, JSON.stringify(calc)]
+        );
+        await db.query(
+          `INSERT INTO gpf_pdf_records (application_id, proc_no, proc_date) VALUES ($1,$2,$3)`,
+          [finalAppId, String(body.orderForm?.procNo || emp.referenceNo || ''), String(body.orderForm?.procDate || '')]
+        );
+
+        return res.status(200).json({ success: true, id: finalAppId, application: savedRow });
+      }
+
+      if (req.method === 'DELETE') {
+        const id = Number(req.query.id || (req.body && req.body.id));
+        if (!id) return res.status(400).json({ success: false, error: 'Application ID is required.' });
+        await db.query(`DELETE FROM gpf_account_slip WHERE application_id = $1`, [id]);
+        await db.query(`DELETE FROM gpf_monthly_subscription WHERE application_id = $1`, [id]);
+        await db.query(`DELETE FROM gpf_withdrawal WHERE application_id = $1`, [id]);
+        await db.query(`DELETE FROM gpf_calculation WHERE application_id = $1`, [id]);
+        await db.query(`DELETE FROM gpf_pdf_records WHERE application_id = $1`, [id]);
+        await db.query(`DELETE FROM gpf_application WHERE id = $1`, [id]);
+        return res.status(200).json({ success: true, deletedId: id });
+      }
+
+      return res.status(405).json({ error: 'Method not allowed' });
+    }
+
     return res.status(404).json({ error: `Unknown route: ${route}` });
   } catch (err) {
     console.error('tenders-sql error:', err);
