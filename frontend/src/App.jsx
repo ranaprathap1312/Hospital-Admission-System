@@ -519,16 +519,10 @@ function AppLayout() {
             </ProtectedRoute>
           } />
           
-          <Route path="/accounts-login" element={
-            <PublicRoute tokenKey="accountsToken" loginRedirect="/accounts">
-              <AccountsLoginPage />
-            </PublicRoute>
-          } />
+          <Route path="/accounts-login" element={<Navigate to="/accounts" replace />} />
           <Route path="/accounts-register" element={<AccountsRegisterPage />} />
           <Route path="/accounts/*" element={
-            <AccountsProtectedRoute>
-              <ErrorBoundary><AccountsDashboard /></ErrorBoundary>
-            </AccountsProtectedRoute>
+            <ErrorBoundary><AccountsDashboard /></ErrorBoundary>
           } />
           <Route path="/tally-dashboard" element={<CashBalanceTallyDashboard />} />
           <Route path="/cash-balance-tally" element={<CashBalanceTallyDashboard />} />

@@ -79,7 +79,7 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
   const handleLogout = () => {
     localStorage.removeItem('accountsToken');
     localStorage.removeItem('accountsName');
-    navigate('/accounts-login');
+    navigate('/departments');
   };
 
   const renderMainContent = () => {

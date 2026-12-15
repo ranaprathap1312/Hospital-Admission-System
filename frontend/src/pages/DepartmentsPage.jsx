@@ -311,13 +311,13 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
           <div className="dept-section">
             <h2 className="dept-section-title">3. BILLING &amp; ACCOUNTS</h2>
             <div className="dept-grid dept-grid-3">
-              <div className="dept-item-card" onClick={() => navigate('/accounts-login')}>
+              <div className="dept-item-card" onClick={() => navigate('/accounts')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#f1f5f9', color: '#475569' }}>
                   <Calculator size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Accounts</h3>
-                  <p className="dept-item-subtitle">Accounts Section</p>
+                  <h3 className="dept-item-title">Accounts (GPF)</h3>
+                  <p className="dept-item-subtitle">Accounts &amp; GPF Section</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
