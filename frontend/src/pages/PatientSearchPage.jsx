@@ -420,16 +420,22 @@ const PatientSearchPage = () => {
       const maxLinesOnePage = Math.max(1, Math.floor((availBodyHWithFooter - 6) / lineHeightMm));
 
       const drawFooter = (fY) => {
+        const footerTop = fY - 3;
+        const footerBottom = pageH - bottomY;
         pdf.setDrawColor(0, 0, 0);
-        pdf.setLineWidth(0.3);
-        pdf.line(marginX, fY - 3, pageW - marginX, fY - 3);
+        pdf.setLineWidth(0.35);
+        pdf.line(marginX - 2, footerTop, pageW - marginX + 2, footerTop);
+        pdf.line(pageW / 2, footerTop, pageW / 2, footerBottom);
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(9);
+        pdf.setFontSize(9.5);
         pdf.setTextColor(0, 0, 0);
-        pdf.text('Prepared By / Staff Nurse', marginX + 2, fY + 1);
-        pdf.text('Medical Officer / Duty Doctor', pageW - marginX - 2, fY + 1, { align: 'right' });
+        pdf.text('Prepared By / Staff Nurse', marginX + 2, footerTop + 4.5);
+        pdf.text('Medical Officer / Duty Doctor', pageW - marginX - 2, footerTop + 4.5, { align: 'right' });
         pdf.setFontSize(8.5);
-        pdf.text('Medical Records Section, GH Virudhachalam', marginX + 2, fY + 5.2);
+        pdf.text('Medical Records Section, GH Virudhachalam', marginX + 2, footerTop + 9);
+        pdf.setLineWidth(0.35);
+        pdf.line(marginX + 2, footerBottom - 2.5, pageW / 2 - 6, footerBottom - 2.5);
+        pdf.line(pageW / 2 + 6, footerBottom - 2.5, pageW - marginX - 2, footerBottom - 2.5);
       };
 
       pdf.setDrawColor(0, 0, 0);
@@ -439,51 +445,47 @@ const PatientSearchPage = () => {
       pdf.setFontSize(9.5);
       pdf.text('CLINICAL SUMMARY & MEDICINE PRESCRIPTION', marginX + 2.5, y + 4.7);
       const summaryBodyY = y + 6.8;
+      const footerTopY = pageH - bottomY - 15;
+      const page1BodyH = Math.max(30, footerTopY - 3 - summaryBodyY);
+      const maxLinesP1 = Math.max(1, Math.floor((page1BodyH - 6) / lineHeightMm));
 
-      if (allLines.length <= maxLinesOnePage) {
-        const naturalBodyH = availBodyHWithFooter;
-        pdf.setFillColor(255, 255, 255);
-        pdf.rect(marginX, summaryBodyY, contentW, naturalBodyH, 'FD');
-        pdf.setFontSize(fontSize);
-        pdf.text(allLines, marginX + 3, summaryBodyY + 5.2);
-        drawFooter(pageH - bottomY - 11);
-      } else {
-        const availBodyHP1Full = Math.max(30, pageH - bottomY - 7 - summaryBodyY);
-        const maxLinesP1 = Math.max(1, Math.floor((availBodyHP1Full - 5) / lineHeightMm));
-        const p1Lines = allLines.slice(0, maxLinesP1);
-        const p2Lines = allLines.slice(maxLinesP1);
+      pdf.setFillColor(255, 255, 255);
+      pdf.rect(marginX, summaryBodyY, contentW, page1BodyH, 'FD');
+      pdf.setFontSize(fontSize);
+      pdf.text(allLines.slice(0, maxLinesP1), marginX + 3, summaryBodyY + 5.2);
+      drawFooter(footerTopY + 1);
 
-        const p1BoxH = availBodyHP1Full;
-        pdf.setFillColor(255, 255, 255);
-        pdf.rect(marginX, summaryBodyY, contentW, p1BoxH, 'FD');
-        pdf.setFontSize(fontSize);
-        pdf.text(p1Lines, marginX + 3, summaryBodyY + 5.2);
-        pdf.setFontSize(8.5);
-        pdf.text('Continued on Page 2...', pageW - marginX - 2, pageH - bottomY - 2, { align: 'right' });
-
+      let remaining = allLines.slice(maxLinesP1);
+      let pageNum = 2;
+      const totalPagesEst = 1 + Math.max(0, Math.ceil(remaining.length / Math.max(1, Math.floor((pageH - topY - bottomY - 40) / lineHeightMm))));
+      while (remaining.length > 0) {
         pdf.addPage();
-        let y2 = topY + 5;
+        let yN = topY + 5;
         pdf.rect(marginX - 2, topY, contentW + 4, pageH - topY - bottomY);
         pdf.setFontSize(12);
-        pdf.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM — DISCHARGE SUMMARY (PAGE 2 OF 2)', pageW / 2, y2, { align: 'center' });
-        y2 += 4.5;
+        pdf.text(`GOVERNMENT HOSPITAL, VIRUDHACHALAM — DISCHARGE SUMMARY (PAGE ${pageNum} OF ${totalPagesEst})`, pageW / 2, yN, { align: 'center' });
+        yN += 4.5;
         pdf.setFontSize(9.5);
-        pdf.text(`IP No: ${ipDisplay}   |   Patient: ${nameDisplay}`, marginX + 2, y2);
-        y2 += 3;
-        pdf.line(marginX, y2, pageW - marginX, y2);
-        y2 += 4;
+        pdf.text(`IP No: ${ipDisplay}   |   Patient: ${nameDisplay}`, marginX + 2, yN);
+        yN += 3;
+        pdf.line(marginX, yN, pageW - marginX, yN);
+        yN += 4;
         pdf.setFillColor(239, 246, 255);
-        pdf.rect(marginX, y2, contentW, 6.8, 'FD');
-        pdf.text('CLINICAL SUMMARY & MEDICINE PRESCRIPTION (Continued)', marginX + 2.5, y2 + 4.7);
+        pdf.rect(marginX, yN, contentW, 6.8, 'FD');
+        pdf.text('CLINICAL SUMMARY & MEDICINE PRESCRIPTION (Continued)', marginX + 2.5, yN + 4.7);
 
-        const p2BodyY = y2 + 6.8;
-        const p2AvailH = Math.max(30, pageH - bottomY - footerReserve - p2BodyY);
-        const p2BoxH = Math.max(24, Math.min(p2AvailH, p2Lines.length * lineHeightMm + 7));
+        const bodyYN = yN + 6.8;
+        const availHN = Math.max(30, footerTopY - 3 - bodyYN);
+        const maxLinesN = Math.max(1, Math.floor((availHN - 6) / lineHeightMm));
+        const chunk = remaining.slice(0, maxLinesN);
+        remaining = remaining.slice(maxLinesN);
+
         pdf.setFillColor(255, 255, 255);
-        pdf.rect(marginX, p2BodyY, contentW, p2BoxH, 'FD');
+        pdf.rect(marginX, bodyYN, contentW, availHN, 'FD');
         pdf.setFontSize(fontSize);
-        pdf.text(p2Lines, marginX + 3, p2BodyY + 5.2);
-        drawFooter(pageH - bottomY - 11);
+        pdf.text(chunk, marginX + 3, bodyYN + 5.2);
+        drawFooter(footerTopY + 1);
+        pageNum += 1;
       }
 
       const fileName = `${String(ipDisplay).replace(/[^A-Za-z0-9_-]/g, '_')}_Discharge_Summary.pdf`;
@@ -1974,22 +1976,21 @@ const PatientSearchPage = () => {
                           </div>
                         </div>
 
-                        {!disPage2Text ? (
-                          <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', paddingTop: '10px', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: 800 }}>
+                        <div style={{ marginTop: 'auto', display: 'grid', gridTemplateColumns: '1fr 1fr', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: 800 }}>
+                          <div style={{ padding: '8px 10px 6px', borderRight: '1.5px solid #000000', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minHeight: '52px' }}>
                             <div>
                               <div style={{ fontWeight: 900 }}>Prepared By / Staff Nurse</div>
                               <div style={{ fontSize: '11.5px' }}>Medical Records Section, GH Virudhachalam</div>
                             </div>
-                            <div style={{ textAlign: 'right' }}>
+                            <div style={{ borderBottom: '1.5px solid #000000', marginTop: '16px', width: '88%' }} />
+                          </div>
+                          <div style={{ padding: '8px 10px 6px', textAlign: 'right', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignItems: 'flex-end', minHeight: '52px' }}>
+                            <div>
                               <div style={{ fontWeight: 900 }}>Medical Officer / Duty Doctor</div>
-                              <div style={{ fontSize: '11.5px' }}>GH Virudhachalam</div>
                             </div>
+                            <div style={{ borderBottom: '1.5px solid #000000', marginTop: '16px', width: '88%' }} />
                           </div>
-                        ) : (
-                          <div style={{ textAlign: 'right', fontSize: '11.5px', fontWeight: 800 }}>
-                            Continued on Page 2...
-                          </div>
-                        )}
+                        </div>
                       </div>
 
                       {/* PAGE 2 (A4) - Shown when Clinical Summary overflows Page 1 */}
