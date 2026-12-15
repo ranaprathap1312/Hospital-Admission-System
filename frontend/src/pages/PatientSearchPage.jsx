@@ -163,15 +163,23 @@ const PatientSearchPage = () => {
   };
 
   const handleOpenDisSummaryView = async (patientData) => {
+    if (disSummaryViewModal.open && disSummaryViewModal.loading) return;
     const ip = String(patientData?.patientId || '').trim();
     if (!ip) {
       showToast('Patient IP Number not found.');
       return;
     }
+
+    // Step 1: Immediately close parent Patient Case Sheet Details Modal & any other modal
+    const patientSnapshot = { ...patientData };
+    setDischargePopupForm(null);
+    setSelectedPatient(null);
+
+    // Step 2: Open Discharge Summary View Modal cleanly in the foreground
     setDisSummaryViewModal({
       open: true,
       loading: true,
-      patient: patientData,
+      patient: patientSnapshot,
       report: null,
       error: ''
     });
@@ -1648,7 +1656,10 @@ const PatientSearchPage = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleOpenDisSummaryView(dischargePopupForm)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleOpenDisSummaryView(dischargePopupForm);
+                  }}
                   style={{
                     backgroundColor: '#1d4ed8',
                     color: '#ffffff',
@@ -1692,7 +1703,7 @@ const PatientSearchPage = () => {
         const summaryText = String(r.clinicalSummary || p.summary || '').trim();
 
         return (
-          <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.72)', backdropFilter: 'blur(4px)', zIndex: 10075, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.78)', backdropFilter: 'blur(4px)', zIndex: 100999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
             <style>{`
               @page { size: A4 portrait; margin: 5mm; }
               @media print {
@@ -1843,6 +1854,33 @@ const PatientSearchPage = () => {
                     </div>
                   </div>
                 )}
+              </div>
+
+              {/* Bottom Footer Bar: Print, Download PDF, Close */}
+              <div style={{ padding: '0.85rem 1.25rem', backgroundColor: '#ffffff', borderTop: '1.5px solid #cbd5e1', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={disSummaryViewModal.loading}
+                  onClick={() => window.print()}
+                  style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.6rem 1.6rem', fontSize: '0.94rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Printer size={16} /> Print
+                </button>
+                <button
+                  type="button"
+                  disabled={disSummaryViewModal.loading || downloadingDisPdf}
+                  onClick={handleDownloadDisSummaryPdf}
+                  style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.6rem 1.6rem', fontSize: '0.94rem', fontWeight: 900, cursor: downloadingDisPdf ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Download size={16} /> {downloadingDisPdf ? 'Downloading...' : 'Download PDF'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDisSummaryViewModal({ open: false, loading: false, patient: null, report: null, error: '' })}
+                  style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.6rem 1.6rem', fontSize: '0.94rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <X size={16} /> Close
+                </button>
               </div>
             </div>
           </div>
