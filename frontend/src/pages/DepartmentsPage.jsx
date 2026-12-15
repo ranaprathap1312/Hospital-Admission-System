@@ -310,14 +310,25 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
           {/* Section 3: Billing & Accounts */}
           <div className="dept-section">
             <h2 className="dept-section-title">3. BILLING &amp; ACCOUNTS</h2>
-            <div className="dept-grid dept-grid-3">
+            <div className="dept-grid dept-grid-4">
               <div className="dept-item-card" onClick={() => navigate('/accounts')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#f1f5f9', color: '#475569' }}>
                   <Calculator size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Accounts (GPF)</h3>
-                  <p className="dept-item-subtitle">Accounts &amp; GPF Section</p>
+                  <h3 className="dept-item-title">Accounts &amp; Audit</h3>
+                  <p className="dept-item-subtitle">Accounts Section</p>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
+
+              <div className="dept-item-card" onClick={() => navigate('/gpf')} style={{ border: '2px solid #9333ea' }}>
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#f3e8ff', color: '#7e22ce' }}>
+                  <FileSpreadsheet size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title" style={{ color: '#6b21a8' }}>GPF</h3>
+                  <p className="dept-item-subtitle">Part Final / Temporary Advance (Auto Fill PDF)</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>

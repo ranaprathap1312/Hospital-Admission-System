@@ -34,7 +34,6 @@ import BankStatementLetterView from './BankStatementLetterView';
 import MonthlyAbstractDailyView from './MonthlyAbstractDailyView';
 import ListBoxReportView from './ListBoxReportView';
 import DbBackupView from './DbBackupView';
-import GpfPartFinalView from './GpfPartFinalView';
 import './AccountsDashboard.css';
 
 const ACCOUNTS_MANAGEMENT_TABS = [
@@ -130,8 +129,6 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
       case 'Database Backup':
       case 'DB Backup':
         return <DbBackupView />;
-      case 'GPF':
-        return <GpfPartFinalView />;
       default:
         if (ACCOUNTS_MANAGEMENT_TABS.includes(activeTab)) {
           return <CashBookMasterFilter initialLedger={activeTab} key={activeTab} />;
@@ -158,15 +155,6 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
             onClick={(e) => { e.preventDefault(); setActiveTab('Cash Book'); }}
           >
             <Book size={20} /> Cash Book (Home)
-          </a>
-
-          <a 
-            href="#" 
-            className={`nav-item ${activeTab === 'GPF' ? 'active' : ''}`} 
-            onClick={(e) => { e.preventDefault(); setActiveTab('GPF'); }}
-            style={{ backgroundColor: activeTab === 'GPF' ? '#1d4ed8' : '#eff6ff', color: activeTab === 'GPF' ? '#ffffff' : '#1e3a8a', fontWeight: 800, margin: '4px 8px', borderRadius: '8px' }}
-          >
-            <FileDigit size={20} /> GPF (Part Final &amp; Loan)
           </a>
 
           <div className="nav-section">TRANSACTIONS</div>

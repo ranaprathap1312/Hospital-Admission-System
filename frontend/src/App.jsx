@@ -6,6 +6,7 @@ import RegisterPage from './pages/RegisterPage';
 import OfficialLoginPage from './pages/OfficialLoginPage';
 import OfficialDashboard from './pages/OfficialDashboard';
 import AccountsDashboard from './pages/accounts/AccountsDashboard';
+import GpfPartFinalView from './pages/accounts/GpfPartFinalView';
 import ErrorBoundary from './components/ErrorBoundary';
 import AccountsLoginPage from './pages/AccountsLoginPage';
 import AccountsRegisterPage from './pages/AccountsRegisterPage';
@@ -528,7 +529,23 @@ function AppLayout() {
           <Route path="/cash-balance-tally" element={<CashBalanceTallyDashboard />} />
           <Route path="/accounts-map" element={<AccountsDashboard initialTab="Plan Map" />} />
           <Route path="/plan-map" element={<AccountsDashboard initialTab="Plan Map" />} />
-          <Route path="/gpf" element={<ErrorBoundary><AccountsDashboard initialTab="GPF" /></ErrorBoundary>} />
+          <Route path="/gpf" element={
+            <ErrorBoundary>
+              <div style={{ minHeight: '100vh', backgroundColor: '#f1f5f9', padding: '1rem 1.25rem' }}>
+                <div className="no-print" style={{ maxWidth: '1400px', margin: '0 auto 0.75rem auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <a href="/assistant-login" style={{ textDecoration: 'none', backgroundColor: '#ffffff', color: '#0f2d5c', border: '1.5px solid #cbd5e1', borderRadius: '8px', padding: '0.4rem 0.9rem', fontWeight: 800, fontSize: '0.82rem' }}>
+                    ← Back to Departments
+                  </a>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#475569' }}>
+                    Government Hospital, Virudhachalam • Direct GPF Dashboard (No Password Required)
+                  </span>
+                </div>
+                <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
+                  <GpfPartFinalView />
+                </div>
+              </div>
+            </ErrorBoundary>
+          } />
 
           {/* Petty Cash Temporary Advance (Due Sheet Register) */}
           <Route path="/cmchis-salary-login" element={<CmchisSalaryLoginPage />} />
