@@ -173,6 +173,7 @@ const GpfPartFinalView = () => {
     installments: 36,
   });
   const [orderMeta, setOrderMeta] = useState(DEFAULT_ORDER_META);
+  const [reportType, setReportType] = useState('PROCEEDINGS'); // 'PROCEEDINGS' | 'APPLICATION'
 
   const [savedApps, setSavedApps] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -184,9 +185,38 @@ const GpfPartFinalView = () => {
   const [auditToDate, setAuditToDate] = useState('');
   const [auditHistoryModal, setAuditHistoryModal] = useState({ open: false, appNo: '', rows: [] });
 
+  // Employee Master State
+  const [employeeMasterList, setEmployeeMasterList] = useState([]);
+  const [empSearchQuery, setEmpSearchQuery] = useState('');
+  const [empSearchResults, setEmpSearchResults] = useState([]);
+  const [selectedEmployeeKey, setSelectedEmployeeKey] = useState(''); // '' | 'OTHER' | gpfAccountNo
+  const [empLookupMsg, setEmpLookupMsg] = useState('');
+  const [savingEmployee, setSavingEmployee] = useState(false);
+  const [activeEmployeeId, setActiveEmployeeId] = useState('');
+
   const showToast = useCallback((msg) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(''), 3500);
+  }, []);
+
+  const fetchEmployeeMaster = useCallback(async () => {
+    try {
+      for (const ep of [
+        `/api/tenders-sql?route=gpf-employees`,
+        `${API_BASE_URL}/api/tenders-sql?route=gpf-employees`,
+      ]) {
+        try {
+          const res = await fetch(ep);
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.employees)) {
+              setEmployeeMasterList(data.employees);
+              return;
+            }
+          }
+        } catch {}
+      }
+    } catch {}
   }, []);
 
   const fetchSavedApplications = useCallback(async () => {
@@ -211,7 +241,8 @@ const GpfPartFinalView = () => {
 
   useEffect(() => {
     fetchSavedApplications();
-  }, [fetchSavedApplications]);
+    fetchEmployeeMaster();
+  }, [fetchSavedApplications, fetchEmployeeMaster]);
 
   // Auto-calculate Retirement Date whenever DOB or Appointment Date changes
   const retInfo = useMemo(
@@ -363,6 +394,7 @@ const GpfPartFinalView = () => {
         lastModifiedDate: data.lastModifiedDate || '',
       });
       await fetchSavedApplications();
+      await fetchEmployeeMaster();
       showToast(`Saved ${data.applicationNo || ''} & 4-Page PDF Ready ✓`);
       setActiveStage('PREVIEW');
     } catch (err) {
@@ -392,6 +424,166 @@ const GpfPartFinalView = () => {
     if (p.calculation?.selectedPercentage) setSelectedPercentage(p.calculation.selectedPercentage);
     setActiveStage(targetStage);
     showToast(`Loaded ${app.applicationNo || app.employeeName} ✓`);
+  };
+
+  const applyMasterEmployeeToForm = (emp) => {
+    if (!emp) return;
+    setActiveEmployeeId(emp.employeeId || '');
+    setSelectedEmployeeKey(emp.gpfAccountNo || '');
+    setEmpLookupMsg(emp.employeeId ? `Auto-Filled from Employee Master (${emp.employeeId})` : 'Auto-Filled from Employee Master');
+    setEmployee((prev) => ({
+      ...prev,
+      employeeName: emp.employeeName || '',
+      designation: emp.designation || '',
+      officeName: emp.officeName || prev.officeName || 'அரசு மருத்துவமனை, விருத்தாச்சலம்',
+      gpfAccountNo: emp.gpfAccountNo || '',
+      basicPay: Number(emp.basicPay) || 0,
+      dob: emp.dob || '',
+      dateOfAppointment: emp.dateOfAppointment || '',
+      dateOfRetirement: emp.dateOfRetirement || '',
+      referenceNo: emp.referenceNo || prev.referenceNo || '',
+    }));
+  };
+
+  const handleSelectEmployeeDropdown = (val) => {
+    setSelectedEmployeeKey(val);
+    if (val === 'OTHER') {
+      setActiveEmployeeId('');
+      setEmpLookupMsg('New Employee Entry Mode — Enter details and click Save Employee.');
+      setEmployee((prev) => ({
+        ...prev,
+        employeeName: '',
+        designation: '',
+        officeName: 'அரசு மருத்துவமனை, விருத்தாச்சலம்',
+        gpfAccountNo: '',
+        basicPay: 0,
+        dob: '',
+        dateOfAppointment: '',
+        dateOfRetirement: '',
+        referenceNo: '',
+        prevSanctionOrderNo: '—',
+        prevSanctionOrderDate: '',
+      }));
+      return;
+    }
+    const found = employeeMasterList.find((e) => e.gpfAccountNo === val);
+    if (found) applyMasterEmployeeToForm(found);
+  };
+
+  const handleSearchEmployees = async () => {
+    const q = empSearchQuery.trim();
+    if (!q) {
+      setEmpSearchResults(employeeMasterList);
+      setEmpLookupMsg(`Showing all ${employeeMasterList.length} saved employees.`);
+      return;
+    }
+    const ql = q.toLowerCase();
+    const localMatches = employeeMasterList.filter(
+      (e) =>
+        (e.employeeName || '').toLowerCase().includes(ql) ||
+        (e.gpfAccountNo || '').toLowerCase().includes(ql) ||
+        (e.employeeId || '').toLowerCase().includes(ql)
+    );
+    if (localMatches.length === 1) {
+      setEmpSearchResults(localMatches);
+      applyMasterEmployeeToForm(localMatches[0]);
+      return;
+    }
+    if (localMatches.length > 1) {
+      setEmpSearchResults(localMatches);
+      setEmpLookupMsg(`Found ${localMatches.length} matching employees. Select one below.`);
+      return;
+    }
+    setEmpSearchResults([]);
+    setEmpLookupMsg('No Employee Record Found. Please Select Other to Enter New Employee Details.');
+  };
+
+  const handleClearEmployeeSearch = () => {
+    setEmpSearchQuery('');
+    setEmpSearchResults([]);
+    setEmpLookupMsg('');
+  };
+
+  const handleGpfNumberLookup = async (gpfVal) => {
+    const clean = String(gpfVal || '').trim();
+    if (!clean || selectedEmployeeKey === 'OTHER') return;
+    const local = employeeMasterList.find((e) => e.gpfAccountNo.trim().toLowerCase() === clean.toLowerCase());
+    if (local) {
+      applyMasterEmployeeToForm(local);
+      return;
+    }
+    try {
+      for (const ep of [
+        `/api/tenders-sql?route=gpf-employees&gpfNumber=${encodeURIComponent(clean)}`,
+        `${API_BASE_URL}/api/tenders-sql?route=gpf-employees&gpfNumber=${encodeURIComponent(clean)}`,
+      ]) {
+        try {
+          const res = await fetch(ep);
+          if (res.ok) {
+            const data = await res.json();
+            if (data.found && data.employee) {
+              applyMasterEmployeeToForm(data.employee);
+              return;
+            }
+          }
+        } catch {}
+      }
+      setEmpLookupMsg('No Employee Record Found. Please Select Other to Enter New Employee Details.');
+    } catch {}
+  };
+
+  const handleSaveOrUpdateEmployee = async () => {
+    if (!employee.employeeName.trim() || !employee.gpfAccountNo.trim()) {
+      showToast('Employee Name and GPF Account Number are required.');
+      return;
+    }
+    setSavingEmployee(true);
+    try {
+      const payload = {
+        employeeName: employee.employeeName.trim(),
+        designation: employee.designation,
+        officeName: employee.officeName,
+        gpfAccountNo: employee.gpfAccountNo.trim(),
+        basicPay: Number(employee.basicPay) || 0,
+        dob: employee.dob,
+        dateOfAppointment: employee.dateOfAppointment,
+        dateOfRetirement: retInfo.retirementIso || employee.dateOfRetirement || '',
+        referenceNo: employee.referenceNo,
+      };
+      let res = null;
+      for (const ep of [
+        `/api/tenders-sql?route=gpf-employees`,
+        `${API_BASE_URL}/api/tenders-sql?route=gpf-employees`,
+      ]) {
+        try {
+          res = await fetch(ep, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (res.ok) break;
+        } catch {}
+      }
+      const data = res ? await res.json().catch(() => ({})) : {};
+      if (!res || !res.ok || !data?.success) {
+        showToast(data?.error || 'Failed to save employee master record.');
+        return;
+      }
+      await fetchEmployeeMaster();
+      if (data.employee) {
+        setActiveEmployeeId(data.employee.employeeId || '');
+        setSelectedEmployeeKey(data.employee.gpfAccountNo || '');
+      }
+      const msg = data.isUpdate
+        ? `Updated Employee Master (${data.employee?.employeeId || employee.gpfAccountNo}) ✓`
+        : `Saved New Employee to Master (${data.employee?.employeeId || employee.gpfAccountNo}) ✓`;
+      setEmpLookupMsg(msg);
+      showToast(msg);
+    } catch (err) {
+      showToast(err.message || 'Employee save failed.');
+    } finally {
+      setSavingEmployee(false);
+    }
   };
 
   const handleNewApplication = () => {
@@ -639,11 +831,109 @@ const GpfPartFinalView = () => {
             </div>
           </div>
 
-          {/* STEP 1: BASIC DETAILS + AUTO RETIREMENT */}
+          {/* STEP 1: EMPLOYEE MASTER SEARCH + DROPDOWN + BASIC DETAILS + AUTO RETIREMENT */}
           <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            <div style={{ fontWeight: 900, fontSize: '0.94rem', color: '#1e3a8a', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.35rem' }}>
-              1. GPF Basic Details – Input Form (Auto Retirement Calculation)
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.45rem' }}>
+              <div style={{ fontWeight: 900, fontSize: '0.94rem', color: '#1e3a8a' }}>
+                1. GPF Basic Details – Employee Master Search &amp; Auto-Fill (Auto Retirement Calculation)
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {activeEmployeeId && (
+                  <span style={{ backgroundColor: '#dbeafe', color: '#1e3a8a', padding: '3px 9px', borderRadius: '6px', fontSize: '0.76rem', fontWeight: 900 }}>
+                    Employee ID: {activeEmployeeId}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={savingEmployee}
+                  onClick={handleSaveOrUpdateEmployee}
+                  style={{ backgroundColor: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.4rem 0.9rem', fontWeight: 900, fontSize: '0.79rem', cursor: savingEmployee ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                >
+                  <Save size={14} /> {savingEmployee ? 'Saving...' : activeEmployeeId ? 'Update Employee Details' : 'Save Employee to Master'}
+                </button>
+              </div>
             </div>
+
+            {/* Search Employee + Saved Employee Dropdown + Other (New Employee Entry) */}
+            <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '10px', padding: '0.75rem', display: 'grid', gridTemplateColumns: '2fr auto auto 2fr', gap: '0.6rem', alignItems: 'end' }}>
+              <div>
+                <label style={labelStyle}>Search Employee Name / GPF Account Number</label>
+                <div style={{ position: 'relative' }}>
+                  <Search size={14} style={{ position: 'absolute', left: '8px', top: '10px', color: '#64748b' }} />
+                  <input
+                    type="text"
+                    placeholder="Type Employee Name or GPF Number..."
+                    value={empSearchQuery}
+                    onChange={(e) => setEmpSearchQuery(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleSearchEmployees(); }}
+                    style={{ ...inputStyle, paddingLeft: '28px' }}
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleSearchEmployees}
+                style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.48rem 0.9rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              >
+                <Search size={14} /> Search
+              </button>
+              <button
+                type="button"
+                onClick={handleClearEmployeeSearch}
+                style={{ backgroundColor: '#e2e8f0', color: '#0f172a', border: 'none', borderRadius: '6px', padding: '0.48rem 0.85rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              >
+                <RotateCcw size={14} /> Clear
+              </button>
+              <div>
+                <label style={labelStyle}>Saved Employee List ({employeeMasterList.length}) / Other – New Entry</label>
+                <select
+                  value={selectedEmployeeKey}
+                  onChange={(e) => handleSelectEmployeeDropdown(e.target.value)}
+                  style={{ ...inputStyle, fontWeight: 800, backgroundColor: selectedEmployeeKey === 'OTHER' ? '#fef9c3' : '#ffffff' }}
+                >
+                  <option value="">-- Select Saved Employee --</option>
+                  {employeeMasterList.map((emp) => (
+                    <option key={emp.gpfAccountNo} value={emp.gpfAccountNo}>
+                      {emp.employeeName} — {emp.gpfAccountNo} ({emp.employeeId || 'Saved'})
+                    </option>
+                  ))}
+                  <option value="OTHER">➕ Other – New Employee Entry</option>
+                </select>
+              </div>
+            </div>
+
+            {empSearchResults.length > 1 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#334155' }}>Matching Employees:</span>
+                {empSearchResults.map((emp) => (
+                  <button
+                    key={emp.gpfAccountNo}
+                    type="button"
+                    onClick={() => applyMasterEmployeeToForm(emp)}
+                    style={{ backgroundColor: '#eff6ff', color: '#1e3a8a', border: '1px solid #93c5fd', borderRadius: '6px', padding: '3px 9px', fontSize: '0.76rem', fontWeight: 800, cursor: 'pointer' }}
+                  >
+                    {emp.employeeName} ({emp.gpfAccountNo})
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {empLookupMsg && (
+              <div
+                style={{
+                  backgroundColor: empLookupMsg.includes('No Employee Record Found') ? '#fef2f2' : '#f0fdf4',
+                  border: `1px solid ${empLookupMsg.includes('No Employee Record Found') ? '#fca5a5' : '#86efac'}`,
+                  color: empLookupMsg.includes('No Employee Record Found') ? '#b91c1c' : '#166534',
+                  borderRadius: '7px',
+                  padding: '0.42rem 0.75rem',
+                  fontSize: '0.79rem',
+                  fontWeight: 800,
+                }}
+              >
+                {empLookupMsg}
+              </div>
+            )}
+
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.65rem' }}>
               <div>
                 <label style={labelStyle}>1. Employee Name *</label>
@@ -658,8 +948,14 @@ const GpfPartFinalView = () => {
                 <input type="text" value={employee.officeName} onChange={(e) => setEmployee((p) => ({ ...p, officeName: e.target.value }))} style={inputStyle} />
               </div>
               <div>
-                <label style={labelStyle}>4. GPF Account Number *</label>
-                <input type="text" value={employee.gpfAccountNo} onChange={(e) => setEmployee((p) => ({ ...p, gpfAccountNo: e.target.value }))} style={inputStyle} />
+                <label style={labelStyle}>4. GPF Account Number * (Auto-Lookup)</label>
+                <input
+                  type="text"
+                  value={employee.gpfAccountNo}
+                  onChange={(e) => setEmployee((p) => ({ ...p, gpfAccountNo: e.target.value }))}
+                  onBlur={(e) => handleGpfNumberLookup(e.target.value)}
+                  style={inputStyle}
+                />
               </div>
               <div>
                 <label style={labelStyle}>5. Basic Pay (₹) *</label>
@@ -972,34 +1268,114 @@ const GpfPartFinalView = () => {
         </div>
       )}
 
-      {/* PREVIEW / PRINT: ORIGINAL 4-PAGE OFFICIAL TAMIL ORDER */}
+      {/* PREVIEW / PRINT: REPORT 1 (PROCEEDINGS) & REPORT 2 (APPLICATION FORM) */}
       {activeStage === 'PREVIEW' && (
-        <div className="gpf-print-root" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '820px', margin: '0 auto', width: '100%' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '820px', margin: '0 auto', width: '100%' }}>
+          {/* Report Selector Bar */}
+          <div
+            className="no-print"
+            style={{
+              backgroundColor: '#ffffff',
+              border: '1.5px solid #93c5fd',
+              borderRadius: '10px',
+              padding: '0.7rem 1rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '0.6rem',
+              boxShadow: '0 2px 8px rgba(15,23,42,0.06)',
+            }}
+          >
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setReportType('PROCEEDINGS')}
+                style={{
+                  padding: '0.48rem 0.95rem',
+                  borderRadius: '8px',
+                  border: reportType === 'PROCEEDINGS' ? '2px solid #1d4ed8' : '1.5px solid #cbd5e1',
+                  backgroundColor: reportType === 'PROCEEDINGS' ? '#1d4ed8' : '#f8fafc',
+                  color: reportType === 'PROCEEDINGS' ? '#ffffff' : '#1e293b',
+                  fontWeight: 900,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Report 1 – ஒப்பளிப்பாணை (Proceedings / Sanction Order)
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportType('APPLICATION')}
+                style={{
+                  padding: '0.48rem 0.95rem',
+                  borderRadius: '8px',
+                  border: reportType === 'APPLICATION' ? '2px solid #15803d' : '1.5px solid #cbd5e1',
+                  backgroundColor: reportType === 'APPLICATION' ? '#15803d' : '#f8fafc',
+                  color: reportType === 'APPLICATION' ? '#ffffff' : '#1e293b',
+                  fontWeight: 900,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Report 2 – விண்ணப்பப் படிவம் (Application Form)
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              style={{
+                backgroundColor: '#0f2d5c',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '0.48rem 1rem',
+                fontWeight: 900,
+                fontSize: '0.82rem',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              <Printer size={15} /> Print / PDF ({reportType === 'PROCEEDINGS' ? 'Report 1' : 'Report 2'})
+            </button>
+          </div>
+
+          <div className="gpf-print-root" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', width: '100%' }}>
           {/* PAGE 1 */}
           <div className="gpf-a4-page" style={{ backgroundColor: '#ffffff', border: '1.5px solid #94a3b8', borderRadius: '8px', padding: '24px 28px', color: '#000000', fontSize: '0.84rem', lineHeight: 1.55, boxShadow: '0 4px 14px rgba(15,23,42,0.08)' }}>
-            <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '0.96rem', textDecoration: 'underline' }}>{orderMeta.officeHeader}</div>
-            <div style={{ textAlign: 'center', fontWeight: 800, marginTop: '4px', textDecoration: 'underline' }}>முன்னிலை : {orderMeta.presidingOfficer}</div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '10px', fontWeight: 800 }}>
-              <span>மூ.மு. எண். {orderMeta.procNo}</span>
-              <span>நாள். {orderMeta.procDate}</span>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '85px 1fr', gap: '4px', marginTop: '10px' }}>
-              <div style={{ fontWeight: 800 }}>பொருள்:</div>
-              <div>
-                பொது சேமநலநிதி – {applicationType === 'TEMP_ADVANCE' ? 'தற்காலிக முன்பணம்' : 'பகுதி இறுதித் தொகை'} – {employee.employeeName}, {employee.designation}, {employee.officeName}, {employee.districtName} – {calc.selectedPercentage}% ரூ. {formatINR(calc.roundedAmount)}/- வழங்க ஒப்பளிப்பு ஆணை – வழங்குதல் – தொடர்பாக
+            {reportType === 'APPLICATION' ? (
+              <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '1rem', textDecoration: 'underline', marginBottom: '16px' }}>
+                பொது வைப்பு நிதியிலிருந்து பகுதி இறுதித் தொகை திரும்பப் பெறுதலுக்கான விண்ணப்பம்
               </div>
-              <div style={{ fontWeight: 800, marginTop: '4px' }}>பார்வை :</div>
-              <div style={{ marginTop: '4px' }}>
-                <div>1. {orderMeta.ref1}</div>
-                <div>2. {orderMeta.ref2}</div>
-                <div>3. ந.க.எண். {employee.referenceNo}, தலைமை குடிமை மருத்துவ அலுவலர், {employee.officeName}</div>
-              </div>
-            </div>
-            <div style={{ textAlign: 'center', margin: '8px 0', letterSpacing: '3px' }}>**********</div>
-            <div style={{ fontWeight: 900, textDecoration: 'underline', marginBottom: '4px' }}>ஆணை :</div>
-            <p style={{ textIndent: '28px', margin: '0 0 10px 0', textAlign: 'justify' }}>
-              {calc.ruleApplied} விதிகளின் படியும் தமிழ்நாடு சேம நல நிதி விதிகளின் படியும் {employee.districtName}, {employee.officeName}த்தில் {employee.designation}ராக பணிபுரியும் {employee.employeeName} என்பவருக்கு கீழே குறிப்பிட்டுள்ள விவரங்களின்படி அவருடைய பொது சேம நல நிதியிலிருந்து ரூ. {formatINR(calc.roundedAmount)}/- ({calc.selectedPercentage}% – முன் கணக்கீடு ₹{formatINR(calc.calculatedAmount)}) பகுதி இறுதித் தொகை பெற ஒப்பளிப்பு வழங்கப்படுகிறது.
-            </p>
+            ) : (
+              <>
+                <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '0.96rem', textDecoration: 'underline' }}>{orderMeta.officeHeader}</div>
+                <div style={{ textAlign: 'center', fontWeight: 800, marginTop: '4px', textDecoration: 'underline' }}>முன்னிலை : {orderMeta.presidingOfficer}</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '10px', fontWeight: 800 }}>
+                  <span>மூ.மு. எண். {orderMeta.procNo}</span>
+                  <span>நாள். {orderMeta.procDate}</span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '85px 1fr', gap: '4px', marginTop: '10px' }}>
+                  <div style={{ fontWeight: 800 }}>பொருள்:</div>
+                  <div>
+                    பொது சேமநலநிதி – {applicationType === 'TEMP_ADVANCE' ? 'தற்காலிக முன்பணம்' : 'பகுதி இறுதித் தொகை'} – {employee.employeeName}, {employee.designation}, {employee.officeName}, {employee.districtName} – {calc.selectedPercentage}% ரூ. {formatINR(calc.roundedAmount)}/- வழங்க ஒப்பளிப்பு ஆணை – வழங்குதல் – தொடர்பாக
+                  </div>
+                  <div style={{ fontWeight: 800, marginTop: '4px' }}>பார்வை :</div>
+                  <div style={{ marginTop: '4px' }}>
+                    <div>1. {orderMeta.ref1}</div>
+                    <div>2. {orderMeta.ref2}</div>
+                    <div>3. ந.க.எண். {employee.referenceNo}, தலைமை குடிமை மருத்துவ அலுவலர், {employee.officeName}</div>
+                  </div>
+                </div>
+                <div style={{ textAlign: 'center', margin: '8px 0', letterSpacing: '3px' }}>**********</div>
+                <div style={{ fontWeight: 900, textDecoration: 'underline', marginBottom: '4px' }}>ஆணை :</div>
+                <p style={{ textIndent: '28px', margin: '0 0 10px 0', textAlign: 'justify' }}>
+                  {calc.ruleApplied} விதிகளின் படியும் தமிழ்நாடு சேம நல நிதி விதிகளின் படியும் {employee.districtName}, {employee.officeName}த்தில் {employee.designation}ராக பணிபுரியும் {employee.employeeName} என்பவருக்கு கீழே குறிப்பிட்டுள்ள விவரங்களின்படி அவருடைய பொது சேம நல நிதியிலிருந்து ரூ. {formatINR(calc.roundedAmount)}/- ({calc.selectedPercentage}% – முன் கணக்கீடு ₹{formatINR(calc.calculatedAmount)}) பகுதி இறுதித் தொகை பெற ஒப்பளிப்பு வழங்கப்படுகிறது.
+                </p>
+              </>
+            )}
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
               <tbody>
                 {[
@@ -1086,13 +1462,30 @@ const GpfPartFinalView = () => {
               <li>சந்தாதாரர் தொகை வழங்கப்பட்ட ஒருமாத காலத்திற்குள் உபயோகச் சான்றினை (இரு நகல்கள்) சமர்ப்பிக்க வேண்டும்.</li>
               <li>{latestSlipPeriod} ஆம் ஆண்டு கணக்கு சீட்டு இத்துடன் திருப்பி அனுப்பப்படுகிறது.</li>
             </ol>
-            <div style={{ textAlign: 'right', fontWeight: 900, marginTop: '14px', marginBottom: '12px' }}>
-              நலப்பணிகள் இணை இயக்குநர்,<br />{employee.districtName}
-            </div>
-            <div style={{ fontSize: '0.8rem' }}>
-              <div style={{ fontWeight: 800 }}>பெறுநர்: {employee.employeeName}, {employee.designation}, {employee.officeName}</div>
-              <div>நகல் – முதன்மை குடிமை மருத்துவ அலுவலர், {employee.officeName} | பட்டியலுக்கு | சார் கருவூல அலுவலர் | மாநில கணக்காயர், சென்னை – 18</div>
-            </div>
+            {reportType === 'APPLICATION' ? (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: '24px', fontSize: '0.84rem', fontWeight: 800 }}>
+                <div>
+                  <div>நாள் : {orderMeta.procDate}</div>
+                  <div>இடம் : {employee.officeName}</div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div>விண்ணப்பதாரர் கையொப்பம்</div>
+                  <div style={{ fontWeight: 700, marginTop: '4px' }}>{employee.employeeName}</div>
+                  <div style={{ fontWeight: 600, fontSize: '0.78rem' }}>{employee.designation}, {employee.officeName}</div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div style={{ textAlign: 'right', fontWeight: 900, marginTop: '14px', marginBottom: '12px' }}>
+                  நலப்பணிகள் இணை இயக்குநர்,<br />{employee.districtName}
+                </div>
+                <div style={{ fontSize: '0.8rem' }}>
+                  <div style={{ fontWeight: 800 }}>பெறுநர்: {employee.employeeName}, {employee.designation}, {employee.officeName}</div>
+                  <div>நகல் – முதன்மை குடிமை மருத்துவ அலுவலர், {employee.officeName} | பட்டியலுக்கு | சார் கருவூல அலுவலர் | மாநில கணக்காயர், சென்னை – 18</div>
+                </div>
+              </>
+            )}
+          </div>
           </div>
         </div>
       )}
