@@ -269,7 +269,7 @@ public class PatientController {
             @org.springframework.web.bind.annotation.RequestParam(required = false) String query,
             @org.springframework.web.bind.annotation.RequestParam(required = false) String field2,
             @org.springframework.web.bind.annotation.RequestParam(required = false) String query2,
-            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "NAME_ASC") String sort,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "IP_DESC") String sort,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "ALL") String dateFilter,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "50") int size) {

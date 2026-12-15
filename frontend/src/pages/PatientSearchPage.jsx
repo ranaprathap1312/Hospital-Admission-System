@@ -69,6 +69,23 @@ const formatIndianNumber = (n) => {
   return num.toLocaleString('en-IN');
 };
 
+const parseIpPartsForSort = (patientId) => {
+  const s = String(patientId || '').trim();
+  if (!s) return { year: 0, num: 0, raw: '' };
+  const parts = s.split('-');
+  const year = parseInt(String(parts[0] || '').replace(/[^0-9]/g, ''), 10) || 0;
+  const num = parseInt(String(parts[1] || '').replace(/[^0-9]/g, ''), 10) || 0;
+  return { year, num, raw: s };
+};
+
+const compareIpNumberDesc = (a, b) => {
+  const pa = parseIpPartsForSort(a?.patientId);
+  const pb = parseIpPartsForSort(b?.patientId);
+  if (pb.year !== pa.year) return pb.year - pa.year;
+  if (pb.num !== pa.num) return pb.num - pa.num;
+  return pb.raw.localeCompare(pa.raw);
+};
+
 const PatientSearchPage = () => {
   const navigate = useNavigate();
   const [searchTable, setSearchTable] = useState('ADMISSION'); // 'ADMISSION' | 'DISCHARGE'
@@ -81,7 +98,7 @@ const PatientSearchPage = () => {
   const [query2, setQuery2] = useState('');
   const [appliedField2, setAppliedField2] = useState('');
   const [appliedQuery2, setAppliedQuery2] = useState('');
-  const [sortMode, setSortMode] = useState('NAME_ASC'); // 'NAME_ASC' | 'LATEST'
+  const [sortMode, setSortMode] = useState('IP_DESC'); // 'IP_DESC' | 'NAME_ASC' | 'LATEST'
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -250,7 +267,8 @@ const PatientSearchPage = () => {
       const res = await fetch(`${API_BASE_URL}/api/patients/portal-search?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
-        setRows(Array.isArray(data.content) ? data.content : []);
+        const list = Array.isArray(data.content) ? data.content : [];
+        setRows(sortMode === 'IP_DESC' ? [...list].sort(compareIpNumberDesc) : list);
         setTotalPages(Number(data.totalPages || 0));
         setFoundCount(Number(data.foundCount ?? data.totalElements ?? 0));
         setTotalRecords(Number(data.totalRecords ?? data.totalElements ?? 0));
@@ -268,7 +286,7 @@ const PatientSearchPage = () => {
       if (!fbRes.ok) throw new Error(`Server returned HTTP ${fbRes.status}`);
       const fbData = await fbRes.json();
       const content = Array.isArray(fbData) ? fbData : (Array.isArray(fbData.content) ? fbData.content : []);
-      setRows(content);
+      setRows(sortMode === 'IP_DESC' ? [...content].sort(compareIpNumberDesc) : content);
       setTotalPages(Array.isArray(fbData) ? 1 : Number(fbData.totalPages || 0));
       const count = Array.isArray(fbData) ? content.length : Number(fbData.totalElements || 0);
       setFoundCount(count);
@@ -827,7 +845,7 @@ const PatientSearchPage = () => {
             <button
               type="button"
               onClick={() => {
-                setSortMode((prev) => (prev === 'NAME_ASC' ? 'LATEST' : 'NAME_ASC'));
+                setSortMode((prev) => (prev === 'IP_DESC' ? 'NAME_ASC' : prev === 'NAME_ASC' ? 'LATEST' : 'IP_DESC'));
                 setPage(0);
               }}
               title="Click to toggle sort order"
@@ -847,9 +865,11 @@ const PatientSearchPage = () => {
               <Info size={16} color="#1d4ed8" />
               <span>
                 Sorted by :{' '}
-                {sortMode === 'NAME_ASC'
-                  ? 'Patient Name (A - Z)  |  Then IP Number (Ascending)'
-                  : 'Latest Records First (ID Descending)'}
+                {sortMode === 'IP_DESC'
+                  ? 'IP Number (Descending — Latest to Oldest)'
+                  : sortMode === 'NAME_ASC'
+                    ? 'Patient Name (A - Z)  |  Then IP Number (Ascending)'
+                    : 'Latest Records First (ID Descending)'}
               </span>
             </button>
 

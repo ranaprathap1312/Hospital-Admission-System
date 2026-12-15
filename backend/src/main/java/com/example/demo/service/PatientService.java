@@ -3050,11 +3050,17 @@ public class PatientService {
         }
 
         String orderBy;
-        if ("LATEST".equalsIgnoreCase(sort)) {
+        if ("NAME_ASC".equalsIgnoreCase(sort)) {
+            orderBy = " ORDER BY LOWER(COALESCE(patient_name, '')) ASC, COALESCE(CAST(" + idCol + " AS VARCHAR), '') ASC ";
+        } else if ("LATEST".equalsIgnoreCase(sort)) {
             orderBy = " ORDER BY id DESC ";
         } else {
-            // Default: Patient Name (A - Z) | Then IP Number (Ascending)
-            orderBy = " ORDER BY LOWER(COALESCE(patient_name, '')) ASC, COALESCE(CAST(" + idCol + " AS VARCHAR), '') ASC ";
+            // Default (IP_DESC): Numerical descending sort on IP Number (YYYY-XXXXX)
+            orderBy = " ORDER BY "
+                    + "COALESCE(NULLIF(regexp_replace(split_part(CAST(" + idCol + " AS VARCHAR), '-', 1), '[^0-9]', '', 'g'), '')::BIGINT, 0) DESC, "
+                    + "COALESCE(NULLIF(regexp_replace(split_part(CAST(" + idCol + " AS VARCHAR), '-', 2), '[^0-9]', '', 'g'), '')::BIGINT, 0) DESC, "
+                    + "COALESCE(CAST(" + idCol + " AS VARCHAR), '') DESC, "
+                    + "id DESC ";
         }
 
         try {
