@@ -147,7 +147,8 @@ const DEFAULT_SUBSCRIPTIONS = generateMonthsBetween('2025-04-01', '2026-03-31', 
 }));
 
 const DEFAULT_ORDER_META = {
-  officeHeader: 'கடலூர் மாவட்ட நலப்பணிகள் இணை இயக்குநரின் செயல்முறை ஆணை',
+  officeHeader: 'முதன்மை குடிமை மருத்துவ அலுவலர், அரசு மருத்துவமனை, விருத்தாசலம்',
+  authorityName: 'முதன்மை குடிமை மருத்துவ அலுவலர்,\nஅரசு மருத்துவமனை, விருத்தாசலம்',
   presidingOfficer: 'மரு. S. பிரமிளா, MBBS.,',
   procNo: '872/க1/2026',
   procDate: '20.02.2026',
@@ -1131,6 +1132,16 @@ const GpfPartFinalView = () => {
                   ))}
                 </select>
               </div>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label style={labelStyle}>12. Designation / Hospital Name (Editable – Reflected in Both Proceedings &amp; Application Form)</label>
+                <textarea
+                  rows={2}
+                  value={orderMeta.authorityName || DEFAULT_ORDER_META.authorityName}
+                  onChange={(e) => setOrderMeta((p) => ({ ...p, authorityName: e.target.value, officeHeader: e.target.value }))}
+                  placeholder="முதன்மை குடிமை மருத்துவ அலுவலர், அரசு மருத்துவமனை, விருத்தாசலம்"
+                  style={{ ...inputStyle, resize: 'vertical' }}
+                />
+              </div>
             </div>
           </div>
 
@@ -1690,12 +1701,19 @@ const GpfPartFinalView = () => {
             }}
           >
             {reportType === 'APPLICATION' ? (
-              <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '1rem', textDecoration: 'underline', marginBottom: '14px' }}>
-                பொது வைப்பு நிதியிலிருந்து பகுதி இறுதித் தொகை திரும்பப் பெறுதலுக்கான விண்ணப்பம்
-              </div>
+              <>
+                <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '0.94rem', whiteSpace: 'pre-line', marginBottom: '6px' }}>
+                  {orderMeta.authorityName || DEFAULT_ORDER_META.authorityName}
+                </div>
+                <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '1rem', textDecoration: 'underline', marginBottom: '14px' }}>
+                  பொது வைப்பு நிதியிலிருந்து பகுதி இறுதித் தொகை திரும்பப் பெறுதலுக்கான விண்ணப்பம்
+                </div>
+              </>
             ) : (
               <>
-                <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '0.96rem', textDecoration: 'underline' }}>{orderMeta.officeHeader}</div>
+                <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '0.96rem', textDecoration: 'underline', whiteSpace: 'pre-line' }}>
+                  {orderMeta.authorityName || DEFAULT_ORDER_META.authorityName} – செயல்முறை ஆணை
+                </div>
                 <div style={{ textAlign: 'center', fontWeight: 800, marginTop: '4px', textDecoration: 'underline' }}>முன்னிலை : {orderMeta.presidingOfficer}</div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '8px', fontWeight: 800 }}>
                   <span>மூ.மு. எண். {orderMeta.procNo}</span>
