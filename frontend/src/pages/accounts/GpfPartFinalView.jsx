@@ -1780,15 +1780,10 @@ const GpfPartFinalView = () => {
                   </div>
                 </div>
               ) : (
-                <>
-                  <div style={{ textAlign: 'right', fontWeight: 900, marginTop: '12px', marginBottom: '10px' }}>
-                    நலப்பணிகள் இணை இயக்குநர்,<br />{employee.districtName}
-                  </div>
-                  <div style={{ fontSize: '0.79rem' }}>
-                    <div style={{ fontWeight: 800 }}>பெறுநர்: {employee.employeeName}, {employee.designation}, {employee.officeName}</div>
-                    <div>நகல் – முதன்மை குடிமை மருத்துவ அலுவலர், {employee.officeName} | பட்டியலுக்கு | சார் கருவூல அலுவலர் | மாநில கணக்காயர், சென்னை – 18</div>
-                  </div>
-                </>
+                <div style={{ fontSize: '0.79rem', marginTop: '12px' }}>
+                  <div style={{ fontWeight: 800 }}>பெறுநர்: {employee.employeeName}, {employee.designation}, {employee.officeName}</div>
+                  <div>நகல் – முதன்மை குடிமை மருத்துவ அலுவலர், {employee.officeName} | பட்டியலுக்கு | சார் கருவூல அலுவலர் | மாநில கணக்காயர், சென்னை – 18</div>
+                </div>
               )}
             </div>
           </div>
