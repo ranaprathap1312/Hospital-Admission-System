@@ -992,7 +992,7 @@ const DischargeSummaryEntryPage = () => {
       pdf.setTextColor(0, 0, 0);
       pdf.text(`Discharge Type : ${dischargeType}`, marginX + 3, y + 5.3);
       pdf.text(`Discharge Date & Time : ${disDateDisplay} ${disTimeDisplay}`, pageW - marginX - 3, y + 5.3, { align: 'right' });
-      y += 10.5;
+      y += 12;
 
       // Particulars Table
       pdf.setFont('helvetica', 'bold');
@@ -1088,8 +1088,8 @@ const DischargeSummaryEntryPage = () => {
       const summaryBodyY = y + 6.8;
 
       if (allLines.length <= maxLinesOnePage) {
-        // 98% Normal Reports -> Single A4 Page
-        const naturalBodyH = Math.max(22, Math.min(availBodyHWithFooter, allLines.length * lineHeightMm + 7));
+        // 98% Normal Reports -> Single A4 Page, Clinical Summary box expands to fill remaining space cleanly
+        const naturalBodyH = availBodyHWithFooter;
         pdf.setFillColor(255, 255, 255);
         pdf.setDrawColor(0, 0, 0);
         pdf.rect(marginX, summaryBodyY, contentW, naturalBodyH, 'FD');
@@ -1102,13 +1102,13 @@ const DischargeSummaryEntryPage = () => {
         const footerY = pageH - bottomY - 11;
         drawFooter(footerY);
       } else {
-        // Lengthy Report -> Automatically continue to Page 2 (Maximum 2 A4 Pages, No Text Clipping)
-        const availBodyHP1Full = Math.max(30, pageH - bottomY - 6 - summaryBodyY);
-        const maxLinesP1 = Math.max(1, Math.floor((availBodyHP1Full - 6) / lineHeightMm));
+        // Lengthy Report -> Fill Page 1 completely, then continue to Page 2 (Max 2 A4 Pages, No Text Clipping)
+        const availBodyHP1Full = Math.max(30, pageH - bottomY - 7 - summaryBodyY);
+        const maxLinesP1 = Math.max(1, Math.floor((availBodyHP1Full - 5) / lineHeightMm));
         const p1Lines = allLines.slice(0, maxLinesP1);
         const p2Lines = allLines.slice(maxLinesP1);
 
-        const p1BoxH = Math.min(availBodyHP1Full, p1Lines.length * lineHeightMm + 7);
+        const p1BoxH = availBodyHP1Full;
         pdf.setFillColor(255, 255, 255);
         pdf.setDrawColor(0, 0, 0);
         pdf.rect(marginX, summaryBodyY, contentW, p1BoxH, 'FD');
@@ -1834,9 +1834,9 @@ const DischargeSummaryEntryPage = () => {
                 </span>
               </div>
 
-              {/* Unified Clinical Summary & Medicine Prescription Box (15px Bold Pure Black, 1 Page Primary, Auto Page 2 Max) */}
+              {/* Unified Clinical Summary & Medicine Prescription Box (15px Bold Pure Black, expands to fill Page 1) */}
               {!isViewerOnly && (
-              <div style={{ border: '1.5px solid #000000', borderRadius: '6px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+              <div style={{ flex: 1, border: '1.5px solid #000000', borderRadius: '6px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                 <div style={{ backgroundColor: '#eff6ff', padding: '5px 8px', borderBottom: '1.5px solid #000000', fontSize: '13.5px', fontWeight: '900', color: '#000000' }}>
                   CLINICAL SUMMARY &amp; MEDICINE PRESCRIPTION
                 </div>

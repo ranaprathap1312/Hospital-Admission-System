@@ -88,6 +88,41 @@ const compareIpNumberDesc = (a, b) => {
   return pb.raw.localeCompare(pa.raw);
 };
 
+const splitDisSummaryForPages = (text) => {
+  const clean = (text || '').trim();
+  if (!clean) return { page1: '', page2: '' };
+  const MAX_PAGE1_CHARS = 1450;
+  const MAX_PAGE1_LINES = 19;
+  const lines = clean.split('\n');
+  const p1Lines = [];
+  let charCount = 0;
+  let totalWeight = 0;
+  let splitIdx = lines.length;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const lineWeight = Math.max(1, Math.ceil((line.length || 1) / 78));
+    if ((charCount + line.length > MAX_PAGE1_CHARS || totalWeight + lineWeight > MAX_PAGE1_LINES) && i > 0) {
+      splitIdx = i;
+      break;
+    }
+    if (line.length > MAX_PAGE1_CHARS && i === 0) {
+      let cut = line.lastIndexOf(' ', MAX_PAGE1_CHARS);
+      if (cut < 200) cut = MAX_PAGE1_CHARS;
+      return {
+        page1: line.slice(0, cut).trim(),
+        page2: [line.slice(cut).trim(), ...lines.slice(1)].filter(Boolean).join('\n')
+      };
+    }
+    p1Lines.push(line);
+    charCount += line.length + 1;
+    totalWeight += lineWeight;
+  }
+  return {
+    page1: p1Lines.join('\n').trim(),
+    page2: lines.slice(splitIdx).join('\n').trim()
+  };
+};
+
 const PatientSearchPage = () => {
   const navigate = useNavigate();
   const [searchTable, setSearchTable] = useState('ADMISSION'); // 'ADMISSION' | 'DISCHARGE'
@@ -127,6 +162,8 @@ const PatientSearchPage = () => {
     error: ''
   });
   const [downloadingDisPdf, setDownloadingDisPdf] = useState(false);
+  const [previewZoom, setPreviewZoom] = useState(100);
+  const [previewPage, setPreviewPage] = useState(1);
 
   const showToast = (msg) => {
     setToastMsg(msg);
@@ -176,6 +213,7 @@ const PatientSearchPage = () => {
     setSelectedPatient(null);
 
     // Step 2: Open Discharge Summary View Modal cleanly in the foreground
+    setPreviewPage(1);
     setDisSummaryViewModal({
       open: true,
       loading: true,
@@ -325,7 +363,7 @@ const PatientSearchPage = () => {
       pdf.setFontSize(9.5);
       pdf.text(`Discharge Type : ${disType}`, marginX + 3, y + 5.3);
       pdf.text(`Discharge Date & Time : ${disDateDisplay} ${disTimeDisplay}`.trim(), pageW - marginX - 3, y + 5.3, { align: 'right' });
-      y += 10.5;
+      y += 12;
 
       pdf.setFontSize(10);
       pdf.text('1. PATIENT & CLINICAL DIAGNOSIS PARTICULARS', marginX, y);
@@ -403,19 +441,19 @@ const PatientSearchPage = () => {
       const summaryBodyY = y + 6.8;
 
       if (allLines.length <= maxLinesOnePage) {
-        const naturalBodyH = Math.max(22, Math.min(availBodyHWithFooter, allLines.length * lineHeightMm + 7));
+        const naturalBodyH = availBodyHWithFooter;
         pdf.setFillColor(255, 255, 255);
         pdf.rect(marginX, summaryBodyY, contentW, naturalBodyH, 'FD');
         pdf.setFontSize(fontSize);
         pdf.text(allLines, marginX + 3, summaryBodyY + 5.2);
         drawFooter(pageH - bottomY - 11);
       } else {
-        const availBodyHP1Full = Math.max(30, pageH - bottomY - 6 - summaryBodyY);
-        const maxLinesP1 = Math.max(1, Math.floor((availBodyHP1Full - 6) / lineHeightMm));
+        const availBodyHP1Full = Math.max(30, pageH - bottomY - 7 - summaryBodyY);
+        const maxLinesP1 = Math.max(1, Math.floor((availBodyHP1Full - 5) / lineHeightMm));
         const p1Lines = allLines.slice(0, maxLinesP1);
         const p2Lines = allLines.slice(maxLinesP1);
 
-        const p1BoxH = Math.min(availBodyHP1Full, p1Lines.length * lineHeightMm + 7);
+        const p1BoxH = availBodyHP1Full;
         pdf.setFillColor(255, 255, 255);
         pdf.rect(marginX, summaryBodyY, contentW, p1BoxH, 'FD');
         pdf.setFontSize(fontSize);
@@ -1701,6 +1739,9 @@ const PatientSearchPage = () => {
           ? (r.customCondition || 'Others')
           : (r.conditionAtDischarge || 'Stable / Improved');
         const summaryText = String(r.clinicalSummary || p.summary || '').trim();
+        const { page1: disPage1Text, page2: disPage2Text } = splitDisSummaryForPages(summaryText);
+        const totalDisPages = disPage2Text ? 2 : 1;
+        const activeDisPage = Math.min(previewPage, totalDisPages);
 
         return (
           <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.78)', backdropFilter: 'blur(4px)', zIndex: 100999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
@@ -1710,12 +1751,15 @@ const PatientSearchPage = () => {
                 body * { visibility: hidden !important; }
                 .ps-dis-summary-print-area, .ps-dis-summary-print-area * { visibility: visible !important; color: #000000 !important; font-weight: 700 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
                 .ps-dis-summary-print-area th { color: #ffffff !important; }
+                .ps-dis-summary-preview-scaler { transform: none !important; width: 100% !important; }
                 .ps-dis-summary-print-area { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; padding: 0 !important; margin: 0 !important; border: none !important; box-shadow: none !important; }
+                .ps-dis-summary-page-card { display: flex !important; border: 1.5px solid #000000 !important; box-shadow: none !important; margin: 0 !important; max-height: 287mm !important; }
+                .ps-dis-summary-page-2 { page-break-before: always !important; break-before: page !important; }
               }
             `}</style>
-            <div style={{ backgroundColor: '#f1f5f9', borderRadius: '14px', width: '100%', maxWidth: '880px', maxHeight: '94vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '2px solid #0f3b7a', boxShadow: '0 24px 60px rgba(0,0,0,0.45)' }}>
+            <div style={{ backgroundColor: '#f1f5f9', borderRadius: '14px', width: '100%', maxWidth: '920px', maxHeight: '94vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '2px solid #0f3b7a', boxShadow: '0 24px 60px rgba(0,0,0,0.45)' }}>
               {/* Modal Top Bar: Title + Print, Download (immediately after Print), Close */}
-              <div style={{ background: 'linear-gradient(90deg, #0f2d5c 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.85rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <div style={{ background: 'linear-gradient(90deg, #0f2d5c 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.75rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 900, color: '#ffffff' }}>
                     Discharge Summary View — Patient Discharge Summary
@@ -1751,6 +1795,66 @@ const PatientSearchPage = () => {
                 </div>
               </div>
 
+              {/* Discharge Summary – Page Setup & Zoom (+ / −) & Page Navigation Bar */}
+              {!disSummaryViewModal.loading && (
+                <div style={{ backgroundColor: '#ffffff', borderBottom: '1px solid #cbd5e1', padding: '0.6rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <span style={{ fontSize: '0.88rem', fontWeight: 900, color: '#0f172a' }}>
+                      Discharge Summary – Page Setup
+                    </span>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewZoom(z => Math.max(60, z - 10))}
+                        style={{ padding: '4px 12px', borderRadius: '999px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', color: '#0f172a', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer' }}
+                      >
+                        − Zoom (−)
+                      </button>
+                      <span style={{ minWidth: '46px', textAlign: 'center', fontWeight: 900, fontSize: '0.86rem', color: '#0f172a' }}>
+                        {previewZoom}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewZoom(z => Math.min(150, z + 10))}
+                        style={{ padding: '4px 12px', borderRadius: '999px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', color: '#0f172a', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer' }}
+                      >
+                        + Zoom (+)
+                      </button>
+                    </div>
+                    <span style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac', borderRadius: '999px', padding: '2px 10px', fontSize: '0.76rem', fontWeight: 800 }}>
+                      Preview
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', borderTop: '1px solid #e2e8f0', paddingTop: '0.4rem' }}>
+                    <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#475569' }}>
+                      Page Navigation
+                    </span>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <button
+                        type="button"
+                        disabled={activeDisPage <= 1}
+                        onClick={() => setPreviewPage(pNum => Math.max(1, pNum - 1))}
+                        style={{ padding: '4px 12px', borderRadius: '999px', border: '1px solid #cbd5e1', backgroundColor: activeDisPage <= 1 ? '#f1f5f9' : '#ffffff', color: activeDisPage <= 1 ? '#94a3b8' : '#0f172a', fontWeight: 800, fontSize: '0.82rem', cursor: activeDisPage <= 1 ? 'not-allowed' : 'pointer' }}
+                      >
+                        &lsaquo; Previous
+                      </button>
+                      <button
+                        type="button"
+                        disabled={activeDisPage >= totalDisPages}
+                        onClick={() => setPreviewPage(pNum => Math.min(totalDisPages, pNum + 1))}
+                        style={{ padding: '4px 12px', borderRadius: '999px', border: '1px solid #cbd5e1', backgroundColor: activeDisPage >= totalDisPages ? '#f1f5f9' : '#ffffff', color: activeDisPage >= totalDisPages ? '#94a3b8' : '#0f172a', fontWeight: 800, fontSize: '0.82rem', cursor: activeDisPage >= totalDisPages ? 'not-allowed' : 'pointer' }}
+                      >
+                        Next &rsaquo;
+                      </button>
+                    </div>
+                    <span style={{ fontSize: '0.84rem', fontWeight: 900, color: '#0f172a' }}>
+                      Page {activeDisPage} of {totalDisPages}
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {/* A4 Preview Body */}
               <div style={{ padding: '1rem', overflowY: 'auto', flex: 1 }}>
                 {disSummaryViewModal.loading ? (
@@ -1762,95 +1866,182 @@ const PatientSearchPage = () => {
                     {disSummaryViewModal.error}
                   </div>
                 ) : (
-                  <div className="ps-dis-summary-print-area" style={{ backgroundColor: '#ffffff', border: '1.5px solid #000000', borderRadius: '8px', padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '10px', maxWidth: '794px', minHeight: '275mm', margin: '0 auto', color: '#000000' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', borderBottom: '2px solid #000000', paddingBottom: '6px' }}>
-                      <img src="/new_logo.jpg" alt="Logo" style={{ width: '42px', height: '42px', borderRadius: '50%', objectFit: 'cover' }} />
-                      <div style={{ flex: 1, textAlign: 'center', paddingRight: '36px' }}>
-                        <div style={{ fontSize: '18px', fontWeight: 900, color: '#000000' }}>GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
-                        <div style={{ fontSize: '12px', fontWeight: 800, color: '#000000' }}>DEPARTMENT OF HEALTH &amp; FAMILY WELFARE • GOVERNMENT OF TAMIL NADU</div>
-                      </div>
-                    </div>
+                  <div
+                    className="ps-dis-summary-preview-scaler"
+                    style={{
+                      transform: `scale(${previewZoom / 100})`,
+                      transformOrigin: 'top center',
+                      transition: 'transform 0.15s ease'
+                    }}
+                  >
+                    <div className="ps-dis-summary-print-area" style={{ display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'center' }}>
+                      {/* PAGE 1 (A4) */}
+                      <div
+                        className="ps-dis-summary-page-card"
+                        style={{
+                          backgroundColor: '#ffffff',
+                          border: '1.5px solid #000000',
+                          borderRadius: '8px',
+                          padding: '16px 18px',
+                          display: activeDisPage === 1 ? 'flex' : 'none',
+                          flexDirection: 'column',
+                          gap: '10px',
+                          width: '100%',
+                          maxWidth: '794px',
+                          minHeight: '275mm',
+                          margin: '0 auto',
+                          color: '#000000',
+                          boxSizing: 'border-box'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', borderBottom: '2px solid #000000', paddingBottom: '6px' }}>
+                          <img src="/new_logo.jpg" alt="Logo" style={{ width: '42px', height: '42px', borderRadius: '50%', objectFit: 'cover' }} />
+                          <div style={{ flex: 1, textAlign: 'center', paddingRight: '36px' }}>
+                            <div style={{ fontSize: '18px', fontWeight: 900, color: '#000000' }}>GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
+                            <div style={{ fontSize: '12px', fontWeight: 800, color: '#000000' }}>DEPARTMENT OF HEALTH &amp; FAMILY WELFARE • GOVERNMENT OF TAMIL NADU</div>
+                          </div>
+                        </div>
 
-                    <div style={{ backgroundColor: '#e0f2fe', border: '1.5px solid #000000', borderRadius: '6px', padding: '5px 8px', textAlign: 'center' }}>
-                      <div style={{ fontSize: '14px', fontWeight: 900, color: '#000000' }}>
-                        COMPREHENSIVE PATIENT CLINICAL &amp; INPATIENT MEDICAL REPORT
-                      </div>
-                      <div style={{ fontSize: '13px', fontWeight: 800, color: '#000000' }}>
-                        – Discharge Summary / வெளியேற்றச் சுருக்கம் –
-                      </div>
-                    </div>
+                        <div style={{ backgroundColor: '#e0f2fe', border: '1.5px solid #000000', borderRadius: '6px', padding: '5px 8px', textAlign: 'center' }}>
+                          <div style={{ fontSize: '14px', fontWeight: 900, color: '#000000' }}>
+                            COMPREHENSIVE PATIENT CLINICAL &amp; INPATIENT MEDICAL REPORT
+                          </div>
+                          <div style={{ fontSize: '13px', fontWeight: 800, color: '#000000' }}>
+                            – Discharge Summary / வெளியேற்றச் சுருக்கம் –
+                          </div>
+                        </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                      <div style={{ backgroundColor: '#fef08a', border: '2px solid #000000', borderRadius: '8px', padding: '6px 10px' }}>
-                        <div style={{ fontSize: '11px', fontWeight: 900, color: '#000000' }}>PATIENT IP NUMBER</div>
-                        <div style={{ fontFamily: 'monospace', fontSize: '21px', fontWeight: 900, color: '#000000' }}>{ipDisplay}</div>
-                      </div>
-                      <div style={{ backgroundColor: '#f5d0fe', border: '2px solid #000000', borderRadius: '8px', padding: '6px 10px' }}>
-                        <div style={{ fontSize: '11px', fontWeight: 900, color: '#000000' }}>PATIENT FULL NAME</div>
-                        <div style={{ fontSize: '19px', fontWeight: 900, color: '#000000' }}>{nameDisplay}</div>
-                      </div>
-                    </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          <div style={{ backgroundColor: '#fef08a', border: '2px solid #000000', borderRadius: '8px', padding: '6px 10px' }}>
+                            <div style={{ fontSize: '11px', fontWeight: 900, color: '#000000' }}>PATIENT IP NUMBER</div>
+                            <div style={{ fontFamily: 'monospace', fontSize: '21px', fontWeight: 900, color: '#000000' }}>{ipDisplay}</div>
+                          </div>
+                          <div style={{ backgroundColor: '#f5d0fe', border: '2px solid #000000', borderRadius: '8px', padding: '6px 10px' }}>
+                            <div style={{ fontSize: '11px', fontWeight: 900, color: '#000000' }}>PATIENT FULL NAME</div>
+                            <div style={{ fontSize: '19px', fontWeight: 900, color: '#000000' }}>{nameDisplay}</div>
+                          </div>
+                        </div>
 
-                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '5px 8px', backgroundColor: '#f8fafc', border: '1.5px solid #000000', borderRadius: '6px', fontSize: '13px', fontWeight: 800 }}>
-                      <span>Discharge Type : {disType}</span>
-                      <span>Discharge Date &amp; Time : {disDateDisplay} {disTimeDisplay}</span>
-                    </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '5px 8px', backgroundColor: '#f8fafc', border: '1.5px solid #000000', borderRadius: '6px', fontSize: '13px', fontWeight: 800 }}>
+                          <span>Discharge Type : {disType}</span>
+                          <span>Discharge Date &amp; Time : {disDateDisplay} {disTimeDisplay}</span>
+                        </div>
 
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', fontWeight: 700, border: '1.5px solid #000000' }}>
-                      <thead>
-                        <tr style={{ backgroundColor: '#0f4c9c', color: '#ffffff' }}>
-                          <th style={{ padding: '5px 7px', textAlign: 'left', border: '1px solid #000000' }}>Field</th>
-                          <th style={{ padding: '5px 7px', textAlign: 'left', border: '1px solid #000000' }}>Details</th>
-                          <th style={{ padding: '5px 7px', textAlign: 'left', border: '1px solid #000000' }}>Field</th>
-                          <th style={{ padding: '5px 7px', textAlign: 'left', border: '1px solid #000000' }}>Details</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr>
-                          <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Age / Gender</td>
-                          <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{ageGenderDisplay}</td>
-                          <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Admission Date &amp; Time</td>
-                          <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{admDateTimeDisplay || '—'}</td>
-                        </tr>
-                        <tr>
-                          <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>IP No / Case Type</td>
-                          <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{ipDisplay} / {r.caseType || p.caseType || 'NON MLC'}</td>
-                          <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Admitted Ward</td>
-                          <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{r.wardName || p.wardName || '—'}</td>
-                        </tr>
-                        <tr>
-                          <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Mobile</td>
-                          <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{r.mobileNo || p.mobileNo || '—'}</td>
-                          <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Attender / Relative</td>
-                          <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{r.motherName || p.motherName || '—'}</td>
-                        </tr>
-                      </tbody>
-                    </table>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', fontWeight: 700, border: '1.5px solid #000000' }}>
+                          <thead>
+                            <tr style={{ backgroundColor: '#0f4c9c', color: '#ffffff' }}>
+                              <th style={{ padding: '5px 7px', textAlign: 'left', border: '1px solid #000000' }}>Field</th>
+                              <th style={{ padding: '5px 7px', textAlign: 'left', border: '1px solid #000000' }}>Details</th>
+                              <th style={{ padding: '5px 7px', textAlign: 'left', border: '1px solid #000000' }}>Field</th>
+                              <th style={{ padding: '5px 7px', textAlign: 'left', border: '1px solid #000000' }}>Details</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr>
+                              <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Age / Gender</td>
+                              <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{ageGenderDisplay}</td>
+                              <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Admission Date &amp; Time</td>
+                              <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{admDateTimeDisplay || '—'}</td>
+                            </tr>
+                            <tr>
+                              <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>IP No / Case Type</td>
+                              <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{ipDisplay} / {r.caseType || p.caseType || 'NON MLC'}</td>
+                              <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Admitted Ward</td>
+                              <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{r.wardName || p.wardName || '—'}</td>
+                            </tr>
+                            <tr>
+                              <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Mobile</td>
+                              <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{r.mobileNo || p.mobileNo || '—'}</td>
+                              <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Attender / Relative</td>
+                              <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{r.motherName || p.motherName || '—'}</td>
+                            </tr>
+                          </tbody>
+                        </table>
 
-                    <div style={{ textAlign: 'center' }}>
-                      <span style={{ display: 'inline-block', backgroundColor: '#dcfce7', border: '1.5px solid #000000', padding: '4px 16px', borderRadius: '6px', fontSize: '13.5px', fontWeight: 900 }}>
-                        Condition at Discharge : {cond}
-                      </span>
-                    </div>
+                        <div style={{ textAlign: 'center' }}>
+                          <span style={{ display: 'inline-block', backgroundColor: '#dcfce7', border: '1.5px solid #000000', padding: '4px 16px', borderRadius: '6px', fontSize: '13.5px', fontWeight: 900 }}>
+                            Condition at Discharge : {cond}
+                          </span>
+                        </div>
 
-                    <div style={{ border: '1.5px solid #000000', borderRadius: '6px', overflow: 'hidden' }}>
-                      <div style={{ backgroundColor: '#eff6ff', padding: '5px 8px', borderBottom: '1.5px solid #000000', fontSize: '13.5px', fontWeight: 900 }}>
-                        CLINICAL SUMMARY &amp; MEDICINE PRESCRIPTION
-                      </div>
-                      <div style={{ padding: '8px 10px', fontSize: '15px', fontWeight: 700, lineHeight: 1.45, color: '#000000', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
-                        {summaryText || '—'}
-                      </div>
-                    </div>
+                        {/* Clinical Summary expands (flex: 1) to fill all remaining Page 1 space */}
+                        <div style={{ flex: 1, border: '1.5px solid #000000', borderRadius: '6px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                          <div style={{ backgroundColor: '#eff6ff', padding: '5px 8px', borderBottom: '1.5px solid #000000', fontSize: '13.5px', fontWeight: 900 }}>
+                            CLINICAL SUMMARY &amp; MEDICINE PRESCRIPTION
+                          </div>
+                          <div style={{ flex: 1, padding: '8px 10px', fontSize: '15px', fontWeight: 700, lineHeight: 1.45, color: '#000000', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                            {(disPage2Text ? disPage1Text : summaryText) || '—'}
+                          </div>
+                        </div>
 
-                    <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', paddingTop: '10px', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: 800 }}>
-                      <div>
-                        <div style={{ fontWeight: 900 }}>Prepared By / Staff Nurse</div>
-                        <div style={{ fontSize: '11.5px' }}>Medical Records Section, GH Virudhachalam</div>
+                        {!disPage2Text ? (
+                          <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', paddingTop: '10px', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: 800 }}>
+                            <div>
+                              <div style={{ fontWeight: 900 }}>Prepared By / Staff Nurse</div>
+                              <div style={{ fontSize: '11.5px' }}>Medical Records Section, GH Virudhachalam</div>
+                            </div>
+                            <div style={{ textAlign: 'right' }}>
+                              <div style={{ fontWeight: 900 }}>Medical Officer / Duty Doctor</div>
+                              <div style={{ fontSize: '11.5px' }}>GH Virudhachalam</div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div style={{ textAlign: 'right', fontSize: '11.5px', fontWeight: 800 }}>
+                            Continued on Page 2...
+                          </div>
+                        )}
                       </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <div style={{ fontWeight: 900 }}>Medical Officer / Duty Doctor</div>
-                        <div style={{ fontSize: '11.5px' }}>GH Virudhachalam</div>
-                      </div>
+
+                      {/* PAGE 2 (A4) - Shown when Clinical Summary overflows Page 1 */}
+                      {disPage2Text && (
+                        <div
+                          className="ps-dis-summary-page-card ps-dis-summary-page-2"
+                          style={{
+                            backgroundColor: '#ffffff',
+                            border: '1.5px solid #000000',
+                            borderRadius: '8px',
+                            padding: '16px 18px',
+                            display: activeDisPage === 2 ? 'flex' : 'none',
+                            flexDirection: 'column',
+                            gap: '10px',
+                            width: '100%',
+                            maxWidth: '794px',
+                            minHeight: '275mm',
+                            margin: '0 auto',
+                            color: '#000000',
+                            boxSizing: 'border-box'
+                          }}
+                        >
+                          <div style={{ borderBottom: '2px solid #000000', paddingBottom: '6px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                            <div style={{ fontSize: '14px', fontWeight: 900 }}>
+                              GOVERNMENT HOSPITAL, VIRUDHACHALAM — DISCHARGE SUMMARY (PAGE 2 OF 2)
+                            </div>
+                            <div style={{ fontSize: '12.5px', fontWeight: 900 }}>
+                              IP No: {ipDisplay} | Patient: {nameDisplay}
+                            </div>
+                          </div>
+
+                          <div style={{ flex: 1, border: '1.5px solid #000000', borderRadius: '6px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                            <div style={{ backgroundColor: '#eff6ff', padding: '5px 8px', borderBottom: '1.5px solid #000000', fontSize: '13.5px', fontWeight: 900 }}>
+                              CLINICAL SUMMARY &amp; MEDICINE PRESCRIPTION (Continued)
+                            </div>
+                            <div style={{ flex: 1, padding: '8px 10px', fontSize: '15px', fontWeight: 700, lineHeight: 1.45, color: '#000000', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                              {disPage2Text}
+                            </div>
+                          </div>
+
+                          <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', paddingTop: '10px', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: 800 }}>
+                            <div>
+                              <div style={{ fontWeight: 900 }}>Prepared By / Staff Nurse</div>
+                              <div style={{ fontSize: '11.5px' }}>Medical Records Section, GH Virudhachalam</div>
+                            </div>
+                            <div style={{ textAlign: 'right' }}>
+                              <div style={{ fontWeight: 900 }}>Medical Officer / Duty Doctor</div>
+                              <div style={{ fontSize: '11.5px' }}>GH Virudhachalam</div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
