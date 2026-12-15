@@ -490,6 +490,34 @@ async function ensureSchema(db) {
     );`
   );
 
+  // Permanent Patient Summary / Discharge Summary Reports Table
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS patient_summary_reports (
+      id BIGSERIAL PRIMARY KEY,
+      patient_id VARCHAR(128) UNIQUE NOT NULL,
+      patient_name VARCHAR(255) DEFAULT '',
+      age VARCHAR(64) DEFAULT '',
+      gender VARCHAR(64) DEFAULT '',
+      ward_name VARCHAR(128) DEFAULT '',
+      case_type VARCHAR(128) DEFAULT '',
+      mobile_no VARCHAR(128) DEFAULT '',
+      mother_name VARCHAR(255) DEFAULT '',
+      address TEXT DEFAULT '',
+      admission_date VARCHAR(64) DEFAULT '',
+      admission_time VARCHAR(64) DEFAULT '',
+      discharge_type VARCHAR(128) DEFAULT 'Normal Discharge',
+      discharge_date VARCHAR(64) DEFAULT '',
+      discharge_time VARCHAR(64) DEFAULT '',
+      condition_at_discharge VARCHAR(255) DEFAULT 'Stable / Improved',
+      custom_condition TEXT DEFAULT '',
+      clinical_summary TEXT DEFAULT '',
+      saved_by VARCHAR(255) DEFAULT '',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );`
+  );
+
   schemaInitialized = true;
 }
 
@@ -6162,6 +6190,137 @@ export default async function handler(req, res) {
     }
 
     // ---------------------------------------------------------
+    // ---------------------------------------------------------
+    // 14B. PERMANENT PATIENT SUMMARY REPORTS
+    //      (/api/patient-summary-reports)
+    // ---------------------------------------------------------
+    if (route === 'patient-summary-reports') {
+      const mapReportRow = (r) => ({
+        id: Number(r.id),
+        patientId: r.patient_id,
+        patientName: r.patient_name || '',
+        age: r.age || '',
+        gender: r.gender || '',
+        wardName: r.ward_name || '',
+        caseType: r.case_type || '',
+        mobileNo: r.mobile_no || '',
+        motherName: r.mother_name || '',
+        address: r.address || '',
+        admissionDate: r.admission_date || '',
+        admissionTime: r.admission_time || '',
+        dischargeType: r.discharge_type || 'Normal Discharge',
+        dischargeDate: r.discharge_date || '',
+        dischargeTime: r.discharge_time || '',
+        conditionAtDischarge: r.condition_at_discharge || 'Stable / Improved',
+        customCondition: r.custom_condition || '',
+        clinicalSummary: r.clinical_summary || '',
+        savedBy: r.saved_by || '',
+        createdAt: r.created_at ? new Date(r.created_at).toISOString() : '',
+        updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : ''
+      });
+
+      if (req.method === 'GET') {
+        const patientId = String(req.query?.patientId || '').trim();
+        const search = String(req.query?.search || '').trim();
+        if (patientId) {
+          const singleRes = await db.query(
+            `SELECT * FROM patient_summary_reports WHERE LOWER(TRIM(patient_id)) = LOWER(TRIM($1)) LIMIT 1`,
+            [patientId]
+          );
+          const row = singleRes.rows?.[0];
+          return res.status(200).json({
+            success: true,
+            report: row ? mapReportRow(row) : null
+          });
+        }
+
+        const listRes = search
+          ? await db.query(
+              `SELECT * FROM patient_summary_reports
+               WHERE LOWER(patient_id) LIKE LOWER($1) OR LOWER(patient_name) LIKE LOWER($1)
+               ORDER BY updated_at DESC, id DESC
+               LIMIT 500`,
+              [`%${search}%`]
+            )
+          : await db.query(
+              `SELECT * FROM patient_summary_reports ORDER BY updated_at DESC, id DESC LIMIT 500`
+            );
+        return res.status(200).json({
+          success: true,
+          reports: (listRes.rows || []).map(mapReportRow)
+        });
+      }
+
+      if (req.method === 'POST' || req.method === 'PUT') {
+        const patientId = String(body.patientId || '').trim();
+        if (!patientId) {
+          return res.status(400).json({ success: false, error: 'patientId is required' });
+        }
+        const upsertRes = await db.query(
+          `INSERT INTO patient_summary_reports (
+            patient_id, patient_name, age, gender, ward_name, case_type,
+            mobile_no, mother_name, address, admission_date, admission_time,
+            discharge_type, discharge_date, discharge_time,
+            condition_at_discharge, custom_condition, clinical_summary, saved_by,
+            created_at, updated_at
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6,
+            $7, $8, $9, $10, $11,
+            $12, $13, $14,
+            $15, $16, $17, $18,
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+          )
+          ON CONFLICT (patient_id) DO UPDATE SET
+            patient_name = COALESCE(NULLIF(EXCLUDED.patient_name, ''), patient_summary_reports.patient_name),
+            age = COALESCE(NULLIF(EXCLUDED.age, ''), patient_summary_reports.age),
+            gender = COALESCE(NULLIF(EXCLUDED.gender, ''), patient_summary_reports.gender),
+            ward_name = COALESCE(NULLIF(EXCLUDED.ward_name, ''), patient_summary_reports.ward_name),
+            case_type = COALESCE(NULLIF(EXCLUDED.case_type, ''), patient_summary_reports.case_type),
+            mobile_no = COALESCE(NULLIF(EXCLUDED.mobile_no, ''), patient_summary_reports.mobile_no),
+            mother_name = COALESCE(NULLIF(EXCLUDED.mother_name, ''), patient_summary_reports.mother_name),
+            address = COALESCE(NULLIF(EXCLUDED.address, ''), patient_summary_reports.address),
+            admission_date = COALESCE(NULLIF(EXCLUDED.admission_date, ''), patient_summary_reports.admission_date),
+            admission_time = COALESCE(NULLIF(EXCLUDED.admission_time, ''), patient_summary_reports.admission_time),
+            discharge_type = EXCLUDED.discharge_type,
+            discharge_date = EXCLUDED.discharge_date,
+            discharge_time = EXCLUDED.discharge_time,
+            condition_at_discharge = EXCLUDED.condition_at_discharge,
+            custom_condition = EXCLUDED.custom_condition,
+            clinical_summary = EXCLUDED.clinical_summary,
+            saved_by = COALESCE(NULLIF(EXCLUDED.saved_by, ''), patient_summary_reports.saved_by),
+            updated_at = CURRENT_TIMESTAMP
+          RETURNING *`,
+          [
+            patientId,
+            String(body.patientName || '').trim(),
+            body.age != null ? String(body.age).trim() : '',
+            String(body.gender || '').trim(),
+            String(body.wardName || '').trim(),
+            String(body.caseType || '').trim(),
+            String(body.mobileNo || '').trim(),
+            String(body.motherName || '').trim(),
+            String(body.address || '').trim(),
+            String(body.admissionDate || '').trim(),
+            String(body.admissionTime || '').trim(),
+            String(body.dischargeType || 'Normal Discharge').trim(),
+            String(body.dischargeDate || '').trim(),
+            String(body.dischargeTime || '').trim(),
+            String(body.conditionAtDischarge || 'Stable / Improved').trim(),
+            String(body.customCondition || '').trim(),
+            String(body.clinicalSummary || ''),
+            String(body.savedBy || '').trim()
+          ]
+        );
+        return res.status(200).json({
+          success: true,
+          report: mapReportRow(upsertRes.rows[0])
+        });
+      }
+
+      return res.status(405).json({ success: false, error: 'Method not allowed' });
+    }
+
+    // ---------------------------------------------------------
     // 15. DISCHARGE DATE EDIT OTP AUDIT LOG & BACKEND VALIDATION
     //     (/api/discharge-date-audit)
     // ---------------------------------------------------------
@@ -7724,6 +7883,156 @@ export default async function handler(req, res) {
     }
 
     // ---------------------------------------------------------
+    // 22A. GPF EMPLOYEE MASTER (PERMANENT STORAGE, SEARCH & AUTO-FILL)
+    // ---------------------------------------------------------
+    if (route === 'gpf-employees' || req.query.route === 'gpf-employees') {
+      await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_employee_master (id BIGSERIAL PRIMARY KEY, employee_id VARCHAR(48) UNIQUE, employee_name VARCHAR(255) NOT NULL, designation VARCHAR(255) DEFAULT '', office_name VARCHAR(255) DEFAULT '', gpf_number VARCHAR(80) UNIQUE NOT NULL, basic_pay NUMERIC(14,2) DEFAULT 0, date_of_birth VARCHAR(32) DEFAULT '', date_of_appointment VARCHAR(32) DEFAULT '', date_of_retirement VARCHAR(64) DEFAULT '', reference_number VARCHAR(120) DEFAULT '', created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP);`);
+
+      if (req.method === 'GET') {
+        const gpfNum = String(req.query.gpfNumber || '').trim();
+        const q = String(req.query.q || '').trim().toLowerCase();
+
+        if (gpfNum) {
+          const exactRes = await db.query(
+            `SELECT * FROM gpf_employee_master WHERE LOWER(TRIM(gpf_number)) = LOWER($1) LIMIT 1`,
+            [gpfNum]
+          );
+          if (exactRes.rows && exactRes.rows[0]) {
+            const r = exactRes.rows[0];
+            return res.status(200).json({
+              success: true,
+              found: true,
+              employee: {
+                id: Number(r.id),
+                employeeId: r.employee_id,
+                employeeName: r.employee_name,
+                designation: r.designation,
+                officeName: r.office_name,
+                gpfAccountNo: r.gpf_number,
+                basicPay: Number(r.basic_pay) || 0,
+                dob: r.date_of_birth,
+                dateOfAppointment: r.date_of_appointment,
+                dateOfRetirement: r.date_of_retirement,
+                referenceNo: r.reference_number,
+                createdAt: r.created_at,
+                updatedAt: r.updated_at,
+              },
+            });
+          }
+          return res.status(200).json({ success: true, found: false, employee: null });
+        }
+
+        const resEmp = await db.query(
+          `SELECT * FROM gpf_employee_master ORDER BY employee_name ASC, id ASC LIMIT 500`
+        );
+        let employees = (resEmp.rows || []).map((r) => ({
+          id: Number(r.id),
+          employeeId: r.employee_id,
+          employeeName: r.employee_name,
+          designation: r.designation,
+          officeName: r.office_name,
+          gpfAccountNo: r.gpf_number,
+          basicPay: Number(r.basic_pay) || 0,
+          dob: r.date_of_birth,
+          dateOfAppointment: r.date_of_appointment,
+          dateOfRetirement: r.date_of_retirement,
+          referenceNo: r.reference_number,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        }));
+        if (q) {
+          employees = employees.filter(
+            (e) =>
+              e.employeeName.toLowerCase().includes(q) ||
+              e.gpfAccountNo.toLowerCase().includes(q) ||
+              (e.employeeId || '').toLowerCase().includes(q)
+          );
+        }
+        return res.status(200).json({ success: true, employees });
+      }
+
+      if (req.method === 'POST') {
+        const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+        const gpfNumber = String(body.gpfAccountNo || body.gpfNumber || '').trim();
+        const employeeName = String(body.employeeName || '').trim();
+        if (!gpfNumber || !employeeName) {
+          return res.status(400).json({ success: false, error: 'Employee Name and GPF Account Number are required.' });
+        }
+
+        const existing = await db.query(
+          `SELECT id, employee_id FROM gpf_employee_master WHERE LOWER(TRIM(gpf_number)) = LOWER($1) LIMIT 1`,
+          [gpfNumber]
+        );
+
+        let saved = null;
+        if (existing.rows && existing.rows[0]) {
+          const upd = await db.query(
+            `UPDATE gpf_employee_master
+             SET employee_name = $2, designation = $3, office_name = $4, basic_pay = $5,
+                 date_of_birth = $6, date_of_appointment = $7, date_of_retirement = $8,
+                 reference_number = $9, updated_at = NOW()
+             WHERE id = $1 RETURNING *`,
+            [
+              existing.rows[0].id,
+              employeeName,
+              String(body.designation || ''),
+              String(body.officeName || ''),
+              Number(body.basicPay) || 0,
+              String(body.dob || ''),
+              String(body.dateOfAppointment || ''),
+              String(body.dateOfRetirement || ''),
+              String(body.referenceNo || ''),
+            ]
+          );
+          saved = upd.rows[0];
+        } else {
+          const seqRes = await db.query(`SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM gpf_employee_master`);
+          const nextNum = Number(seqRes.rows?.[0]?.next_id) || 1;
+          const uniqueEmpId = `EMP-GPF-${String(nextNum).padStart(4, '0')}`;
+          const ins = await db.query(
+            `INSERT INTO gpf_employee_master (employee_id, employee_name, designation, office_name, gpf_number, basic_pay, date_of_birth, date_of_appointment, date_of_retirement, reference_number, created_at, updated_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW(),NOW()) RETURNING *`,
+            [
+              uniqueEmpId,
+              employeeName,
+              String(body.designation || ''),
+              String(body.officeName || ''),
+              gpfNumber,
+              Number(body.basicPay) || 0,
+              String(body.dob || ''),
+              String(body.dateOfAppointment || ''),
+              String(body.dateOfRetirement || ''),
+              String(body.referenceNo || ''),
+            ]
+          );
+          saved = ins.rows[0];
+        }
+
+        return res.status(200).json({
+          success: true,
+          isUpdate: Boolean(existing.rows && existing.rows[0]),
+          employee: {
+            id: Number(saved.id),
+            employeeId: saved.employee_id,
+            employeeName: saved.employee_name,
+            designation: saved.designation,
+            officeName: saved.office_name,
+            gpfAccountNo: saved.gpf_number,
+            basicPay: Number(saved.basic_pay) || 0,
+            dob: saved.date_of_birth,
+            dateOfAppointment: saved.date_of_appointment,
+            dateOfRetirement: saved.date_of_retirement,
+            referenceNo: saved.reference_number,
+            createdAt: saved.created_at,
+            updatedAt: saved.updated_at,
+          },
+        });
+      }
+
+      return res.status(405).json({ error: 'Method not allowed' });
+    }
+
+    // ---------------------------------------------------------
     // 22. GPF PART FINAL & TEMPORARY ADVANCE (PERSISTENT DB)
     // ---------------------------------------------------------
     if (route === 'gpf-applications' || req.query.route === 'gpf-applications') {
@@ -7839,6 +8148,22 @@ export default async function handler(req, res) {
            ON CONFLICT (gpf_account_no) DO UPDATE SET basic_pay = EXCLUDED.basic_pay, updated_at = NOW()`,
           [gpfAccountNo, Number(emp.basicPay) || 0]
         );
+        await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_employee_master (id BIGSERIAL PRIMARY KEY, employee_id VARCHAR(48) UNIQUE, employee_name VARCHAR(255) NOT NULL, designation VARCHAR(255) DEFAULT '', office_name VARCHAR(255) DEFAULT '', gpf_number VARCHAR(80) UNIQUE NOT NULL, basic_pay NUMERIC(14,2) DEFAULT 0, date_of_birth VARCHAR(32) DEFAULT '', date_of_appointment VARCHAR(32) DEFAULT '', date_of_retirement VARCHAR(64) DEFAULT '', reference_number VARCHAR(120) DEFAULT '', created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP);`);
+        const masterCheck = await db.query(`SELECT id FROM gpf_employee_master WHERE LOWER(TRIM(gpf_number)) = LOWER($1) LIMIT 1`, [gpfAccountNo]);
+        if (masterCheck.rows && masterCheck.rows[0]) {
+          await db.query(
+            `UPDATE gpf_employee_master SET employee_name = $2, designation = $3, office_name = $4, basic_pay = $5, date_of_birth = $6, date_of_appointment = $7, date_of_retirement = $8, reference_number = $9, updated_at = NOW() WHERE id = $1`,
+            [masterCheck.rows[0].id, employeeName, String(emp.designation || ''), String(emp.officeName || ''), Number(emp.basicPay) || 0, String(emp.dob || ''), String(emp.dateOfAppointment || ''), String(emp.dateOfRetirement || ''), String(emp.referenceNo || '')]
+          );
+        } else {
+          const seqEmp = await db.query(`SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM gpf_employee_master`);
+          const nextEmpId = `EMP-GPF-${String(Number(seqEmp.rows?.[0]?.next_id) || 1).padStart(4, '0')}`;
+          await db.query(
+            `INSERT INTO gpf_employee_master (employee_id, employee_name, designation, office_name, gpf_number, basic_pay, date_of_birth, date_of_appointment, date_of_retirement, reference_number, created_at, updated_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW(),NOW())`,
+            [nextEmpId, employeeName, String(emp.designation || ''), String(emp.officeName || ''), gpfAccountNo, Number(emp.basicPay) || 0, String(emp.dob || ''), String(emp.dateOfAppointment || ''), String(emp.dateOfRetirement || ''), String(emp.referenceNo || '')]
+          );
+        }
 
         const appId = Number(body.id) || 0;
         const appType = String(body.applicationType || 'PART_FINAL');

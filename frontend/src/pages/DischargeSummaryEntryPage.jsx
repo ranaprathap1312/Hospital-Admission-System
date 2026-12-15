@@ -252,8 +252,14 @@ const DischargeSummaryEntryPage = () => {
   const [cursorPos, setCursorPos] = useState(0);
   const textareaRef = useRef(null);
 
-  // Toast / PDF state
+  // Toast / Save Modal / Saved Reports / PDF state
   const [toastMsg, setToastMsg] = useState('');
+  const [savingReport, setSavingReport] = useState(false);
+  const [saveSuccessModalOpen, setSaveSuccessModalOpen] = useState(false);
+  const [showSavedReportsModal, setShowSavedReportsModal] = useState(false);
+  const [savedReportsList, setSavedReportsList] = useState([]);
+  const [loadingSavedReports, setLoadingSavedReports] = useState(false);
+  const [savedReportsSearch, setSavedReportsSearch] = useState('');
   const [exportingPdf, setExportingPdf] = useState(false);
   const page1Ref = useRef(null);
   const page2Ref = useRef(null);
@@ -330,30 +336,59 @@ const DischargeSummaryEntryPage = () => {
     loadInitial();
   }, [routePatientId, patient]);
 
-  // Load saved draft whenever active patient changes
+  // Load permanently saved report from PostgreSQL (with localStorage cache fallback) whenever active patient changes
   useEffect(() => {
     if (!patient?.patientId) return;
+    let cancelled = false;
     const draftKey = `ghvdm_discharge_summary_${patient.patientId}`;
+
+    const applySavedData = (d) => {
+      setDischargeType(d.dischargeType || 'Normal Discharge');
+      setDischargeDate(d.dischargeDate || (patient.dischargeDate ? String(patient.dischargeDate).slice(0, 10) : getTodayIsoDate()));
+      setDischargeTime(d.dischargeTime || (patient.dischargeTime ? String(patient.dischargeTime).slice(0, 5) : getCurrentTime24()));
+      setConditionAtDischarge(d.conditionAtDischarge || 'Stable / Improved');
+      setCustomCondition(d.customCondition || '');
+      setClinicalSummary(d.clinicalSummary || '');
+    };
+
+    let hasLocal = false;
     try {
       const raw = localStorage.getItem(draftKey);
       if (raw) {
-        const d = JSON.parse(raw);
-        setDischargeType(d.dischargeType || 'Normal Discharge');
-        setDischargeDate(d.dischargeDate || getTodayIsoDate());
-        setDischargeTime(d.dischargeTime || getCurrentTime24());
-        setConditionAtDischarge(d.conditionAtDischarge || 'Stable / Improved');
-        setCustomCondition(d.customCondition || '');
-        setClinicalSummary(d.clinicalSummary || '');
-        return;
+        applySavedData(JSON.parse(raw));
+        hasLocal = true;
       }
     } catch {}
 
-    setDischargeType('Normal Discharge');
-    setDischargeDate(patient.dischargeDate ? String(patient.dischargeDate).slice(0, 10) : getTodayIsoDate());
-    setDischargeTime(patient.dischargeTime ? String(patient.dischargeTime).slice(0, 5) : getCurrentTime24());
-    setConditionAtDischarge('Stable / Improved');
-    setCustomCondition('');
-    setClinicalSummary('');
+    if (!hasLocal) {
+      setDischargeType('Normal Discharge');
+      setDischargeDate(patient.dischargeDate ? String(patient.dischargeDate).slice(0, 10) : getTodayIsoDate());
+      setDischargeTime(patient.dischargeTime ? String(patient.dischargeTime).slice(0, 5) : getCurrentTime24());
+      setConditionAtDischarge('Stable / Improved');
+      setCustomCondition('');
+      setClinicalSummary('');
+    }
+
+    const loadFromDb = async () => {
+      try {
+        const res = await fetch(`/api/patient-summary-reports?patientId=${encodeURIComponent(patient.patientId)}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data?.success && data.report) {
+          applySavedData(data.report);
+          try {
+            localStorage.setItem(draftKey, JSON.stringify(data.report));
+          } catch {}
+        }
+      } catch (err) {
+        console.error('Error loading saved patient summary from DB:', err);
+      }
+    };
+    loadFromDb();
+
+    return () => {
+      cancelled = true;
+    };
   }, [patient?.patientId]);
 
   // Fetch full IP numbers for the selected ward
@@ -750,29 +785,108 @@ const DischargeSummaryEntryPage = () => {
     showToast('Sentence deleted ✓');
   };
 
-  const handleSaveDraft = () => {
+  const handleSaveReport = async () => {
     if (!patient?.patientId) {
       showToast('Please select a patient IP Number first.');
       return;
     }
-    const draftKey = `ghvdm_discharge_summary_${patient.patientId}`;
+    if (savingReport) return;
+    setSavingReport(true);
+
     const payload = {
       patientId: patient.patientId,
+      patientName: patient.patientName || '',
+      age: patient.age != null ? String(patient.age) : '',
+      gender: patient.gender || '',
+      wardName: patient.wardName || '',
+      caseType: patient.caseType || 'NON MLC',
+      mobileNo: patient.mobileNo || '',
+      motherName: patient.motherName || '',
+      address: patient.address || '',
+      admissionDate: patient.admissionDate || '',
+      admissionTime: patient.admissionTime || '',
       dischargeType,
       dischargeDate,
       dischargeTime,
       conditionAtDischarge,
       customCondition,
       clinicalSummary,
+      savedBy: localStorage.getItem('userName') || localStorage.getItem('assistantName') || 'Hospital Staff',
       savedAt: new Date().toISOString()
     };
+
+    const draftKey = `ghvdm_discharge_summary_${patient.patientId}`;
     try {
       localStorage.setItem(draftKey, JSON.stringify(payload));
-      showToast(`Draft saved for ${patient.patientId} ✓`);
+    } catch {}
+
+    try {
+      const res = await fetch('/api/patient-summary-reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Database save failed');
+      }
+      const data = await res.json();
+      if (data?.report) {
+        try {
+          localStorage.setItem(draftKey, JSON.stringify(data.report));
+        } catch {}
+      }
+      setSaveSuccessModalOpen(true);
     } catch (err) {
-      console.error('Save draft error:', err);
-      showToast('Failed to save draft.');
+      console.error('Save patient summary error:', err);
+      showToast('Failed to save to database. Please try again.');
+    } finally {
+      setSavingReport(false);
     }
+  };
+
+  const fetchSavedReports = async (searchText = '') => {
+    setLoadingSavedReports(true);
+    try {
+      const q = searchText.trim() ? `?search=${encodeURIComponent(searchText.trim())}` : '';
+      const res = await fetch(`/api/patient-summary-reports${q}`, { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        setSavedReportsList(Array.isArray(data?.reports) ? data.reports : []);
+      }
+    } catch (err) {
+      console.error('Error loading saved reports:', err);
+    } finally {
+      setLoadingSavedReports(false);
+    }
+  };
+
+  const handleOpenSavedReport = (rep) => {
+    if (!rep?.patientId) return;
+    setPatient({
+      patientId: rep.patientId,
+      patientName: rep.patientName,
+      age: rep.age,
+      gender: rep.gender,
+      wardName: rep.wardName,
+      caseType: rep.caseType,
+      mobileNo: rep.mobileNo,
+      motherName: rep.motherName,
+      address: rep.address,
+      admissionDate: rep.admissionDate,
+      admissionTime: rep.admissionTime,
+      dischargeDate: rep.dischargeDate,
+      dischargeTime: rep.dischargeTime
+    });
+    if (rep.wardName) setSelectedWard(rep.wardName);
+    setDischargeType(rep.dischargeType || 'Normal Discharge');
+    setDischargeDate(rep.dischargeDate || getTodayIsoDate());
+    setDischargeTime(rep.dischargeTime || getCurrentTime24());
+    setConditionAtDischarge(rep.conditionAtDischarge || 'Stable / Improved');
+    setCustomCondition(rep.customCondition || '');
+    setClinicalSummary(rep.clinicalSummary || '');
+    setShowSavedReportsModal(false);
+    showToast(`Loaded saved report for ${rep.patientId}`);
   };
 
   const handleClear = () => {
@@ -790,178 +904,194 @@ const DischargeSummaryEntryPage = () => {
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
       const pageW = pdf.internal.pageSize.getWidth();   // 210 mm
       const pageH = pdf.internal.pageSize.getHeight();  // 297 mm
-      const marginX = 6;
-      const topY = 2; // 2 mm top margin
-      const bottomY = 2; // 2 mm bottom margin
+      const marginX = 7;
+      const topY = 5;
+      const bottomY = 5;
       const contentW = pageW - marginX * 2;
-      let y = topY + 4;
+      let y = topY + 5;
 
-      // Outer border
-      pdf.setDrawColor(148, 163, 184);
-      pdf.setLineWidth(0.35);
+      // Crisp Dark Border
+      pdf.setDrawColor(0, 0, 0);
+      pdf.setLineWidth(0.4);
       pdf.rect(marginX - 2, topY, contentW + 4, pageH - topY - bottomY);
 
-      // Header
+      // Header (Pure Black & Bold)
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(13);
-      pdf.setTextColor(15, 45, 92);
+      pdf.setFontSize(14);
+      pdf.setTextColor(0, 0, 0);
       pdf.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageW / 2, y, { align: 'center' });
-      y += 4.2;
-      pdf.setFontSize(8);
-      pdf.setTextColor(71, 85, 105);
+      y += 4.5;
+      pdf.setFontSize(9);
+      pdf.setTextColor(0, 0, 0);
       pdf.text('DEPARTMENT OF HEALTH & FAMILY WELFARE • GOVERNMENT OF TAMIL NADU', pageW / 2, y, { align: 'center' });
       y += 2.5;
-      pdf.setDrawColor(15, 59, 122);
+      pdf.setDrawColor(0, 0, 0);
       pdf.setLineWidth(0.6);
       pdf.line(marginX, y, pageW - marginX, y);
       y += 3.5;
 
       // Banner
       pdf.setFillColor(224, 242, 254);
-      pdf.setDrawColor(125, 211, 252);
-      pdf.setLineWidth(0.25);
-      pdf.roundedRect(marginX, y, contentW, 10, 1.5, 1.5, 'FD');
+      pdf.setDrawColor(0, 0, 0);
+      pdf.setLineWidth(0.3);
+      pdf.roundedRect(marginX, y, contentW, 10.5, 1.5, 1.5, 'FD');
       pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(10.5);
+      pdf.setTextColor(0, 0, 0);
+      pdf.text('COMPREHENSIVE PATIENT CLINICAL & INPATIENT MEDICAL REPORT', pageW / 2, y + 4.5, { align: 'center' });
       pdf.setFontSize(9.5);
-      pdf.setTextColor(15, 45, 92);
-      pdf.text('COMPREHENSIVE PATIENT CLINICAL & INPATIENT MEDICAL REPORT', pageW / 2, y + 4.3, { align: 'center' });
-      pdf.setFontSize(8.5);
-      pdf.setTextColor(29, 78, 216);
-      pdf.text('– Discharge Summary –', pageW / 2, y + 8.3, { align: 'center' });
+      pdf.setTextColor(0, 0, 0);
+      pdf.text('– Discharge Summary –', pageW / 2, y + 8.8, { align: 'center' });
       y += 12.5;
 
       // IP Number + Patient Name Boxes
       const halfW = (contentW - 4) / 2;
       pdf.setFillColor(254, 240, 138);
-      pdf.setDrawColor(234, 179, 8);
-      pdf.setLineWidth(0.5);
+      pdf.setDrawColor(0, 0, 0);
+      pdf.setLineWidth(0.45);
       pdf.roundedRect(marginX, y, halfW, 14, 1.5, 1.5, 'FD');
-      pdf.setFontSize(7);
-      pdf.setTextColor(133, 77, 14);
-      pdf.text('PATIENT IP NUMBER', marginX + 3, y + 4);
-      pdf.setFontSize(14);
-      pdf.setTextColor(15, 23, 42);
-      pdf.text(String(ipDisplay || '—'), marginX + 3, y + 11);
+      pdf.setFontSize(8);
+      pdf.setTextColor(0, 0, 0);
+      pdf.text('PATIENT IP NUMBER', marginX + 3, y + 4.2);
+      pdf.setFontSize(15);
+      pdf.setTextColor(0, 0, 0);
+      pdf.text(String(ipDisplay || '—'), marginX + 3, y + 11.2);
 
       const rightBoxX = marginX + halfW + 4;
       pdf.setFillColor(245, 208, 254);
-      pdf.setDrawColor(192, 38, 211);
+      pdf.setDrawColor(0, 0, 0);
       pdf.roundedRect(rightBoxX, y, halfW, 14, 1.5, 1.5, 'FD');
-      pdf.setFontSize(7);
-      pdf.setTextColor(112, 26, 117);
-      pdf.text('PATIENT FULL NAME', rightBoxX + 3, y + 4);
-      pdf.setFontSize(12);
-      pdf.setTextColor(30, 27, 75);
+      pdf.setFontSize(8);
+      pdf.setTextColor(0, 0, 0);
+      pdf.text('PATIENT FULL NAME', rightBoxX + 3, y + 4.2);
+      pdf.setFontSize(13);
+      pdf.setTextColor(0, 0, 0);
       const nameClipped = pdf.splitTextToSize(String(nameDisplay || '—'), halfW - 6)[0] || '';
-      pdf.text(nameClipped, rightBoxX + 3, y + 11);
-      y += 16.5;
+      pdf.text(nameClipped, rightBoxX + 3, y + 11.2);
+      y += 16;
 
       // Discharge Type & Date/Time Row
       pdf.setFillColor(248, 250, 252);
-      pdf.setDrawColor(203, 213, 225);
-      pdf.setLineWidth(0.25);
-      pdf.roundedRect(marginX, y, contentW, 7.5, 1, 1, 'FD');
-      pdf.setFontSize(8);
-      pdf.setTextColor(15, 45, 92);
-      pdf.text(`Discharge Type : ${dischargeType}`, marginX + 3, y + 5);
-      pdf.text(`Discharge Date & Time : ${disDateDisplay} ${disTimeDisplay}`, pageW - marginX - 3, y + 5, { align: 'right' });
-      y += 10;
+      pdf.setDrawColor(0, 0, 0);
+      pdf.setLineWidth(0.3);
+      pdf.roundedRect(marginX, y, contentW, 8, 1, 1, 'FD');
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9.5);
+      pdf.setTextColor(0, 0, 0);
+      pdf.text(`Discharge Type : ${dischargeType}`, marginX + 3, y + 5.3);
+      pdf.text(`Discharge Date & Time : ${disDateDisplay} ${disTimeDisplay}`, pageW - marginX - 3, y + 5.3, { align: 'right' });
+      y += 10.5;
 
       // Particulars Table
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(8.5);
-      pdf.setTextColor(29, 78, 216);
+      pdf.setFontSize(10);
+      pdf.setTextColor(0, 0, 0);
       pdf.text('1. PATIENT & CLINICAL DIAGNOSIS PARTICULARS', marginX, y);
       y += 2;
 
-      const colW = [32, contentW / 2 - 32, 36, contentW / 2 - 36];
+      const colW = [34, contentW / 2 - 34, 40, contentW / 2 - 40];
       const tableRows = [
         ['Age / Gender', ageGenderDisplay, 'Admission Date & Time', admDateTimeDisplay || '—'],
         ['IP No / Case Type', `${ipDisplay} / ${patient?.caseType || 'NON MLC'}`, 'Admitted Ward', patient?.wardName || '—'],
         ['Mobile', patient?.mobileNo || '—', 'Attender / Relative', patient?.motherName || '—'],
       ];
       pdf.setFillColor(15, 76, 156);
-      pdf.rect(marginX, y, contentW, 5.5, 'F');
-      pdf.setFontSize(7.5);
+      pdf.rect(marginX, y, contentW, 6.2, 'F');
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9);
       pdf.setTextColor(255, 255, 255);
       let cx = marginX;
       ['Field', 'Details', 'Field', 'Details'].forEach((h, i) => {
-        pdf.text(h, cx + 2, y + 3.8);
+        pdf.text(h, cx + 2, y + 4.3);
         cx += colW[i];
       });
-      y += 5.5;
+      y += 6.2;
 
       tableRows.forEach((r) => {
-        pdf.setDrawColor(203, 213, 225);
-        pdf.rect(marginX, y, contentW, 5.8);
+        pdf.setDrawColor(0, 0, 0);
+        pdf.setLineWidth(0.25);
+        pdf.rect(marginX, y, contentW, 6.5);
         let rx = marginX;
         r.forEach((cell, i) => {
-          pdf.setFont('helvetica', i % 2 === 0 ? 'bold' : 'normal');
-          pdf.setTextColor(15, 23, 42);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(9.2);
+          pdf.setTextColor(0, 0, 0);
           const txt = pdf.splitTextToSize(String(cell || '—'), colW[i] - 3)[0] || '';
-          pdf.text(txt, rx + 2, y + 4);
+          pdf.text(txt, rx + 2, y + 4.5);
           rx += colW[i];
         });
-        y += 5.8;
+        y += 6.5;
       });
       y += 3.5;
 
       // Condition at Discharge
       pdf.setFillColor(220, 252, 231);
-      pdf.setDrawColor(134, 239, 172);
-      pdf.roundedRect(marginX, y, contentW, 7, 1.2, 1.2, 'FD');
+      pdf.setDrawColor(0, 0, 0);
+      pdf.setLineWidth(0.3);
+      pdf.roundedRect(marginX, y, contentW, 7.5, 1.2, 1.2, 'FD');
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(8.5);
-      pdf.setTextColor(22, 101, 52);
-      pdf.text(`Condition at Discharge : ${effectiveCondition}`, pageW / 2, y + 4.8, { align: 'center' });
-      y += 9.5;
+      pdf.setFontSize(10);
+      pdf.setTextColor(0, 0, 0);
+      pdf.text(`Condition at Discharge : ${effectiveCondition}`, pageW / 2, y + 5.1, { align: 'center' });
+      y += 10;
 
-      // Unified Clinical Summary & Medicine Prescription Box (Auto-scaled to fit 1 A4 Page)
-      const footerReserve = 16;
-      const boxMaxH = Math.max(40, pageH - bottomY - footerReserve - y);
-      pdf.setDrawColor(147, 197, 253);
+      // Unified Clinical Summary & Medicine Prescription Box (15px / 11.25pt Bold Pure Black, No Empty Space)
+      const footerReserve = 15;
+      const boxMaxH = Math.max(32, pageH - bottomY - footerReserve - y);
+      pdf.setDrawColor(0, 0, 0);
       pdf.setFillColor(239, 246, 255);
-      pdf.rect(marginX, y, contentW, 6, 'FD');
+      pdf.setLineWidth(0.35);
+      pdf.rect(marginX, y, contentW, 6.8, 'FD');
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(8);
-      pdf.setTextColor(15, 59, 122);
-      pdf.text('CLINICAL SUMMARY & MEDICINE PRESCRIPTION', marginX + 2.5, y + 4.2);
+      pdf.setFontSize(9.5);
+      pdf.setTextColor(0, 0, 0);
+      pdf.text('CLINICAL SUMMARY & MEDICINE PRESCRIPTION', marginX + 2.5, y + 4.7);
 
-      const summaryBodyY = y + 6;
-      const summaryBodyH = boxMaxH - 6;
-      pdf.setFillColor(255, 255, 255);
-      pdf.rect(marginX, summaryBodyY, contentW, summaryBodyH, 'D');
-
+      const summaryBodyY = y + 6.8;
+      const maxBodyH = boxMaxH - 6.8;
       const summaryText = String(clinicalSummary || '—').trim() || '—';
-      let fontSize = 9;
+
+      // Preserve 15px CSS (~11.25pt PDF) as primary size; only scale down if text overflows 1 A4 page
+      let fontSize = 11.25;
       let lines = [];
-      let lineHeightMm = 4.2;
-      while (fontSize >= 5.5) {
-        pdf.setFont('helvetica', 'normal');
+      let lineHeightMm = 5.2;
+      while (fontSize >= 7.5) {
+        pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(fontSize);
-        lineHeightMm = fontSize * 0.45;
-        lines = pdf.splitTextToSize(summaryText, contentW - 5);
-        if (lines.length * lineHeightMm <= summaryBodyH - 4) break;
+        lineHeightMm = fontSize * 0.46;
+        lines = pdf.splitTextToSize(summaryText, contentW - 6);
+        if (lines.length * lineHeightMm <= maxBodyH - 6) break;
         fontSize -= 0.5;
       }
-      const maxLines = Math.max(1, Math.floor((summaryBodyH - 4) / lineHeightMm));
-      pdf.setTextColor(15, 23, 42);
-      pdf.text(lines.slice(0, maxLines), marginX + 2.5, summaryBodyY + 4.5);
 
-      // Footer
-      const footerY = pageH - bottomY - 9;
-      pdf.setDrawColor(203, 213, 225);
+      const maxLines = Math.max(1, Math.floor((maxBodyH - 6) / lineHeightMm));
+      const drawnLines = lines.slice(0, maxLines);
+      const naturalBodyH = Math.max(22, Math.min(maxBodyH, drawnLines.length * lineHeightMm + 7));
+
+      pdf.setFillColor(255, 255, 255);
+      pdf.setDrawColor(0, 0, 0);
+      pdf.rect(marginX, summaryBodyY, contentW, naturalBodyH, 'FD');
+
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(fontSize);
+      pdf.setTextColor(0, 0, 0);
+      pdf.text(drawnLines, marginX + 3, summaryBodyY + 5.2);
+
+      // Footer placed cleanly right below summary box (or at bottom of page without huge gap)
+      const footerY = Math.min(pageH - bottomY - 10, summaryBodyY + naturalBodyH + 7);
+      pdf.setDrawColor(0, 0, 0);
+      pdf.setLineWidth(0.3);
       pdf.line(marginX, footerY - 3, pageW - marginX, footerY - 3);
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(8);
-      pdf.setTextColor(15, 23, 42);
+      pdf.setFontSize(9);
+      pdf.setTextColor(0, 0, 0);
       pdf.text('Prepared By / Staff Nurse', marginX + 2, footerY + 1);
       pdf.text('Medical Officer / Duty Doctor', pageW - marginX - 2, footerY + 1, { align: 'right' });
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(7);
-      pdf.setTextColor(100, 116, 139);
-      pdf.text('Medical Records Section, GH Virudhachalam', marginX + 2, footerY + 5);
-      pdf.text(`Generated on : ${generatedAt}`, pageW - marginX - 2, footerY + 5, { align: 'right' });
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(0, 0, 0);
+      pdf.text('Medical Records Section, GH Virudhachalam', marginX + 2, footerY + 5.2);
+      pdf.text(`Generated on : ${generatedAt}`, pageW - marginX - 2, footerY + 5.2, { align: 'right' });
 
       const fileName = `${(patient?.patientId || 'Discharge_Summary').replace(/[^A-Za-z0-9_-]/g, '_')}.pdf`;
       pdf.save(fileName);
@@ -996,14 +1126,15 @@ const DischargeSummaryEntryPage = () => {
       <style>{`
         @page {
           size: A4 portrait;
-          margin: 2mm;
+          margin: 5mm;
         }
         @media print {
           body * { visibility: hidden !important; }
-          .ds-print-area, .ds-print-area * { visibility: visible !important; }
+          .ds-print-area, .ds-print-area * { visibility: visible !important; color: #000000 !important; font-weight: 700 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          .ds-print-area th { color: #ffffff !important; }
           .ds-print-area { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; padding: 0 !important; margin: 0 !important; }
           .ds-page-badge { display: none !important; }
-          .ds-a4-card { box-shadow: none !important; border: none !important; page-break-after: avoid !important; break-inside: avoid !important; margin: 0 !important; max-height: 292mm !important; overflow: hidden !important; }
+          .ds-a4-card { box-shadow: none !important; border: 1.5px solid #000000 !important; page-break-after: avoid !important; break-inside: avoid !important; margin: 0 !important; max-height: 287mm !important; overflow: hidden !important; }
         }
       `}</style>
 
@@ -1041,25 +1172,49 @@ const DischargeSummaryEntryPage = () => {
 
             {/* Action Row: Back to Patient Search | Title Pill | Ward Name + FULL IP Number Select */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginTop: '10px' }}>
-              <button
-                type="button"
-                onClick={() => navigate('/patient-search')}
-                style={{
-                  backgroundColor: '#1d4ed8',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '7px',
-                  padding: '6px 12px',
-                  fontSize: '0.82rem',
-                  fontWeight: '800',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px'
-                }}
-              >
-                <ArrowLeft size={15} /> Patient Search
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => navigate('/patient-search')}
+                  style={{
+                    backgroundColor: '#1d4ed8',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '7px',
+                    padding: '6px 12px',
+                    fontSize: '0.82rem',
+                    fontWeight: '800',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px'
+                  }}
+                >
+                  <ArrowLeft size={15} /> Patient Search
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSavedReportsModal(true);
+                    fetchSavedReports(savedReportsSearch);
+                  }}
+                  style={{
+                    backgroundColor: '#0f766e',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '7px',
+                    padding: '6px 12px',
+                    fontSize: '0.82rem',
+                    fontWeight: '800',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px'
+                  }}
+                >
+                  <BookOpen size={15} /> Saved Reports
+                </button>
+              </div>
 
               <div style={{ backgroundColor: '#0f3b7a', color: '#ffffff', padding: '6px 16px', borderRadius: '8px', fontSize: '0.88rem', fontWeight: '800', letterSpacing: '0.3px' }}>
                 Discharge Summary Entry
@@ -1311,12 +1466,13 @@ const DischargeSummaryEntryPage = () => {
                       placeholder="Type or insert BP, Hb, Platelet, Medicines (Tab. Paracetamol – 1-0-1, Tab. Ranitidine – 1-0-0, ...), Injections, Advice & Follow Up in a single paragraph..."
                       style={{
                         width: '100%',
-                        padding: '8px 10px',
+                        padding: '10px 12px',
                         borderRadius: '6px',
-                        border: '1.5px solid #94a3b8',
-                        fontSize: '0.88rem',
-                        lineHeight: '1.55',
-                        color: '#0f172a',
+                        border: '1.5px solid #000000',
+                        fontSize: '15px',
+                        fontWeight: '700',
+                        lineHeight: '1.5',
+                        color: '#000000',
                         resize: 'vertical',
                         boxSizing: 'border-box',
                         fontFamily: 'inherit'
@@ -1432,25 +1588,14 @@ const DischargeSummaryEntryPage = () => {
                       <RotateCcw size={15} /> Clear
                     </button>
                     {!isViewerOnly && (
-                    <>
                     <button
                       type="button"
-                      onClick={handleSaveDraft}
-                      style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '8px 14px', fontSize: '0.84rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                      disabled={savingReport}
+                      onClick={handleSaveReport}
+                      style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '9px 20px', fontSize: '0.9rem', fontWeight: '800', cursor: savingReport ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 2px 8px rgba(21, 128, 61, 0.25)' }}
                     >
-                      <Save size={15} /> Save Draft
+                      <Save size={15} /> {savingReport ? 'Saving...' : 'Save'}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleSaveDraft();
-                        showToast(`Discharge Summary saved for ${ipDisplay} ✓`);
-                      }}
-                      style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '8px 16px', fontSize: '0.84rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                    >
-                      <Check size={15} /> Save
-                    </button>
-                    </>
                     )}
                   </div>
 
@@ -1501,57 +1646,57 @@ const DischargeSummaryEntryPage = () => {
               }}
             >
               {/* A4 Header */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', borderBottom: '2px solid #0f3b7a', paddingBottom: '8px' }}>
-                <img src="/new_logo.jpg" alt="Logo" style={{ width: '40px', height: '40px', borderRadius: '50%', objectFit: 'cover' }} />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', borderBottom: '2px solid #000000', paddingBottom: '6px' }}>
+                <img src="/new_logo.jpg" alt="Logo" style={{ width: '42px', height: '42px', borderRadius: '50%', objectFit: 'cover' }} />
                 <div style={{ flex: 1, textAlign: 'center', paddingRight: '36px' }}>
-                  <div style={{ fontSize: '1rem', fontWeight: '900', color: '#0f2d5c' }}>GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
-                  <div style={{ fontSize: '0.68rem', fontWeight: '700', color: '#475569' }}>DEPARTMENT OF HEALTH &amp; FAMILY WELFARE</div>
-                  <div style={{ fontSize: '0.66rem', fontWeight: '700', color: '#475569' }}>GOVERNMENT OF TAMIL NADU</div>
+                  <div style={{ fontSize: '18px', fontWeight: '900', color: '#000000' }}>GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
+                  <div style={{ fontSize: '12px', fontWeight: '800', color: '#000000' }}>DEPARTMENT OF HEALTH &amp; FAMILY WELFARE</div>
+                  <div style={{ fontSize: '12px', fontWeight: '800', color: '#000000' }}>GOVERNMENT OF TAMIL NADU</div>
                 </div>
               </div>
 
               {/* Report Banner */}
-              <div style={{ backgroundColor: '#e0f2fe', border: '1px solid #7dd3fc', borderRadius: '6px', padding: '5px 8px', textAlign: 'center' }}>
-                <div style={{ fontSize: '0.78rem', fontWeight: '900', color: '#0f2d5c' }}>
+              <div style={{ backgroundColor: '#e0f2fe', border: '1.5px solid #000000', borderRadius: '6px', padding: '5px 8px', textAlign: 'center' }}>
+                <div style={{ fontSize: '14px', fontWeight: '900', color: '#000000' }}>
                   COMPREHENSIVE PATIENT CLINICAL &amp; INPATIENT MEDICAL REPORT
                 </div>
-                <div style={{ fontSize: '0.74rem', fontWeight: '800', color: '#1d4ed8' }}>
+                <div style={{ fontSize: '13px', fontWeight: '800', color: '#000000' }}>
                   – Discharge Summary –
                 </div>
               </div>
 
               {/* PDF PATIENT DETAILS DESIGN: Top Row = Extra-Large IP Number (Left) + Extra-Large Full Name (Right) */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                <div style={{ backgroundColor: '#fef08a', border: '2px solid #eab308', borderRadius: '8px', padding: '6px 10px' }}>
-                  <div style={{ fontSize: '0.64rem', fontWeight: '900', color: '#854d0e', letterSpacing: '0.6px' }}>
+                <div style={{ backgroundColor: '#fef08a', border: '2px solid #000000', borderRadius: '8px', padding: '6px 10px' }}>
+                  <div style={{ fontSize: '11px', fontWeight: '900', color: '#000000', letterSpacing: '0.5px' }}>
                     PATIENT IP NUMBER
                   </div>
-                  <div style={{ fontFamily: 'monospace', fontSize: '1.45rem', fontWeight: '900', color: '#0f172a', letterSpacing: '0.7px', lineHeight: '1.18', whiteSpace: 'nowrap', marginTop: '2px' }}>
+                  <div style={{ fontFamily: 'monospace', fontSize: '21px', fontWeight: '900', color: '#000000', letterSpacing: '0.7px', lineHeight: '1.18', whiteSpace: 'nowrap', marginTop: '2px' }}>
                     {ipDisplay}
                   </div>
                 </div>
 
-                <div style={{ backgroundColor: '#f5d0fe', border: '2px solid #c026d3', borderRadius: '8px', padding: '6px 10px' }}>
-                  <div style={{ fontSize: '0.64rem', fontWeight: '900', color: '#701a75', letterSpacing: '0.6px' }}>
+                <div style={{ backgroundColor: '#f5d0fe', border: '2px solid #000000', borderRadius: '8px', padding: '6px 10px' }}>
+                  <div style={{ fontSize: '11px', fontWeight: '900', color: '#000000', letterSpacing: '0.5px' }}>
                     PATIENT FULL NAME
                   </div>
-                  <div style={{ fontSize: '1.28rem', fontWeight: '900', color: '#1e1b4b', letterSpacing: '0.4px', lineHeight: '1.18', wordBreak: 'break-word', marginTop: '2px' }}>
+                  <div style={{ fontSize: '19px', fontWeight: '900', color: '#000000', letterSpacing: '0.4px', lineHeight: '1.18', wordBreak: 'break-word', marginTop: '2px' }}>
                     {nameDisplay}
                   </div>
                 </div>
               </div>
 
               {/* Next Row (Directly BELOW IP Number & Full Name): Discharge Type (Left) + Discharge Date & Time (Right) */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', padding: '5px 8px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.76rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', padding: '5px 8px', backgroundColor: '#f8fafc', border: '1.5px solid #000000', borderRadius: '6px', fontSize: '13px', fontWeight: '800', color: '#000000' }}>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <strong style={{ color: '#0f2d5c' }}>Discharge Type :</strong>
-                  <span style={{ backgroundColor: '#fce7f3', color: '#831843', border: '1px solid #f472b6', fontWeight: '900', padding: '2px 9px', borderRadius: '5px' }}>
+                  <strong style={{ color: '#000000' }}>Discharge Type :</strong>
+                  <span style={{ backgroundColor: '#fce7f3', color: '#000000', border: '1.5px solid #000000', fontWeight: '900', padding: '2px 9px', borderRadius: '5px' }}>
                     {dischargeType}
                   </span>
                 </div>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <strong style={{ color: '#0f2d5c' }}>Discharge Date &amp; Time :</strong>
-                  <span style={{ backgroundColor: '#fef9c3', color: '#0f2d5c', border: '1px solid #fde047', fontWeight: '800', padding: '2px 8px', borderRadius: '5px' }}>
+                  <strong style={{ color: '#000000' }}>Discharge Date &amp; Time :</strong>
+                  <span style={{ backgroundColor: '#fef9c3', color: '#000000', border: '1.5px solid #000000', fontWeight: '900', padding: '2px 8px', borderRadius: '5px' }}>
                     {disDateDisplay} {disTimeDisplay}
                   </span>
                 </div>
@@ -1559,36 +1704,36 @@ const DischargeSummaryEntryPage = () => {
 
               {/* Particulars Table */}
               <div>
-                <div style={{ fontSize: '0.74rem', fontWeight: '900', color: '#1d4ed8', marginBottom: '3px' }}>
+                <div style={{ fontSize: '13.5px', fontWeight: '900', color: '#000000', marginBottom: '3px' }}>
                   1. PATIENT &amp; CLINICAL DIAGNOSIS PARTICULARS
                 </div>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.72rem', border: '1px solid #cbd5e1' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', fontWeight: '700', color: '#000000', border: '1.5px solid #000000' }}>
                   <thead>
                     <tr style={{ backgroundColor: '#0f4c9c', color: '#ffffff' }}>
-                      <th style={{ padding: '4px 6px', textAlign: 'left' }}>Field</th>
-                      <th style={{ padding: '4px 6px', textAlign: 'left' }}>Details</th>
-                      <th style={{ padding: '4px 6px', textAlign: 'left' }}>Field</th>
-                      <th style={{ padding: '4px 6px', textAlign: 'left' }}>Details</th>
+                      <th style={{ padding: '5px 7px', textAlign: 'left', fontWeight: '800', border: '1px solid #000000' }}>Field</th>
+                      <th style={{ padding: '5px 7px', textAlign: 'left', fontWeight: '800', border: '1px solid #000000' }}>Details</th>
+                      <th style={{ padding: '5px 7px', textAlign: 'left', fontWeight: '800', border: '1px solid #000000' }}>Field</th>
+                      <th style={{ padding: '5px 7px', textAlign: 'left', fontWeight: '800', border: '1px solid #000000' }}>Details</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                      <td style={{ padding: '4px 6px', fontWeight: '700', backgroundColor: '#f8fafc' }}>Age / Gender</td>
-                      <td style={{ padding: '4px 6px', fontWeight: '600' }}>{ageGenderDisplay}</td>
-                      <td style={{ padding: '4px 6px', fontWeight: '700', backgroundColor: '#f8fafc' }}>Admission Date &amp; Time</td>
-                      <td style={{ padding: '4px 6px', fontWeight: '600' }}>{admDateTimeDisplay || '—'}</td>
-                    </tr>
-                    <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                      <td style={{ padding: '4px 6px', fontWeight: '700', backgroundColor: '#f8fafc' }}>IP No / Case Type</td>
-                      <td style={{ padding: '4px 6px', fontWeight: '600' }}>{ipDisplay} / {patient?.caseType || 'NON MLC'}</td>
-                      <td style={{ padding: '4px 6px', fontWeight: '700', backgroundColor: '#f8fafc' }}>Admitted Ward</td>
-                      <td style={{ padding: '4px 6px', fontWeight: '700' }}>{patient?.wardName || '—'}</td>
+                    <tr>
+                      <td style={{ padding: '5px 7px', fontWeight: '800', color: '#000000', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Age / Gender</td>
+                      <td style={{ padding: '5px 7px', fontWeight: '800', color: '#000000', border: '1px solid #000000' }}>{ageGenderDisplay}</td>
+                      <td style={{ padding: '5px 7px', fontWeight: '800', color: '#000000', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Admission Date &amp; Time</td>
+                      <td style={{ padding: '5px 7px', fontWeight: '800', color: '#000000', border: '1px solid #000000' }}>{admDateTimeDisplay || '—'}</td>
                     </tr>
                     <tr>
-                      <td style={{ padding: '4px 6px', fontWeight: '700', backgroundColor: '#f8fafc' }}>Mobile</td>
-                      <td style={{ padding: '4px 6px' }}>{patient?.mobileNo || '—'}</td>
-                      <td style={{ padding: '4px 6px', fontWeight: '700', backgroundColor: '#f8fafc' }}>Attender / Relative</td>
-                      <td style={{ padding: '4px 6px', fontWeight: '600' }}>{patient?.motherName || '—'}</td>
+                      <td style={{ padding: '5px 7px', fontWeight: '800', color: '#000000', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>IP No / Case Type</td>
+                      <td style={{ padding: '5px 7px', fontWeight: '800', color: '#000000', border: '1px solid #000000' }}>{ipDisplay} / {patient?.caseType || 'NON MLC'}</td>
+                      <td style={{ padding: '5px 7px', fontWeight: '800', color: '#000000', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Admitted Ward</td>
+                      <td style={{ padding: '5px 7px', fontWeight: '800', color: '#000000', border: '1px solid #000000' }}>{patient?.wardName || '—'}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '5px 7px', fontWeight: '800', color: '#000000', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Mobile</td>
+                      <td style={{ padding: '5px 7px', fontWeight: '800', color: '#000000', border: '1px solid #000000' }}>{patient?.mobileNo || '—'}</td>
+                      <td style={{ padding: '5px 7px', fontWeight: '800', color: '#000000', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Attender / Relative</td>
+                      <td style={{ padding: '5px 7px', fontWeight: '800', color: '#000000', border: '1px solid #000000' }}>{patient?.motherName || '—'}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -1596,27 +1741,27 @@ const DischargeSummaryEntryPage = () => {
 
               {/* Condition Pill */}
               <div style={{ textAlign: 'center' }}>
-                <span style={{ display: 'inline-block', backgroundColor: '#dcfce7', border: '1px solid #86efac', color: '#166534', padding: '4px 16px', borderRadius: '6px', fontSize: '0.78rem', fontWeight: '800' }}>
-                  Condition at Discharge : <span style={{ color: '#0f172a' }}>{effectiveCondition}</span>
+                <span style={{ display: 'inline-block', backgroundColor: '#dcfce7', border: '1.5px solid #000000', color: '#000000', padding: '4px 16px', borderRadius: '6px', fontSize: '13.5px', fontWeight: '900' }}>
+                  Condition at Discharge : <span style={{ color: '#000000' }}>{effectiveCondition}</span>
                 </span>
               </div>
 
-              {/* Unified Clinical Summary & Medicine Prescription Box (Single Page A4 Auto-Scale) */}
+              {/* Unified Clinical Summary & Medicine Prescription Box (15px Bold Pure Black, Single Page A4, No Empty Space) */}
               {!isViewerOnly && (
-              <div style={{ border: '1px solid #93c5fd', borderRadius: '6px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-                <div style={{ backgroundColor: '#eff6ff', padding: '4px 8px', borderBottom: '1px solid #bfdbfe', fontSize: '0.74rem', fontWeight: '900', color: '#0f3b7a' }}>
+              <div style={{ border: '1.5px solid #000000', borderRadius: '6px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                <div style={{ backgroundColor: '#eff6ff', padding: '5px 8px', borderBottom: '1.5px solid #000000', fontSize: '13.5px', fontWeight: '900', color: '#000000' }}>
                   CLINICAL SUMMARY &amp; MEDICINE PRESCRIPTION
                 </div>
                 <div
                   style={{
-                    padding: clinicalSummary.length > 750 ? '5px 8px' : '8px 10px',
-                    fontSize: clinicalSummary.length > 900 ? '0.64rem' : clinicalSummary.length > 650 ? '0.69rem' : clinicalSummary.length > 400 ? '0.73rem' : '0.77rem',
-                    lineHeight: clinicalSummary.length > 750 ? '1.32' : '1.45',
-                    color: '#0f172a',
+                    padding: '8px 10px',
+                    fontSize: '15px',
+                    fontWeight: '700',
+                    lineHeight: '1.45',
+                    color: '#000000',
                     whiteSpace: 'pre-wrap',
                     overflowWrap: 'anywhere',
                     wordBreak: 'break-word',
-                    flex: 1,
                   }}
                 >
                   {clinicalSummary || '—'}
@@ -1625,14 +1770,14 @@ const DischargeSummaryEntryPage = () => {
               )}
 
               {/* Signatures Footer */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingTop: '14px', borderTop: '1px dashed #cbd5e1', fontSize: '0.72rem', color: '#334155' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingTop: '10px', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: '800', color: '#000000' }}>
                 <div>
-                  <div style={{ fontWeight: '800', color: '#0f172a' }}>Prepared By / Staff Nurse</div>
-                  <div style={{ fontSize: '0.66rem', color: '#64748b' }}>Medical Records Section, GH Virudhachalam</div>
+                  <div style={{ fontWeight: '900', color: '#000000' }}>Prepared By / Staff Nurse</div>
+                  <div style={{ fontSize: '11.5px', fontWeight: '700', color: '#000000' }}>Medical Records Section, GH Virudhachalam</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontWeight: '800', color: '#0f172a' }}>Medical Officer / Duty Doctor</div>
-                  <div style={{ fontSize: '0.66rem', color: '#64748b' }}>Generated on : {generatedAt}</div>
+                  <div style={{ fontWeight: '900', color: '#000000' }}>Medical Officer / Duty Doctor</div>
+                  <div style={{ fontSize: '11.5px', fontWeight: '700', color: '#000000' }}>Generated on : {generatedAt}</div>
                 </div>
               </div>
             </div>
@@ -2110,6 +2255,101 @@ const DischargeSummaryEntryPage = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= SAVE SUCCESS CONFIRMATION MODAL ================= */}
+      {saveSuccessModalOpen && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.65)', zIndex: 10090, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', width: '100%', maxWidth: '400px', border: '2px solid #16a34a', boxShadow: '0 20px 50px rgba(0,0,0,0.35)', padding: '24px 20px', textAlign: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '12px' }}>
+              <CheckCircle2 size={46} color="#16a34a" />
+            </div>
+            <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#000000', marginBottom: '8px' }}>
+              Patient Summary Saved Successfully!
+            </div>
+            <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#334155', marginBottom: '18px' }}>
+              IP Number: {ipDisplay} — Permanently stored in Database.
+            </div>
+            <button
+              type="button"
+              onClick={() => setSaveSuccessModalOpen(false)}
+              style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '9px 32px', fontSize: '0.95rem', fontWeight: '800', cursor: 'pointer' }}
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ================= SAVED PATIENT SUMMARY REPORTS MODAL ================= */}
+      {showSavedReportsModal && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.65)', zIndex: 10085, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', width: '100%', maxWidth: '820px', maxHeight: '85vh', display: 'flex', flexDirection: 'column', border: '2px solid #0f766e', boxShadow: '0 20px 50px rgba(0,0,0,0.35)', overflow: 'hidden' }}>
+            <div style={{ backgroundColor: '#0f766e', color: '#ffffff', padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: '900', fontSize: '1rem' }}>Saved Patient Summary Reports (Database)</span>
+              <button type="button" onClick={() => setShowSavedReportsModal(false)} style={{ background: 'transparent', border: 'none', color: '#ffffff', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+            <div style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0', display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <input
+                type="text"
+                value={savedReportsSearch}
+                onChange={(e) => setSavedReportsSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') fetchSavedReports(savedReportsSearch);
+                }}
+                placeholder="Search by Patient IP Number or Patient Name..."
+                style={{ flex: 1, padding: '8px 12px', borderRadius: '7px', border: '1.5px solid #94a3b8', fontSize: '0.9rem', fontWeight: '700', color: '#000000' }}
+              />
+              <button
+                type="button"
+                onClick={() => fetchSavedReports(savedReportsSearch)}
+                style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '8px 16px', fontWeight: '800', cursor: 'pointer' }}
+              >
+                Search
+              </button>
+            </div>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
+              {loadingSavedReports ? (
+                <div style={{ textAlign: 'center', padding: '2rem', fontWeight: '700', color: '#334155' }}>Loading saved reports...</div>
+              ) : savedReportsList.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '2rem', fontWeight: '700', color: '#64748b' }}>No saved Patient Summary Reports found.</div>
+              ) : (
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#f1f5f9', color: '#000000', borderBottom: '2px solid #cbd5e1' }}>
+                      <th style={{ padding: '8px', textAlign: 'left', fontWeight: '900' }}>IP Number</th>
+                      <th style={{ padding: '8px', textAlign: 'left', fontWeight: '900' }}>Patient Name</th>
+                      <th style={{ padding: '8px', textAlign: 'left', fontWeight: '900' }}>Ward</th>
+                      <th style={{ padding: '8px', textAlign: 'left', fontWeight: '900' }}>Discharge Date</th>
+                      <th style={{ padding: '8px', textAlign: 'center', fontWeight: '900' }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {savedReportsList.map((rep) => (
+                      <tr key={rep.id || rep.patientId} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                        <td style={{ padding: '8px', fontFamily: 'monospace', fontWeight: '900', color: '#000000' }}>{rep.patientId}</td>
+                        <td style={{ padding: '8px', fontWeight: '800', color: '#000000' }}>{rep.patientName || '—'}</td>
+                        <td style={{ padding: '8px', fontWeight: '700', color: '#000000' }}>{rep.wardName || '—'}</td>
+                        <td style={{ padding: '8px', fontWeight: '700', color: '#000000' }}>{formatDateDDMMYYYY(rep.dischargeDate) || '—'}</td>
+                        <td style={{ padding: '8px', textAlign: 'center' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenSavedReport(rep)}
+                            style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '5px 12px', fontSize: '0.8rem', fontWeight: '800', cursor: 'pointer' }}
+                          >
+                            View / Print / PDF
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           </div>
         </div>
       )}

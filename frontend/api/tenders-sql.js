@@ -490,6 +490,34 @@ async function ensureSchema(db) {
     );`
   );
 
+  // Permanent Patient Summary / Discharge Summary Reports Table
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS patient_summary_reports (
+      id BIGSERIAL PRIMARY KEY,
+      patient_id VARCHAR(128) UNIQUE NOT NULL,
+      patient_name VARCHAR(255) DEFAULT '',
+      age VARCHAR(64) DEFAULT '',
+      gender VARCHAR(64) DEFAULT '',
+      ward_name VARCHAR(128) DEFAULT '',
+      case_type VARCHAR(128) DEFAULT '',
+      mobile_no VARCHAR(128) DEFAULT '',
+      mother_name VARCHAR(255) DEFAULT '',
+      address TEXT DEFAULT '',
+      admission_date VARCHAR(64) DEFAULT '',
+      admission_time VARCHAR(64) DEFAULT '',
+      discharge_type VARCHAR(128) DEFAULT 'Normal Discharge',
+      discharge_date VARCHAR(64) DEFAULT '',
+      discharge_time VARCHAR(64) DEFAULT '',
+      condition_at_discharge VARCHAR(255) DEFAULT 'Stable / Improved',
+      custom_condition TEXT DEFAULT '',
+      clinical_summary TEXT DEFAULT '',
+      saved_by VARCHAR(255) DEFAULT '',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );`
+  );
+
   schemaInitialized = true;
 }
 
@@ -6039,6 +6067,137 @@ export default async function handler(req, res) {
           });
         }
       }
+    }
+
+    // ---------------------------------------------------------
+    // ---------------------------------------------------------
+    // 14B. PERMANENT PATIENT SUMMARY REPORTS
+    //      (/api/patient-summary-reports)
+    // ---------------------------------------------------------
+    if (route === 'patient-summary-reports') {
+      const mapReportRow = (r) => ({
+        id: Number(r.id),
+        patientId: r.patient_id,
+        patientName: r.patient_name || '',
+        age: r.age || '',
+        gender: r.gender || '',
+        wardName: r.ward_name || '',
+        caseType: r.case_type || '',
+        mobileNo: r.mobile_no || '',
+        motherName: r.mother_name || '',
+        address: r.address || '',
+        admissionDate: r.admission_date || '',
+        admissionTime: r.admission_time || '',
+        dischargeType: r.discharge_type || 'Normal Discharge',
+        dischargeDate: r.discharge_date || '',
+        dischargeTime: r.discharge_time || '',
+        conditionAtDischarge: r.condition_at_discharge || 'Stable / Improved',
+        customCondition: r.custom_condition || '',
+        clinicalSummary: r.clinical_summary || '',
+        savedBy: r.saved_by || '',
+        createdAt: r.created_at ? new Date(r.created_at).toISOString() : '',
+        updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : ''
+      });
+
+      if (req.method === 'GET') {
+        const patientId = String(req.query?.patientId || '').trim();
+        const search = String(req.query?.search || '').trim();
+        if (patientId) {
+          const singleRes = await db.query(
+            `SELECT * FROM patient_summary_reports WHERE LOWER(TRIM(patient_id)) = LOWER(TRIM($1)) LIMIT 1`,
+            [patientId]
+          );
+          const row = singleRes.rows?.[0];
+          return res.status(200).json({
+            success: true,
+            report: row ? mapReportRow(row) : null
+          });
+        }
+
+        const listRes = search
+          ? await db.query(
+              `SELECT * FROM patient_summary_reports
+               WHERE LOWER(patient_id) LIKE LOWER($1) OR LOWER(patient_name) LIKE LOWER($1)
+               ORDER BY updated_at DESC, id DESC
+               LIMIT 500`,
+              [`%${search}%`]
+            )
+          : await db.query(
+              `SELECT * FROM patient_summary_reports ORDER BY updated_at DESC, id DESC LIMIT 500`
+            );
+        return res.status(200).json({
+          success: true,
+          reports: (listRes.rows || []).map(mapReportRow)
+        });
+      }
+
+      if (req.method === 'POST' || req.method === 'PUT') {
+        const patientId = String(body.patientId || '').trim();
+        if (!patientId) {
+          return res.status(400).json({ success: false, error: 'patientId is required' });
+        }
+        const upsertRes = await db.query(
+          `INSERT INTO patient_summary_reports (
+            patient_id, patient_name, age, gender, ward_name, case_type,
+            mobile_no, mother_name, address, admission_date, admission_time,
+            discharge_type, discharge_date, discharge_time,
+            condition_at_discharge, custom_condition, clinical_summary, saved_by,
+            created_at, updated_at
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6,
+            $7, $8, $9, $10, $11,
+            $12, $13, $14,
+            $15, $16, $17, $18,
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+          )
+          ON CONFLICT (patient_id) DO UPDATE SET
+            patient_name = COALESCE(NULLIF(EXCLUDED.patient_name, ''), patient_summary_reports.patient_name),
+            age = COALESCE(NULLIF(EXCLUDED.age, ''), patient_summary_reports.age),
+            gender = COALESCE(NULLIF(EXCLUDED.gender, ''), patient_summary_reports.gender),
+            ward_name = COALESCE(NULLIF(EXCLUDED.ward_name, ''), patient_summary_reports.ward_name),
+            case_type = COALESCE(NULLIF(EXCLUDED.case_type, ''), patient_summary_reports.case_type),
+            mobile_no = COALESCE(NULLIF(EXCLUDED.mobile_no, ''), patient_summary_reports.mobile_no),
+            mother_name = COALESCE(NULLIF(EXCLUDED.mother_name, ''), patient_summary_reports.mother_name),
+            address = COALESCE(NULLIF(EXCLUDED.address, ''), patient_summary_reports.address),
+            admission_date = COALESCE(NULLIF(EXCLUDED.admission_date, ''), patient_summary_reports.admission_date),
+            admission_time = COALESCE(NULLIF(EXCLUDED.admission_time, ''), patient_summary_reports.admission_time),
+            discharge_type = EXCLUDED.discharge_type,
+            discharge_date = EXCLUDED.discharge_date,
+            discharge_time = EXCLUDED.discharge_time,
+            condition_at_discharge = EXCLUDED.condition_at_discharge,
+            custom_condition = EXCLUDED.custom_condition,
+            clinical_summary = EXCLUDED.clinical_summary,
+            saved_by = COALESCE(NULLIF(EXCLUDED.saved_by, ''), patient_summary_reports.saved_by),
+            updated_at = CURRENT_TIMESTAMP
+          RETURNING *`,
+          [
+            patientId,
+            String(body.patientName || '').trim(),
+            body.age != null ? String(body.age).trim() : '',
+            String(body.gender || '').trim(),
+            String(body.wardName || '').trim(),
+            String(body.caseType || '').trim(),
+            String(body.mobileNo || '').trim(),
+            String(body.motherName || '').trim(),
+            String(body.address || '').trim(),
+            String(body.admissionDate || '').trim(),
+            String(body.admissionTime || '').trim(),
+            String(body.dischargeType || 'Normal Discharge').trim(),
+            String(body.dischargeDate || '').trim(),
+            String(body.dischargeTime || '').trim(),
+            String(body.conditionAtDischarge || 'Stable / Improved').trim(),
+            String(body.customCondition || '').trim(),
+            String(body.clinicalSummary || ''),
+            String(body.savedBy || '').trim()
+          ]
+        );
+        return res.status(200).json({
+          success: true,
+          report: mapReportRow(upsertRes.rows[0])
+        });
+      }
+
+      return res.status(405).json({ success: false, error: 'Method not allowed' });
     }
 
     // ---------------------------------------------------------
