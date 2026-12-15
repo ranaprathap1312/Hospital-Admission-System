@@ -691,7 +691,7 @@ const GpfPartFinalView = () => {
   const handleDownloadExcel = () => {
     const wb = XLSX.utils.book_new();
     const summaryRows = [
-      { Field: 'Report Type', Value: reportType === 'PROCEEDINGS' ? 'Proceedings / Sanction Order' : 'Application Form' },
+      { Field: 'Report Type', Value: reportType === 'PROCEEDINGS' ? 'Proceedings / Sanction Order' : reportType === 'APPLICATION' ? 'Application Form' : 'GPF Particulars Statement' },
       { Field: 'Application No.', Value: applicationNo || 'AUTO-GENERATED' },
       { Field: 'Employee Name', Value: employee.employeeName },
       { Field: 'Designation', Value: employee.designation },
@@ -1461,6 +1461,25 @@ const GpfPartFinalView = () => {
               >
                 <FileText size={16} /> Report 2 – விண்ணப்பப் படிவம் (Application Form)
               </button>
+              <button
+                type="button"
+                onClick={() => setReportType('PARTICULARS')}
+                style={{
+                  padding: '0.52rem 1.25rem',
+                  borderRadius: '8px',
+                  border: reportType === 'PARTICULARS' ? '2px solid #7c3aed' : '1.5px solid #cbd5e1',
+                  backgroundColor: reportType === 'PARTICULARS' ? '#7c3aed' : '#f8fafc',
+                  color: reportType === 'PARTICULARS' ? '#ffffff' : '#1e293b',
+                  fontWeight: 900,
+                  fontSize: '0.84rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <FileText size={16} /> Report 3 – GPF Particulars Statement
+              </button>
             </div>
 
             {/* Row 2: Print (A4 - Portrait) | Download PDF | Download Excel | Download Word | Print Setup */}
@@ -1670,6 +1689,179 @@ const GpfPartFinalView = () => {
           </div>
 
           <div ref={printRootRef} className="gpf-print-root" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', width: '100%' }}>
+          {reportType === 'PARTICULARS' ? (() => {
+            const subDepositTotal = (calc.addOnSubscriptionDeposit || 0) + (calc.refundAmount || 0);
+            const firstSub = subscriptions[0];
+            const lastSub = subscriptions[subscriptions.length - 1];
+            const shortMonth = (mName, yVal) => {
+              const m3 = String(mName || '').slice(0, 3);
+              const y2 = String(yVal || '').slice(-2);
+              return m3 && y2 ? `${m3}-${y2}` : `${mName || ''} ${yVal || ''}`.trim();
+            };
+            const firstMonthNum = firstSub ? String((['January','February','March','April','May','June','July','August','September','October','November','December'].indexOf(firstSub.month) + 1) || 1).padStart(2, '0') : '01';
+            const lastMonthNum = lastSub ? String((['January','February','March','April','May','June','July','August','September','October','November','December'].indexOf(lastSub.month) + 1) || 12).padStart(2, '0') : '12';
+            const depositPeriodStr = firstSub && lastSub ? `${firstMonthNum}/${firstSub.year} – ${lastMonthNum}/${lastSub.year}.` : '—';
+            const slipYearsStr = slips.map((s) => s.slipYear).filter(Boolean).join(', ') || '2024 – 2025';
+            const retDateFormatted = retInfo.retirementIso
+              ? `${retInfo.retirementIso.slice(8, 10)}/${retInfo.retirementIso.slice(5, 7)}/${retInfo.retirementIso.slice(0, 4)}`
+              : (employee.dateOfRetirement ? `${employee.dateOfRetirement.slice(8, 10)}/${employee.dateOfRetirement.slice(5, 7)}/${employee.dateOfRetirement.slice(0, 4)}` : '—');
+            const dobFormatted = employee.dob ? `${employee.dob.slice(8, 10)}/${employee.dob.slice(5, 7)}/${employee.dob.slice(0, 4)}` : '—';
+
+            return (
+              <div
+                className="gpf-a4-page"
+                style={{
+                  backgroundColor: '#ffffff',
+                  border: '2px solid #000000',
+                  borderRadius: '6px',
+                  padding: '16px 20px',
+                  color: '#000000',
+                  fontSize: '0.88rem',
+                  lineHeight: 1.4,
+                  boxShadow: '0 4px 14px rgba(15,23,42,0.08)',
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                }}
+              >
+                {/* Header */}
+                <div style={{ backgroundColor: '#dbeafe', border: '1.5px solid #000000', borderRadius: '4px', padding: '8px 12px', textAlign: 'center' }}>
+                  <div style={{ fontWeight: 900, fontSize: '1.08rem', color: '#000000', letterSpacing: '0.3px' }}>
+                    GOVERNMENT HOSPITAL, VIRUDHACHALAM
+                  </div>
+                  <div style={{ fontWeight: 800, fontSize: '0.76rem', color: '#000000', marginTop: '2px' }}>
+                    DEPARTMENT OF HEALTH &amp; FAMILY WELFARE, GOVERNMENT OF TAMIL NADU
+                  </div>
+                </div>
+
+                {/* GPF PARTICULARS OF Box */}
+                <div style={{ backgroundColor: '#dbeafe', border: '1.5px solid #000000', borderRadius: '10px', padding: '8px 14px', textAlign: 'center', fontWeight: 900 }}>
+                  <div style={{ fontSize: '0.92rem' }}>GPF PARTICULARS OF</div>
+                  <div style={{ fontSize: '0.94rem', marginTop: '2px' }}>
+                    {employee.employeeName}, {employee.designation},
+                  </div>
+                  <div style={{ fontSize: '0.92rem' }}>
+                    {employee.officeName}.{employee.ifhrmId ? ` (IFHRM ID : ${employee.ifhrmId})` : ''}
+                  </div>
+                </div>
+
+                {/* 2x2 Account / Basic Pay / DOB / DOR Grid */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontWeight: 800, fontSize: '0.86rem' }}>
+                    <tbody>
+                      <tr>
+                        <td style={{ border: '1.5px solid #000000', backgroundColor: '#fef9c3', padding: '5px 8px', width: '50%' }}>GPF Account No.</td>
+                        <td style={{ border: '1.5px solid #000000', backgroundColor: '#ffffff', padding: '5px 8px', textAlign: 'center', fontWeight: 900 }}>{employee.gpfAccountNo}</td>
+                      </tr>
+                      <tr>
+                        <td style={{ border: '1.5px solid #000000', backgroundColor: '#fef9c3', padding: '5px 8px' }}>Date of Birth</td>
+                        <td style={{ border: '1.5px solid #000000', backgroundColor: '#ffffff', padding: '5px 8px', textAlign: 'center', fontWeight: 900 }}>{dobFormatted}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontWeight: 800, fontSize: '0.86rem' }}>
+                    <tbody>
+                      <tr>
+                        <td style={{ border: '1.5px solid #000000', backgroundColor: '#fce7f3', padding: '5px 8px', width: '52%' }}>Basic Pay</td>
+                        <td style={{ border: '1.5px solid #000000', backgroundColor: '#ffffff', padding: '5px 8px', textAlign: 'center', fontWeight: 900 }}>{formatINR(employee.basicPay)}</td>
+                      </tr>
+                      <tr>
+                        <td style={{ border: '1.5px solid #000000', backgroundColor: '#fef9c3', padding: '5px 8px' }}>Date of Retirement</td>
+                        <td style={{ border: '1.5px solid #000000', backgroundColor: '#ffffff', padding: '5px 8px', textAlign: 'center', fontWeight: 900 }}>{retDateFormatted}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Month-wise Subscriptions Table */}
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', fontWeight: 800 }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#f3e8ff', color: '#000000' }}>
+                      <th style={{ border: '1.5px solid #000000', padding: '5px 6px', textAlign: 'center', width: '7%' }}>Sl.<br />No.</th>
+                      <th style={{ border: '1.5px solid #000000', padding: '5px 6px', textAlign: 'center', width: '15%' }}>Month</th>
+                      <th style={{ border: '1.5px solid #000000', padding: '5px 6px', textAlign: 'center', width: '19%' }}>Subscriptions<br />(Rs.)</th>
+                      <th style={{ border: '1.5px solid #000000', padding: '5px 6px', textAlign: 'center', width: '14%' }}>Refund<br />(Rs.)</th>
+                      <th style={{ border: '1.5px solid #000000', padding: '5px 6px', textAlign: 'center', width: '17%' }}>Total<br />(Rs.)</th>
+                      <th style={{ border: '1.5px solid #000000', padding: '5px 6px', textAlign: 'center', width: '13%' }}>Instal.<br />(Rs.)</th>
+                      <th style={{ border: '1.5px solid #000000', padding: '5px 6px', textAlign: 'center', width: '15%' }}>Any<br />Withdra.<br />(Rs.)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {subscriptions.map((row, idx) => {
+                      const sub = Number(row.subscription) || 0;
+                      const ref = Number(row.refund) || 0;
+                      const tot = sub + ref;
+                      return (
+                        <tr key={`${row.month}-${row.year}-${idx}`}>
+                          <td style={{ border: '1px solid #000000', padding: '3px 6px', textAlign: 'center' }}>{idx + 1}</td>
+                          <td style={{ border: '1px solid #000000', padding: '3px 6px', textAlign: 'center' }}>{shortMonth(row.month, row.year)}</td>
+                          <td style={{ border: '1px solid #000000', padding: '3px 6px', textAlign: 'center' }}>{formatINR(sub)}</td>
+                          <td style={{ border: '1px solid #000000', padding: '3px 6px', textAlign: 'center' }}>{formatINR(ref)}</td>
+                          <td style={{ border: '1px solid #000000', padding: '3px 6px', textAlign: 'center' }}>{formatINR(tot)}</td>
+                          <td style={{ border: '1px solid #000000', padding: '3px 6px', textAlign: 'center' }}>-</td>
+                          <td style={{ border: '1px solid #000000', padding: '3px 6px', textAlign: 'center' }}>0</td>
+                        </tr>
+                      );
+                    })}
+                    <tr style={{ backgroundColor: '#dcfce7', fontWeight: 900 }}>
+                      <td colSpan={2} style={{ border: '1.5px solid #000000', padding: '5px 6px', textAlign: 'center' }}>TOTAL</td>
+                      <td style={{ border: '1.5px solid #000000', padding: '5px 6px', textAlign: 'center' }}>{formatINR(calc.addOnSubscriptionDeposit)}</td>
+                      <td style={{ border: '1.5px solid #000000', padding: '5px 6px', textAlign: 'center' }}>{formatINR(calc.refundAmount)}</td>
+                      <td style={{ border: '1.5px solid #000000', padding: '5px 6px', textAlign: 'center' }}>{formatINR(subDepositTotal)}</td>
+                      <td style={{ border: '1.5px solid #000000', padding: '5px 6px', textAlign: 'center' }}>0</td>
+                      <td style={{ border: '1.5px solid #000000', padding: '5px 6px', textAlign: 'center' }}>{formatINR(calc.totalWithdrawalAmount)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                {/* Balance Summary Table */}
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem', fontWeight: 900 }}>
+                  <tbody>
+                    <tr>
+                      <td style={{ border: '1.5px solid #000000', backgroundColor: '#fef9c3', padding: '5px 10px', width: '65%' }}>Balance at credit of subscriber</td>
+                      <td style={{ border: '1.5px solid #000000', backgroundColor: '#fce7f3', padding: '5px 10px', textAlign: 'center' }}>Rs. {formatINR(calc.balanceAmount)}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ border: '1.5px solid #000000', backgroundColor: '#fef9c3', padding: '5px 10px' }}>A/C. Slip for A.G. {slipYearsStr}</td>
+                      <td style={{ border: '1.5px solid #000000', backgroundColor: '#ffffff', padding: '5px 10px', textAlign: 'center' }}>Rs. {formatINR(calc.accountSlipAmount)}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ border: '1.5px solid #000000', backgroundColor: '#fef9c3', padding: '5px 10px' }}>
+                        Add subsequent deposit {depositPeriodStr}
+                        <div style={{ fontSize: '0.8rem', fontWeight: 800 }}>Sub + Ref = {formatINR(calc.addOnSubscriptionDeposit)} + {formatINR(calc.refundAmount)}</div>
+                      </td>
+                      <td style={{ border: '1.5px solid #000000', backgroundColor: '#ffffff', padding: '5px 10px', textAlign: 'center' }}>Rs. {formatINR(subDepositTotal)}</td>
+                    </tr>
+                    <tr style={{ backgroundColor: '#dcfce7' }}>
+                      <td style={{ border: '1.5px solid #000000', padding: '5px 10px', textAlign: 'center' }}>TOTAL</td>
+                      <td style={{ border: '1.5px solid #000000', padding: '5px 10px', textAlign: 'center' }}>Rs. {formatINR(calc.totalEligibleAmount)}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ border: '1.5px solid #000000', backgroundColor: '#fef9c3', padding: '5px 10px' }}>iii) DEDUCT subsequent withdrawals if any</td>
+                      <td style={{ border: '1.5px solid #000000', backgroundColor: '#ffffff', padding: '5px 10px', textAlign: 'center' }}>Rs. {formatINR(calc.totalWithdrawalAmount)}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ border: '1.5px solid #000000', backgroundColor: '#dbeafe', padding: '6px 10px', fontSize: '0.92rem' }}>iv) Balance as on date</td>
+                      <td style={{ border: '1.5px solid #000000', backgroundColor: '#fce7f3', padding: '6px 10px', textAlign: 'center', fontSize: '0.92rem' }}>Rs. {formatINR(calc.balanceAmount)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                {/* Bottom Signatures Box */}
+                <div style={{ marginTop: 'auto', display: 'grid', gridTemplateColumns: '1fr 1fr', border: '1.5px solid #000000', borderRadius: '4px', minHeight: '64px', fontWeight: 900, fontSize: '0.88rem' }}>
+                  <div style={{ borderRight: '1.5px solid #000000', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px' }}>
+                    Counter Signature
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px' }}>
+                    Signature of the Individual
+                  </div>
+                </div>
+              </div>
+            );
+          })() : (
+          <>
           {/* PAGE 1 OF 2: HEADER + ITEMS 1 TO 7 (COMFORTABLE READABLE SPACING) */}
           <div
             className="gpf-a4-page"
@@ -1823,6 +2015,8 @@ const GpfPartFinalView = () => {
             </div>
             <div style={{ textAlign: 'right', fontSize: '0.82rem', fontWeight: 700, marginTop: '16px' }}>பக்கம் 2 / 2</div>
           </div>
+          </>
+          )}
           </div>
         </div>
       )}
