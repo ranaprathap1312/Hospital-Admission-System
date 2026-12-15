@@ -1,4 +1,7 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import * as XLSX from 'xlsx';
+import jsPDF from 'jspdf';
+import html2canvas from 'html2canvas';
 import {
   Calculator,
   FileText,
@@ -16,6 +19,9 @@ import {
   Search,
   FilePlus2,
   X,
+  Settings,
+  FileSpreadsheet,
+  Check,
 } from 'lucide-react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -174,6 +180,21 @@ const GpfPartFinalView = () => {
   });
   const [orderMeta, setOrderMeta] = useState(DEFAULT_ORDER_META);
   const [reportType, setReportType] = useState('PROCEEDINGS'); // 'PROCEEDINGS' | 'APPLICATION'
+  const [printConfig, setPrintConfig] = useState({
+    paperSize: 'A4',
+    orientation: 'portrait',
+    margins: '19mm',
+    fitToPage: true,
+  });
+  const [draftPrintConfig, setDraftPrintConfig] = useState({
+    paperSize: 'A4',
+    orientation: 'portrait',
+    margins: '19mm',
+    fitToPage: true,
+  });
+  const [showPrintSetup, setShowPrintSetup] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const printRootRef = useRef(null);
 
   const [savedApps, setSavedApps] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -666,15 +687,119 @@ const GpfPartFinalView = () => {
   const latestSlipPeriod = slips.length > 0 ? slips[slips.length - 1].slipYear : '2024-2025';
   const latestSlipFromTo = slips.length > 0 ? `${formatDateDot(slips[slips.length - 1].fromDate)} – ${formatDateDot(slips[slips.length - 1].toDate)}` : '';
 
+  const handleDownloadExcel = () => {
+    const wb = XLSX.utils.book_new();
+    const summaryRows = [
+      { Field: 'Report Type', Value: reportType === 'PROCEEDINGS' ? 'Proceedings / Sanction Order' : 'Application Form' },
+      { Field: 'Application No.', Value: applicationNo || 'AUTO-GENERATED' },
+      { Field: 'Employee Name', Value: employee.employeeName },
+      { Field: 'Designation', Value: employee.designation },
+      { Field: 'Office Name', Value: employee.officeName },
+      { Field: 'GPF Account Number', Value: employee.gpfAccountNo },
+      { Field: 'Basic Pay (Rs.)', Value: Number(employee.basicPay) || 0 },
+      { Field: 'Date of Birth', Value: formatDateDot(employee.dob) },
+      { Field: 'Date of Appointment', Value: formatDateDot(employee.dateOfAppointment) },
+      { Field: 'Date of Retirement', Value: retInfo.retirementDisplay || formatDateDot(employee.dateOfRetirement) },
+      { Field: 'Account Slip Amount (Rs.)', Value: calc.accountSlipAmount },
+      { Field: 'Add-on Subscription Deposit (Rs.)', Value: calc.addOnSubscriptionDeposit },
+      { Field: 'Refund Amount (Rs.)', Value: calc.refundAmount },
+      { Field: 'Total Withdrawal Amount (Rs.)', Value: calc.totalWithdrawalAmount },
+      { Field: 'Balance Amount (Rs.)', Value: calc.balanceAmount },
+      { Field: 'Selected Percentage (%)', Value: `${calc.selectedPercentage}%` },
+      { Field: 'Calculated Amount (Rs.)', Value: calc.calculatedAmount },
+      { Field: 'Rounded Amount (Rs.)', Value: calc.roundedAmount },
+      { Field: 'Rule Applied', Value: calc.ruleApplied },
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'GPF_Summary');
+    if (subscriptions.length > 0) {
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(subscriptions.map((r, i) => ({
+          'Sl.No': i + 1,
+          'Slip Year': r.slipYear,
+          Month: r.month,
+          Year: r.year,
+          'Subscription (Rs.)': Number(r.subscription) || 0,
+          'Refund (Rs.)': Number(r.refund) || 0,
+        }))),
+        'Monthly_Subscriptions'
+      );
+    }
+    const cleanAcc = String(employee.gpfAccountNo || 'GPF').replace(/[^A-Za-z0-9_-]/g, '_');
+    XLSX.writeFile(wb, `GPF_${reportType}_${cleanAcc}.xlsx`);
+    showToast('Downloaded Excel (.xlsx) ✓');
+  };
+
+  const handleDownloadWord = () => {
+    if (!printRootRef.current) return;
+    const htmlContent = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>GPF ${reportType}</title>
+      <style>
+        @page { size: ${printConfig.paperSize} ${printConfig.orientation}; margin: ${printConfig.margins}; }
+        body { font-family: 'Latha', 'Noto Sans Tamil', Arial, sans-serif; color: #000000; }
+        .gpf-a4-page { page-break-after: always; margin-bottom: 18px; }
+        .gpf-a4-page:last-child { page-break-after: auto; }
+        table { width: 100%; border-collapse: collapse; }
+        td { vertical-align: top; padding: 3px 5px; }
+      </style></head><body>${printRootRef.current.innerHTML}</body></html>`;
+    const blob = new Blob(['\ufeff', htmlContent], { type: 'application/msword;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const cleanAcc = String(employee.gpfAccountNo || 'GPF').replace(/[^A-Za-z0-9_-]/g, '_');
+    a.href = url;
+    a.download = `GPF_${reportType}_${cleanAcc}.doc`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Downloaded Word (.doc) ✓');
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!printRootRef.current || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const pages = Array.from(printRootRef.current.querySelectorAll('.gpf-a4-page'));
+      if (pages.length === 0) return;
+      const pdf = new jsPDF({
+        orientation: printConfig.orientation,
+        unit: 'mm',
+        format: printConfig.paperSize.toLowerCase(),
+      });
+      const pdfW = pdf.internal.pageSize.getWidth();
+      const pdfH = pdf.internal.pageSize.getHeight();
+      const marginMm = parseFloat(printConfig.margins) || 10;
+      const drawW = printConfig.fitToPage ? pdfW - marginMm * 2 : pdfW - 20;
+      const drawX = printConfig.fitToPage ? marginMm : 10;
+      const drawY = printConfig.fitToPage ? Math.min(marginMm, 10) : 10;
+
+      for (let i = 0; i < pages.length; i++) {
+        if (i > 0) pdf.addPage();
+        const canvas = await html2canvas(pages[i], { scale: 1.5, useCORS: true, backgroundColor: '#ffffff' });
+        const imgData = canvas.toDataURL('image/png');
+        const maxH = pdfH - drawY * 2;
+        const calcH = (canvas.height * drawW) / canvas.width;
+        const finalH = Math.min(maxH, calcH);
+        pdf.addImage(imgData, 'PNG', drawX, drawY, drawW, finalH);
+      }
+      const cleanAcc = String(employee.gpfAccountNo || 'GPF').replace(/[^A-Za-z0-9_-]/g, '_');
+      pdf.save(`GPF_${reportType}_${cleanAcc}.pdf`);
+      showToast('Downloaded 4-Page PDF ✓');
+    } catch (err) {
+      console.error('GPF PDF error:', err);
+      showToast('Opening Print dialog — choose Save as PDF.');
+      window.print();
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', fontFamily: "'Noto Sans Tamil', 'Latha', 'Segoe UI', sans-serif" }}>
       <style>{`
-        @page { size: A4 portrait; margin: 10mm; }
+        @page { size: ${printConfig.paperSize} ${printConfig.orientation}; margin: ${printConfig.margins}; }
         @media print {
           body * { visibility: hidden !important; }
           .gpf-print-root, .gpf-print-root * { visibility: visible !important; }
           .gpf-print-root { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; }
-          .gpf-a4-page { box-shadow: none !important; border: none !important; page-break-after: always !important; margin: 0 !important; padding: 8mm 10mm !important; }
+          .gpf-a4-page { box-shadow: none !important; border: none !important; page-break-after: always !important; margin: 0 !important; padding: ${printConfig.fitToPage ? '6mm 8mm' : '10mm 12mm'} !important; width: 100% !important; box-sizing: border-box !important; }
           .gpf-a4-page:last-child { page-break-after: auto !important; }
           .no-print { display: none !important; }
         }
@@ -1271,78 +1396,270 @@ const GpfPartFinalView = () => {
       {/* PREVIEW / PRINT: REPORT 1 (PROCEEDINGS) & REPORT 2 (APPLICATION FORM) */}
       {activeStage === 'PREVIEW' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '820px', margin: '0 auto', width: '100%' }}>
-          {/* Report Selector Bar */}
+          {/* Report Selector & Export / Print Setup Toolbar */}
           <div
             className="no-print"
             style={{
               backgroundColor: '#ffffff',
               border: '1.5px solid #93c5fd',
               borderRadius: '10px',
-              padding: '0.7rem 1rem',
+              padding: '0.75rem 1rem',
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '0.6rem',
+              flexDirection: 'column',
+              gap: '0.65rem',
               boxShadow: '0 2px 8px rgba(15,23,42,0.06)',
+              position: 'relative',
             }}
           >
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {/* Row 1: Report 1 vs Report 2 */}
+            <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
               <button
                 type="button"
                 onClick={() => setReportType('PROCEEDINGS')}
                 style={{
-                  padding: '0.48rem 0.95rem',
+                  padding: '0.52rem 1.25rem',
                   borderRadius: '8px',
                   border: reportType === 'PROCEEDINGS' ? '2px solid #1d4ed8' : '1.5px solid #cbd5e1',
                   backgroundColor: reportType === 'PROCEEDINGS' ? '#1d4ed8' : '#f8fafc',
                   color: reportType === 'PROCEEDINGS' ? '#ffffff' : '#1e293b',
                   fontWeight: 900,
-                  fontSize: '0.82rem',
+                  fontSize: '0.84rem',
                   cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
                 }}
               >
-                Report 1 – ஒப்பளிப்பாணை (Proceedings / Sanction Order)
+                <FileText size={16} /> Report 1 – ஒப்பளிப்பாணை (Proceedings / Sanction Order)
               </button>
               <button
                 type="button"
                 onClick={() => setReportType('APPLICATION')}
                 style={{
-                  padding: '0.48rem 0.95rem',
+                  padding: '0.52rem 1.25rem',
                   borderRadius: '8px',
                   border: reportType === 'APPLICATION' ? '2px solid #15803d' : '1.5px solid #cbd5e1',
                   backgroundColor: reportType === 'APPLICATION' ? '#15803d' : '#f8fafc',
                   color: reportType === 'APPLICATION' ? '#ffffff' : '#1e293b',
                   fontWeight: 900,
-                  fontSize: '0.82rem',
+                  fontSize: '0.84rem',
                   cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
                 }}
               >
-                Report 2 – விண்ணப்பப் படிவம் (Application Form)
+                <FileText size={16} /> Report 2 – விண்ணப்பப் படிவம் (Application Form)
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              style={{
-                backgroundColor: '#0f2d5c',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '8px',
-                padding: '0.48rem 1rem',
-                fontWeight: 900,
-                fontSize: '0.82rem',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}
-            >
-              <Printer size={15} /> Print / PDF ({reportType === 'PROCEEDINGS' ? 'Report 1' : 'Report 2'})
-            </button>
+
+            {/* Row 2: Print (A4 - Portrait) | Download PDF | Download Excel | Download Word | Print Setup */}
+            <div style={{ display: 'flex', justifyContent: 'center', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center', position: 'relative' }}>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                style={{
+                  backgroundColor: '#1e3a8a',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.5rem 1rem',
+                  fontWeight: 800,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <Printer size={15} /> Print ({printConfig.paperSize} - {printConfig.orientation === 'portrait' ? 'Portrait' : 'Landscape'})
+              </button>
+              <button
+                type="button"
+                disabled={exportingPdf}
+                onClick={handleDownloadPdf}
+                style={{
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.5rem 1rem',
+                  fontWeight: 800,
+                  fontSize: '0.82rem',
+                  cursor: exportingPdf ? 'wait' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <Download size={15} /> {exportingPdf ? 'Generating PDF...' : 'Download PDF'}
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadExcel}
+                style={{
+                  backgroundColor: '#15803d',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.5rem 1rem',
+                  fontWeight: 800,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <FileSpreadsheet size={15} /> Download Excel
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadWord}
+                style={{
+                  backgroundColor: '#7c3aed',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.5rem 1rem',
+                  fontWeight: 800,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <FileText size={15} /> Download Word
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftPrintConfig(printConfig);
+                  setShowPrintSetup((p) => !p);
+                }}
+                style={{
+                  backgroundColor: '#475569',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.5rem 1rem',
+                  fontWeight: 800,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <Settings size={15} /> Print Setup
+              </button>
+
+              {/* Print Setup Popover */}
+              {showPrintSetup && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: '110%',
+                    right: 0,
+                    zIndex: 50,
+                    width: '280px',
+                    backgroundColor: '#ffffff',
+                    border: '2px solid #93c5fd',
+                    borderRadius: '12px',
+                    padding: '0.9rem',
+                    boxShadow: '0 14px 32px rgba(15, 23, 42, 0.22)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.65rem',
+                    textAlign: 'left',
+                  }}
+                >
+                  <div style={{ fontWeight: 900, fontSize: '0.92rem', color: '#0f2d5c', display: 'flex', alignItems: 'center', gap: '6px', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.35rem' }}>
+                    <Settings size={15} /> Print Setup
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Paper Size</label>
+                    <select
+                      value={draftPrintConfig.paperSize}
+                      onChange={(e) => setDraftPrintConfig((p) => ({ ...p, paperSize: e.target.value }))}
+                      style={inputStyle}
+                    >
+                      <option value="A4">A4 (210 × 297 mm)</option>
+                      <option value="Legal">Legal (216 × 356 mm)</option>
+                      <option value="Letter">Letter (216 × 279 mm)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Orientation</label>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.8rem', fontWeight: 700 }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                        <input
+                          type="radio"
+                          name="gpfOrient"
+                          checked={draftPrintConfig.orientation === 'portrait'}
+                          onChange={() => setDraftPrintConfig((p) => ({ ...p, orientation: 'portrait' }))}
+                        />
+                        <span>Portrait (Vertical)</span>
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                        <input
+                          type="radio"
+                          name="gpfOrient"
+                          checked={draftPrintConfig.orientation === 'landscape'}
+                          onChange={() => setDraftPrintConfig((p) => ({ ...p, orientation: 'landscape' }))}
+                        />
+                        <span>Landscape (Horizontal)</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Margins</label>
+                    <select
+                      value={draftPrintConfig.margins}
+                      onChange={(e) => setDraftPrintConfig((p) => ({ ...p, margins: e.target.value }))}
+                      style={inputStyle}
+                    >
+                      <option value="19mm">Normal (0.75&quot; / 19 mm)</option>
+                      <option value="10mm">Moderate (10 mm)</option>
+                      <option value="6mm">Narrow (0.25&quot; / 6 mm)</option>
+                      <option value="2mm">Minimum (2 mm)</option>
+                    </select>
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={draftPrintConfig.fitToPage}
+                      onChange={(e) => setDraftPrintConfig((p) => ({ ...p, fitToPage: e.target.checked }))}
+                    />
+                    <span>Fit to Page (Full Page Cover)</span>
+                  </label>
+                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrintConfig(draftPrintConfig);
+                        setShowPrintSetup(false);
+                        showToast('Print Setup applied ✓');
+                      }}
+                      style={{ flex: 1, backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.45rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
+                    >
+                      <Check size={14} /> Apply
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowPrintSetup(false)}
+                      style={{ flex: 1, backgroundColor: '#e2e8f0', color: '#334155', border: 'none', borderRadius: '7px', padding: '0.45rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
+                    >
+                      <X size={14} /> Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="gpf-print-root" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', width: '100%' }}>
+          <div ref={printRootRef} className="gpf-print-root" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', width: '100%' }}>
           {/* PAGE 1 */}
           <div className="gpf-a4-page" style={{ backgroundColor: '#ffffff', border: '1.5px solid #94a3b8', borderRadius: '8px', padding: '24px 28px', color: '#000000', fontSize: '0.84rem', lineHeight: 1.55, boxShadow: '0 4px 14px rgba(15,23,42,0.08)' }}>
             {reportType === 'APPLICATION' ? (
