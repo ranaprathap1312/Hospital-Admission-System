@@ -15,7 +15,8 @@ import {
   Pencil,
   Trash2,
   X,
-  Check
+  Check,
+  AlertCircle
 } from 'lucide-react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -160,18 +161,19 @@ const splitSummaryForPages = (text) => {
   const clean = (text || '').trim();
   if (!clean) return { page1: '', page2: '' };
 
-  const MAX_PAGE1_CHARS = 760;
-  const MAX_PAGE1_LINES = 11;
+  const MAX_PAGE1_CHARS = 1450;
+  const MAX_PAGE1_LINES = 19;
   const lines = clean.split('\n');
 
   const p1Lines = [];
   let charCount = 0;
+  let totalWeight = 0;
   let splitIdx = lines.length;
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
-    const lineWeight = Math.max(1, Math.ceil((line.length || 1) / 80));
-    if ((charCount + line.length > MAX_PAGE1_CHARS || p1Lines.length + lineWeight > MAX_PAGE1_LINES) && i > 0) {
+    const lineWeight = Math.max(1, Math.ceil((line.length || 1) / 78));
+    if ((charCount + line.length > MAX_PAGE1_CHARS || totalWeight + lineWeight > MAX_PAGE1_LINES) && i > 0) {
       splitIdx = i;
       break;
     }
@@ -184,6 +186,7 @@ const splitSummaryForPages = (text) => {
     }
     p1Lines.push(line);
     charCount += line.length + 1;
+    totalWeight += lineWeight;
   }
 
   return {
@@ -252,10 +255,11 @@ const DischargeSummaryEntryPage = () => {
   const [cursorPos, setCursorPos] = useState(0);
   const textareaRef = useRef(null);
 
-  // Toast / Save Modal / Saved Reports / PDF state
+  // Toast / Save Modal / Error Modal / Saved Reports / PDF state
   const [toastMsg, setToastMsg] = useState('');
   const [savingReport, setSavingReport] = useState(false);
   const [saveSuccessModalOpen, setSaveSuccessModalOpen] = useState(false);
+  const [saveErrorModal, setSaveErrorModal] = useState({ open: false, reason: '' });
   const [showSavedReportsModal, setShowSavedReportsModal] = useState(false);
   const [savedReportsList, setSavedReportsList] = useState([]);
   const [loadingSavedReports, setLoadingSavedReports] = useState(false);
@@ -371,7 +375,7 @@ const DischargeSummaryEntryPage = () => {
 
     const loadFromDb = async () => {
       try {
-        const res = await fetch(`/api/patient-summary-reports?patientId=${encodeURIComponent(patient.patientId)}`, { cache: 'no-store' });
+        const res = await fetch(`${API_BASE_URL}/api/patients/summary-reports?patientId=${encodeURIComponent(patient.patientId)}`, { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
         if (!cancelled && data?.success && data.report) {
@@ -787,7 +791,7 @@ const DischargeSummaryEntryPage = () => {
 
   const handleSaveReport = async () => {
     if (!patient?.patientId) {
-      showToast('Please select a patient IP Number first.');
+      setSaveErrorModal({ open: true, reason: 'Patient IP Number is missing. Please select a patient first.' });
       return;
     }
     if (savingReport) return;
@@ -821,16 +825,20 @@ const DischargeSummaryEntryPage = () => {
     } catch {}
 
     try {
-      const res = await fetch('/api/patient-summary-reports', {
+      const res = await fetch(`${API_BASE_URL}/api/patients/summary-reports`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || 'Database save failed');
+        const reason = errData.error || errData.message || `HTTP ${res.status} ${res.statusText || 'Server Error'}`;
+        throw new Error(reason);
       }
       const data = await res.json();
+      if (data?.success === false) {
+        throw new Error(data.error || 'Database rejected the save request.');
+      }
       if (data?.report) {
         try {
           localStorage.setItem(draftKey, JSON.stringify(data.report));
@@ -839,7 +847,11 @@ const DischargeSummaryEntryPage = () => {
       setSaveSuccessModalOpen(true);
     } catch (err) {
       console.error('Save patient summary error:', err);
-      showToast('Failed to save to database. Please try again.');
+      const rawMsg = err?.message || 'Database Connection Error';
+      const friendlyReason = rawMsg === 'Failed to fetch'
+        ? 'Network / Database Server Unreachable (api.ghvdm.org)'
+        : rawMsg;
+      setSaveErrorModal({ open: true, reason: friendlyReason });
     } finally {
       setSavingReport(false);
     }
@@ -849,7 +861,7 @@ const DischargeSummaryEntryPage = () => {
     setLoadingSavedReports(true);
     try {
       const q = searchText.trim() ? `?search=${encodeURIComponent(searchText.trim())}` : '';
-      const res = await fetch(`/api/patient-summary-reports${q}`, { cache: 'no-store' });
+      const res = await fetch(`${API_BASE_URL}/api/patients/summary-reports${q}`, { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         setSavedReportsList(Array.isArray(data?.reports) ? data.reports : []);
@@ -1035,9 +1047,35 @@ const DischargeSummaryEntryPage = () => {
       pdf.text(`Condition at Discharge : ${effectiveCondition}`, pageW / 2, y + 5.1, { align: 'center' });
       y += 10;
 
-      // Unified Clinical Summary & Medicine Prescription Box (15px / 11.25pt Bold Pure Black, No Empty Space)
+      // Unified Clinical Summary & Medicine Prescription Box (15px / 11.25pt Bold Pure Black, 1 Page Primary, Auto Page 2 Max)
       const footerReserve = 15;
-      const boxMaxH = Math.max(32, pageH - bottomY - footerReserve - y);
+      const summaryText = String(clinicalSummary || '—').trim() || '—';
+      const fontSize = 11.25; // 15px CSS equivalent, preserved on both pages
+      const lineHeightMm = fontSize * 0.46; // ~5.175mm
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(fontSize);
+      const allLines = pdf.splitTextToSize(summaryText, contentW - 6);
+
+      // Check if everything fits on Page 1 with footer
+      const availBodyHWithFooter = Math.max(30, pageH - bottomY - footerReserve - (y + 6.8));
+      const maxLinesOnePage = Math.max(1, Math.floor((availBodyHWithFooter - 6) / lineHeightMm));
+
+      const drawFooter = (fY) => {
+        pdf.setDrawColor(0, 0, 0);
+        pdf.setLineWidth(0.3);
+        pdf.line(marginX, fY - 3, pageW - marginX, fY - 3);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(9);
+        pdf.setTextColor(0, 0, 0);
+        pdf.text('Prepared By / Staff Nurse', marginX + 2, fY + 1);
+        pdf.text('Medical Officer / Duty Doctor', pageW - marginX - 2, fY + 1, { align: 'right' });
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(8.5);
+        pdf.setTextColor(0, 0, 0);
+        pdf.text('Medical Records Section, GH Virudhachalam', marginX + 2, fY + 5.2);
+        pdf.text(`Generated on : ${generatedAt}`, pageW - marginX - 2, fY + 5.2, { align: 'right' });
+      };
+
       pdf.setDrawColor(0, 0, 0);
       pdf.setFillColor(239, 246, 255);
       pdf.setLineWidth(0.35);
@@ -1048,50 +1086,98 @@ const DischargeSummaryEntryPage = () => {
       pdf.text('CLINICAL SUMMARY & MEDICINE PRESCRIPTION', marginX + 2.5, y + 4.7);
 
       const summaryBodyY = y + 6.8;
-      const maxBodyH = boxMaxH - 6.8;
-      const summaryText = String(clinicalSummary || '—').trim() || '—';
 
-      // Preserve 15px CSS (~11.25pt PDF) as primary size; only scale down if text overflows 1 A4 page
-      let fontSize = 11.25;
-      let lines = [];
-      let lineHeightMm = 5.2;
-      while (fontSize >= 7.5) {
+      if (allLines.length <= maxLinesOnePage) {
+        // 98% Normal Reports -> Single A4 Page
+        const naturalBodyH = Math.max(22, Math.min(availBodyHWithFooter, allLines.length * lineHeightMm + 7));
+        pdf.setFillColor(255, 255, 255);
+        pdf.setDrawColor(0, 0, 0);
+        pdf.rect(marginX, summaryBodyY, contentW, naturalBodyH, 'FD');
+
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(fontSize);
-        lineHeightMm = fontSize * 0.46;
-        lines = pdf.splitTextToSize(summaryText, contentW - 6);
-        if (lines.length * lineHeightMm <= maxBodyH - 6) break;
-        fontSize -= 0.5;
+        pdf.setTextColor(0, 0, 0);
+        pdf.text(allLines, marginX + 3, summaryBodyY + 5.2);
+
+        const footerY = Math.min(pageH - bottomY - 10, summaryBodyY + naturalBodyH + 7);
+        drawFooter(footerY);
+      } else {
+        // Lengthy Report -> Automatically continue to Page 2 (Maximum 2 A4 Pages, No Text Clipping)
+        const availBodyHP1Full = Math.max(30, pageH - bottomY - 6 - summaryBodyY);
+        const maxLinesP1 = Math.max(1, Math.floor((availBodyHP1Full - 6) / lineHeightMm));
+        const p1Lines = allLines.slice(0, maxLinesP1);
+        const p2Lines = allLines.slice(maxLinesP1);
+
+        const p1BoxH = Math.min(availBodyHP1Full, p1Lines.length * lineHeightMm + 7);
+        pdf.setFillColor(255, 255, 255);
+        pdf.setDrawColor(0, 0, 0);
+        pdf.rect(marginX, summaryBodyY, contentW, p1BoxH, 'FD');
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(fontSize);
+        pdf.setTextColor(0, 0, 0);
+        pdf.text(p1Lines, marginX + 3, summaryBodyY + 5.2);
+
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(8.5);
+        pdf.text('Continued on Page 2...', pageW - marginX - 2, pageH - bottomY - 2, { align: 'right' });
+
+        // Page 2
+        pdf.addPage();
+        let y2 = topY + 5;
+        pdf.setDrawColor(0, 0, 0);
+        pdf.setLineWidth(0.4);
+        pdf.rect(marginX - 2, topY, contentW + 4, pageH - topY - bottomY);
+
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(12);
+        pdf.setTextColor(0, 0, 0);
+        pdf.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM — DISCHARGE SUMMARY (PAGE 2 OF 2)', pageW / 2, y2, { align: 'center' });
+        y2 += 4.5;
+        pdf.setFontSize(9.5);
+        pdf.text(`IP No: ${ipDisplay}   |   Patient: ${nameDisplay}`, marginX + 2, y2);
+        pdf.text(`Date: ${disDateDisplay}`, pageW - marginX - 2, y2, { align: 'right' });
+        y2 += 3;
+        pdf.setLineWidth(0.5);
+        pdf.line(marginX, y2, pageW - marginX, y2);
+        y2 += 4;
+
+        pdf.setDrawColor(0, 0, 0);
+        pdf.setFillColor(239, 246, 255);
+        pdf.setLineWidth(0.35);
+        pdf.rect(marginX, y2, contentW, 6.8, 'FD');
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(9.5);
+        pdf.setTextColor(0, 0, 0);
+        pdf.text('CLINICAL SUMMARY & MEDICINE PRESCRIPTION (Continued)', marginX + 2.5, y2 + 4.7);
+
+        const p2BodyY = y2 + 6.8;
+        const p2AvailH = Math.max(30, pageH - bottomY - footerReserve - p2BodyY);
+        let p2FontSize = fontSize;
+        let p2LineH = lineHeightMm;
+        let p2Wrapped = p2Lines;
+        if (p2Lines.length * p2LineH > p2AvailH - 6) {
+          // Only if Page 2 itself overflows, slightly tighten line spacing/font so Page 2 never clips (max 2 pages)
+          while (p2FontSize >= 8.5) {
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(p2FontSize);
+            p2LineH = p2FontSize * 0.43;
+            p2Wrapped = pdf.splitTextToSize(p2Lines.join(' '), contentW - 6);
+            if (p2Wrapped.length * p2LineH <= p2AvailH - 6) break;
+            p2FontSize -= 0.5;
+          }
+        }
+        const p2BoxH = Math.max(24, Math.min(p2AvailH, p2Wrapped.length * p2LineH + 7));
+        pdf.setFillColor(255, 255, 255);
+        pdf.setDrawColor(0, 0, 0);
+        pdf.rect(marginX, p2BodyY, contentW, p2BoxH, 'FD');
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(p2FontSize);
+        pdf.setTextColor(0, 0, 0);
+        pdf.text(p2Wrapped, marginX + 3, p2BodyY + 5.2);
+
+        const footerY2 = Math.min(pageH - bottomY - 10, p2BodyY + p2BoxH + 7);
+        drawFooter(footerY2);
       }
-
-      const maxLines = Math.max(1, Math.floor((maxBodyH - 6) / lineHeightMm));
-      const drawnLines = lines.slice(0, maxLines);
-      const naturalBodyH = Math.max(22, Math.min(maxBodyH, drawnLines.length * lineHeightMm + 7));
-
-      pdf.setFillColor(255, 255, 255);
-      pdf.setDrawColor(0, 0, 0);
-      pdf.rect(marginX, summaryBodyY, contentW, naturalBodyH, 'FD');
-
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(fontSize);
-      pdf.setTextColor(0, 0, 0);
-      pdf.text(drawnLines, marginX + 3, summaryBodyY + 5.2);
-
-      // Footer placed cleanly right below summary box (or at bottom of page without huge gap)
-      const footerY = Math.min(pageH - bottomY - 10, summaryBodyY + naturalBodyH + 7);
-      pdf.setDrawColor(0, 0, 0);
-      pdf.setLineWidth(0.3);
-      pdf.line(marginX, footerY - 3, pageW - marginX, footerY - 3);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(9);
-      pdf.setTextColor(0, 0, 0);
-      pdf.text('Prepared By / Staff Nurse', marginX + 2, footerY + 1);
-      pdf.text('Medical Officer / Duty Doctor', pageW - marginX - 2, footerY + 1, { align: 'right' });
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(8.5);
-      pdf.setTextColor(0, 0, 0);
-      pdf.text('Medical Records Section, GH Virudhachalam', marginX + 2, footerY + 5.2);
-      pdf.text(`Generated on : ${generatedAt}`, pageW - marginX - 2, footerY + 5.2, { align: 'right' });
 
       const fileName = `${(patient?.patientId || 'Discharge_Summary').replace(/[^A-Za-z0-9_-]/g, '_')}.pdf`;
       pdf.save(fileName);
@@ -1134,7 +1220,8 @@ const DischargeSummaryEntryPage = () => {
           .ds-print-area th { color: #ffffff !important; }
           .ds-print-area { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; padding: 0 !important; margin: 0 !important; }
           .ds-page-badge { display: none !important; }
-          .ds-a4-card { box-shadow: none !important; border: 1.5px solid #000000 !important; page-break-after: avoid !important; break-inside: avoid !important; margin: 0 !important; max-height: 287mm !important; overflow: hidden !important; }
+          .ds-a4-card { box-shadow: none !important; border: 1.5px solid #000000 !important; break-inside: avoid !important; margin: 0 !important; max-height: 287mm !important; overflow: hidden !important; }
+          .ds-a4-page-2 { page-break-before: always !important; break-before: page !important; }
         }
       `}</style>
 
@@ -1746,7 +1833,7 @@ const DischargeSummaryEntryPage = () => {
                 </span>
               </div>
 
-              {/* Unified Clinical Summary & Medicine Prescription Box (15px Bold Pure Black, Single Page A4, No Empty Space) */}
+              {/* Unified Clinical Summary & Medicine Prescription Box (15px Bold Pure Black, 1 Page Primary, Auto Page 2 Max) */}
               {!isViewerOnly && (
               <div style={{ border: '1.5px solid #000000', borderRadius: '6px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                 <div style={{ backgroundColor: '#eff6ff', padding: '5px 8px', borderBottom: '1.5px solid #000000', fontSize: '13.5px', fontWeight: '900', color: '#000000' }}>
@@ -1764,12 +1851,82 @@ const DischargeSummaryEntryPage = () => {
                     wordBreak: 'break-word',
                   }}
                 >
-                  {clinicalSummary || '—'}
+                  {(page2Text ? page1Text : clinicalSummary) || '—'}
                 </div>
               </div>
               )}
 
-              {/* Signatures Footer */}
+              {/* Signatures Footer on Page 1 only when there is no Page 2 */}
+              {(!page2Text || isViewerOnly) && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingTop: '10px', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: '800', color: '#000000' }}>
+                <div>
+                  <div style={{ fontWeight: '900', color: '#000000' }}>Prepared By / Staff Nurse</div>
+                  <div style={{ fontSize: '11.5px', fontWeight: '700', color: '#000000' }}>Medical Records Section, GH Virudhachalam</div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontWeight: '900', color: '#000000' }}>Medical Officer / Duty Doctor</div>
+                  <div style={{ fontSize: '11.5px', fontWeight: '700', color: '#000000' }}>Generated on : {generatedAt}</div>
+                </div>
+              </div>
+              )}
+              {page2Text && !isViewerOnly && (
+                <div style={{ textAlign: 'right', fontSize: '11.5px', fontWeight: '800', color: '#000000' }}>
+                  Continued on Page 2...
+                </div>
+              )}
+            </div>
+
+            <div className="ds-page-badge" style={{ backgroundColor: '#fce7f3', border: '1.5px solid #f472b6', color: '#9d174d', fontWeight: '800', fontSize: '0.76rem', padding: '6px 8px', borderRadius: '8px', textAlign: 'center', minWidth: '64px', marginTop: '48px' }}>
+              Page - 1<br />(A4)
+            </div>
+          </div>
+
+          {/* PAGE 2 (A4) - Automatically rendered only when lengthy Clinical Summary overflows Page 1 */}
+          {page2Text && !isViewerOnly && (
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+            <div
+              ref={page2Ref}
+              className="ds-a4-card ds-a4-page-2"
+              style={{
+                flex: 1,
+                backgroundColor: '#ffffff',
+                borderRadius: '10px',
+                border: '1.5px solid #000000',
+                padding: '16px 18px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px'
+              }}
+            >
+              <div style={{ borderBottom: '2px solid #000000', paddingBottom: '6px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ fontSize: '14px', fontWeight: '900', color: '#000000' }}>
+                  GOVERNMENT HOSPITAL, VIRUDHACHALAM — DISCHARGE SUMMARY (PAGE 2 OF 2)
+                </div>
+                <div style={{ fontSize: '12.5px', fontWeight: '900', color: '#000000' }}>
+                  IP No: {ipDisplay} | Patient: {nameDisplay}
+                </div>
+              </div>
+
+              <div style={{ border: '1.5px solid #000000', borderRadius: '6px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                <div style={{ backgroundColor: '#eff6ff', padding: '5px 8px', borderBottom: '1.5px solid #000000', fontSize: '13.5px', fontWeight: '900', color: '#000000' }}>
+                  CLINICAL SUMMARY &amp; MEDICINE PRESCRIPTION (Continued)
+                </div>
+                <div
+                  style={{
+                    padding: '8px 10px',
+                    fontSize: '15px',
+                    fontWeight: '700',
+                    lineHeight: '1.45',
+                    color: '#000000',
+                    whiteSpace: 'pre-wrap',
+                    overflowWrap: 'anywhere',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {page2Text}
+                </div>
+              </div>
+
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingTop: '10px', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: '800', color: '#000000' }}>
                 <div>
                   <div style={{ fontWeight: '900', color: '#000000' }}>Prepared By / Staff Nurse</div>
@@ -1783,9 +1940,10 @@ const DischargeSummaryEntryPage = () => {
             </div>
 
             <div className="ds-page-badge" style={{ backgroundColor: '#fce7f3', border: '1.5px solid #f472b6', color: '#9d174d', fontWeight: '800', fontSize: '0.76rem', padding: '6px 8px', borderRadius: '8px', textAlign: 'center', minWidth: '64px', marginTop: '48px' }}>
-              Page - 1<br />(A4)
+              Page - 2<br />(A4)
             </div>
           </div>
+          )}
         </div>
 
         {/* ================= RIGHT PANE (ENTRY MODE): SHORTCUT MASTER & WORKFLOW ================= */}
@@ -2255,6 +2413,33 @@ const DischargeSummaryEntryPage = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= SAVE ERROR MODAL POPUP (CENTRE OF SCREEN, FULL RED COLOUR, BOLD WHITE TEXT) ================= */}
+      {saveErrorModal.open && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.7)', zIndex: 10095, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ backgroundColor: '#b91c1c', borderRadius: '14px', width: '100%', maxWidth: '470px', border: '3px solid #fca5a5', boxShadow: '0 22px 55px rgba(0, 0, 0, 0.45)', padding: '26px 24px', textAlign: 'center', color: '#ffffff' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginBottom: '12px' }}>
+              <AlertCircle size={28} color="#ffffff" strokeWidth={2.5} />
+              <span style={{ fontSize: '1.15rem', fontWeight: '900', letterSpacing: '0.6px', color: '#ffffff' }}>
+                SAVE FAILED
+              </span>
+            </div>
+            <div style={{ fontSize: '1.2rem', fontWeight: '900', color: '#ffffff', marginBottom: '10px' }}>
+              Failed to Save to Database!
+            </div>
+            <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#ffffff', backgroundColor: 'rgba(0, 0, 0, 0.22)', border: '1px solid rgba(255, 255, 255, 0.35)', borderRadius: '8px', padding: '10px 12px', marginBottom: '18px', wordBreak: 'break-word' }}>
+              Save Failed – Reason: {saveErrorModal.reason || 'Database Connection Error'}
+            </div>
+            <button
+              type="button"
+              onClick={() => setSaveErrorModal({ open: false, reason: '' })}
+              style={{ backgroundColor: '#ffffff', color: '#991b1b', border: '2px solid #ffffff', borderRadius: '8px', padding: '9px 36px', fontSize: '0.98rem', fontWeight: '900', cursor: 'pointer', boxShadow: '0 4px 12px rgba(0, 0, 0, 0.25)' }}
+            >
+              OK
+            </button>
           </div>
         </div>
       )}
