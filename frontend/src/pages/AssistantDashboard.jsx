@@ -1346,6 +1346,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [docUploadError, setDocUploadError] = useState('');
   const [isSavingInitialBatch, setIsSavingInitialBatch] = useState(false);
   const [showBulkPaymentModal, setShowBulkPaymentModal] = useState(false);
+
+  // Pending Bills List — Edit Invoice Date (Month & Day only, Year locked) & Invoice Amount Modal State
+  const [editingPendingBill, setEditingPendingBill] = useState(null);
+  const [editBillForm, setEditBillForm] = useState({ year: '', month: '', day: '', amount: '' });
+  const [isSavingEditBill, setIsSavingEditBill] = useState(false);
+  const [editBillError, setEditBillError] = useState('');
   const [bulkPaymentForm, setBulkPaymentForm] = useState({
     batchNo: '',
     paymentMode: 'IFSC / NEFT',
@@ -5409,12 +5415,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         }
       });
 
-      // 3. Query backend cross-dashboard verification endpoint with both invoiceYear & invoiceNo
-      const backendData = await fetchWithTimeout(
-        `${API_BASE_URL}/api/assistant-tables/verify-invoice?invoiceNo=${encodeURIComponent(q)}&invoiceYear=${encodeURIComponent(y)}&currentDashboard=${encodeURIComponent(assistantType || 'A1')}`,
-        {},
-        5000
-      );
+      // 3. Fast Local-First Search: if matching bills exist on current dashboard in memory, show immediately (< 50ms) without 5s network wait
+      const hasLocalSameDashMatch = Array.from(matchMap.values()).some(m => m.isSameDashboard);
+      const backendData = hasLocalSameDashMatch
+        ? null
+        : await fetchWithTimeout(
+            `${API_BASE_URL}/api/assistant-tables/verify-invoice?invoiceNo=${encodeURIComponent(q)}&invoiceYear=${encodeURIComponent(y)}&currentDashboard=${encodeURIComponent(assistantType || 'A1')}`,
+            {},
+            1800
+          );
       if (backendData && Array.isArray(backendData.matches)) {
         backendData.matches.forEach(m => {
           // Verify client-side year match as well so stale/different year records are never mixed
@@ -5820,8 +5829,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
   }, [canCreateBatch, fetchAssistantBatchHistory]);
 
-  // Step 1 of Batch Entry Workflow: Open STEP 1 — BATCH DETAILS Window first when clicking BATCH ENTRY
-  const handleOpenBatchEntryWorkflow = async () => {
+  // Step 1 of Batch Entry Workflow: Open STEP 1 — BATCH DETAILS Window IMMEDIATELY (never block on network)
+  const handleOpenBatchEntryWorkflow = () => {
     if (!canCreateBatch) {
       alert('You do not have permission to perform this action.');
       return;
@@ -5832,8 +5841,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const allKnownBills = [...(bills || []), ...(forwardedBills || []), ...(paidBills || []), ...(allBills || [])];
 
     let assignedBatchNo = bulkPaymentForm.batchNo ? formatBatchNumber(bulkPaymentForm.batchNo) : '';
-    if (!assignedBatchNo || activeCompletedBatch) {
-      assignedBatchNo = await fetchGlobalBatchSequence(asstPrefix, allKnownBills);
+    const needFreshSequence = !assignedBatchNo || Boolean(activeCompletedBatch);
+    if (needFreshSequence) {
+      let maxSeq = 0;
+      allKnownBills.forEach(b => {
+        const str = String(b?.batchNo || '').trim();
+        const m = str.match(/Batch\s*No:?\s*(\d+)\/\d{4}/i) || str.match(/^(\d+)\/\d{4}/i);
+        if (m) {
+          const n = parseInt(m[1], 10);
+          if (!isNaN(n) && n > maxSeq && n < 1000000) maxSeq = n;
+        }
+      });
+      assignedBatchNo = `${maxSeq + 1}/${new Date().getFullYear()}-${asstPrefix}`;
     }
 
     const todayStr = new Date().toISOString().slice(0, 10);
@@ -5849,9 +5868,22 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       a1Date: prev.a1Date || todayStr,
       osDate: prev.osDate || todayStr
     }));
+
+    // Open modal IMMEDIATELY (0ms delay on click/touch)
     setShowBatchEntryModal(false);
     setShowBulkPaymentModal(false);
     setShowInitialPaymentModal(true);
+
+    // Refresh authoritative global batch sequence in background without blocking modal open
+    if (needFreshSequence) {
+      fetchGlobalBatchSequence(asstPrefix, allKnownBills)
+        .then(seqBatchNo => {
+          if (seqBatchNo) {
+            setBulkPaymentForm(prev => ({ ...prev, batchNo: seqBatchNo }));
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   // STEP 1 OF BATCH ENTRY WORKFLOW: Validate Batch Details & Open STEP 2 (Invoice Selection Window)
@@ -7320,6 +7352,106 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     } catch (e) {}
 
     return asstEndpoint;
+  };
+
+  const handleOpenEditPendingBill = (bill) => {
+    if (!bill) return;
+    const rawDate = String(bill.invoiceDate || '').trim();
+    let yr = '';
+    let mo = '';
+    let dy = '';
+    const isoMatch = rawDate.match(/^(\d{4})[-/](\d{2})[-/](\d{2})/);
+    const dmyMatch = rawDate.match(/^(\d{2})[-/](\d{2})[-/](\d{4})/);
+    if (isoMatch) {
+      yr = isoMatch[1];
+      mo = isoMatch[2];
+      dy = isoMatch[3];
+    } else if (dmyMatch) {
+      dy = dmyMatch[1];
+      mo = dmyMatch[2];
+      yr = dmyMatch[3];
+    } else {
+      const now = new Date();
+      yr = String(now.getFullYear());
+      mo = String(now.getMonth() + 1).padStart(2, '0');
+      dy = String(now.getDate()).padStart(2, '0');
+    }
+    setEditBillError('');
+    setEditingPendingBill(bill);
+    setEditBillForm({
+      year: yr,
+      month: mo,
+      day: dy,
+      amount: bill.amount != null ? String(bill.amount) : ''
+    });
+  };
+
+  const handleSaveEditPendingBill = async (e) => {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (!editingPendingBill || isSavingEditBill) return;
+
+    const yr = String(editBillForm.year || '').trim();
+    const mo = String(editBillForm.month || '').trim().padStart(2, '0');
+    const dy = String(editBillForm.day || '').trim().padStart(2, '0');
+    const amt = parseFloat(editBillForm.amount);
+
+    if (!/^\d{4}$/.test(yr)) {
+      setEditBillError('Invalid Invoice Year.');
+      return;
+    }
+    const moNum = parseInt(mo, 10);
+    const dyNum = parseInt(dy, 10);
+    if (isNaN(moNum) || moNum < 1 || moNum > 12) {
+      setEditBillError('Please select a valid Month (01–12).');
+      return;
+    }
+    const maxDays = new Date(parseInt(yr, 10), moNum, 0).getDate();
+    if (isNaN(dyNum) || dyNum < 1 || dyNum > maxDays) {
+      setEditBillError(`Invalid Day for month ${mo}/${yr} (1–${maxDays}).`);
+      return;
+    }
+    if (isNaN(amt) || amt < 0) {
+      setEditBillError('Please enter a valid Invoice Amount (>= 0).');
+      return;
+    }
+
+    const updatedIsoDate = `${yr}-${mo}-${dy}`;
+    const asstEndpoint = (assistantType === 'CMCHIS' || assistantType === 'B4' || assistantType === 'A4') ? 'A4' : (assistantType || 'A1');
+
+    setIsSavingEditBill(true);
+    setEditBillError('');
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/${editingPendingBill.id}/edit-invoice`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          invoiceDate: updatedIsoDate,
+          amount: amt
+        })
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || errData.message || `HTTP ${res.status}`);
+      }
+
+      const patchBill = (b) => {
+        if (!b || String(b.id) !== String(editingPendingBill.id)) return b;
+        return {
+          ...b,
+          invoiceDate: updatedIsoDate,
+          amount: amt,
+          invoiceAmount: amt
+        };
+      };
+      setBills(prev => prev.map(patchBill));
+      setAllBills(prev => prev.map(patchBill));
+      setBatchEntryAddedBills(prev => prev.map(patchBill));
+      setEditingPendingBill(null);
+    } catch (err) {
+      setEditBillError(err?.message || 'Failed to update bill in database.');
+    } finally {
+      setIsSavingEditBill(false);
+    }
   };
 
   const handleDeleteBill = (bill) => {
@@ -9559,31 +9691,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenBatchEntryWorkflow()}
-                      style={{
-                        backgroundColor: '#547A9D',
-                        color: '#FFFFFF',
-                        border: '1.5px solid #334155',
-                        borderRadius: '0.5rem',
-                        padding: '0.65rem 1.35rem',
-                        fontWeight: '800',
-                        fontSize: '0.98rem',
-                        letterSpacing: '0.5px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.5rem',
-                        boxShadow: '0 3px 8px rgba(84, 122, 157, 0.25)',
-                        transition: 'transform 0.15s ease'
-                      }}
-                      title="Open Initial Payment Details & Batch Entry Window"
-                    >
-                      <FileText size={19} strokeWidth={2.5} />
-                      <span>BATCH ENTRY</span>
-                    </button>
-
                     <div>
                       <div style={{ fontSize: '0.84rem', fontWeight: '800', color: '#334155' }}>
                         {getDashboardDisplayName(assistantType)} — Batch & Proceeding Module
@@ -12454,6 +12561,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                 title="View bill details"
                               >
                                 <Eye size={12} /> View
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditPendingBill(bill)}
+                                style={{ padding: '0.32rem 0.55rem', fontSize: '0.76rem', backgroundColor: '#fef9c3', color: '#854d0e', border: '1px solid #fde047', borderRadius: '0.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.2rem', cursor: 'pointer', fontWeight: '800', whiteSpace: 'nowrap' }}
+                                title="Edit Invoice Date (Month & Day) and Invoice Amount"
+                              >
+                                <Edit2 size={12} /> Edit
                               </button>
                             </>
                           )}
@@ -16385,6 +16500,120 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           </div>
         </div>
       )}
+      {/* ================= EDIT PENDING BILL MODAL (Invoice Date Month/Day + Amount; Year Locked) ================= */}
+      {editingPendingBill && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(3px)', zIndex: 100050, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '0.75rem', width: '100%', maxWidth: '470px', border: '2px solid #2563eb', boxShadow: '0 20px 45px rgba(0,0,0,0.3)', overflow: 'hidden' }}>
+            <div style={{ backgroundColor: '#1e40af', color: '#ffffff', padding: '0.85rem 1.15rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: '900', fontSize: '1rem', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Edit2 size={17} /> Edit Pending Bill ({getDashboardDisplayName(assistantType)})
+              </span>
+              <button type="button" onClick={() => setEditingPendingBill(null)} style={{ background: 'transparent', border: 'none', color: '#ffffff', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditPendingBill} style={{ padding: '1.15rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '0.65rem 0.85rem', fontSize: '0.82rem', color: '#0f172a', fontWeight: '700', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
+                <div>Bill Reg No: <strong style={{ color: '#1d4ed8' }}>{editingPendingBill.billRegisterNo || '—'}</strong></div>
+                <div>Invoice No: <strong style={{ color: '#1d4ed8' }}>{editingPendingBill.invoiceNo || '—'}</strong></div>
+                <div style={{ gridColumn: '1 / -1' }}>Company: <strong>{editingPendingBill.companyName || '—'}</strong></div>
+              </div>
+
+              {editBillError && (
+                <div style={{ backgroundColor: '#fee2e2', border: '1px solid #ef4444', color: '#991b1b', padding: '0.55rem 0.75rem', borderRadius: '0.45rem', fontSize: '0.82rem', fontWeight: '800' }}>
+                  {editBillError}
+                </div>
+              )}
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: '800', color: '#1e293b', marginBottom: '0.35rem' }}>
+                  Invoice Date (Year Locked — Edit Month &amp; Day Only)
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+                  <div>
+                    <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b', marginBottom: '0.2rem' }}>Day (DD)</div>
+                    <select
+                      value={editBillForm.day}
+                      onChange={(e) => setEditBillForm(p => ({ ...p, day: e.target.value }))}
+                      style={{ width: '100%', padding: '0.5rem', borderRadius: '0.4rem', border: '1.5px solid #2563eb', fontWeight: '800', fontSize: '0.9rem', color: '#0f172a', backgroundColor: '#ffffff' }}
+                    >
+                      {Array.from({ length: new Date(parseInt(editBillForm.year || '2026', 10), parseInt(editBillForm.month || '1', 10), 0).getDate() }, (_, idx) => {
+                        const val = String(idx + 1).padStart(2, '0');
+                        return <option key={val} value={val}>{val}</option>;
+                      })}
+                    </select>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b', marginBottom: '0.2rem' }}>Month (MM)</div>
+                    <select
+                      value={editBillForm.month}
+                      onChange={(e) => {
+                        const nextMo = e.target.value;
+                        const maxD = new Date(parseInt(editBillForm.year || '2026', 10), parseInt(nextMo, 10), 0).getDate();
+                        const curD = parseInt(editBillForm.day || '1', 10);
+                        setEditBillForm(p => ({
+                          ...p,
+                          month: nextMo,
+                          day: String(Math.min(curD, maxD)).padStart(2, '0')
+                        }));
+                      }}
+                      style={{ width: '100%', padding: '0.5rem', borderRadius: '0.4rem', border: '1.5px solid #2563eb', fontWeight: '800', fontSize: '0.9rem', color: '#0f172a', backgroundColor: '#ffffff' }}
+                    >
+                      {Array.from({ length: 12 }, (_, idx) => {
+                        const val = String(idx + 1).padStart(2, '0');
+                        return <option key={val} value={val}>{val}</option>;
+                      })}
+                    </select>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#dc2626', marginBottom: '0.2rem' }}>Year (Locked)</div>
+                    <input
+                      type="text"
+                      value={editBillForm.year}
+                      disabled
+                      readOnly
+                      style={{ width: '100%', padding: '0.5rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontWeight: '900', fontSize: '0.9rem', color: '#475569', backgroundColor: '#e2e8f0', cursor: 'not-allowed', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: '800', color: '#1e293b', marginBottom: '0.35rem' }}>
+                  Invoice Amount (₹)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={editBillForm.amount}
+                  onChange={(e) => setEditBillForm(p => ({ ...p, amount: e.target.value }))}
+                  required
+                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.4rem', border: '1.5px solid #2563eb', fontWeight: '900', fontSize: '1rem', color: '#0f172a', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.25rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setEditingPendingBill(null)}
+                  style={{ padding: '0.5rem 1rem', borderRadius: '0.45rem', border: '1.5px solid #cbd5e1', backgroundColor: '#f1f5f9', color: '#334155', fontWeight: '800', cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingEditBill}
+                  style={{ padding: '0.5rem 1.25rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: '900', cursor: isSavingEditBill ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                >
+                  <Check size={16} /> {isSavingEditBill ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       <QuickDeleteModal
         isOpen={showQuickDeleteModal}
         onClose={() => {

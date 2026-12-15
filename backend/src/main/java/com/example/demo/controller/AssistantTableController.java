@@ -1010,6 +1010,81 @@ public class AssistantTableController {
         }
     }
 
+    @PutMapping("/{assistantType}/{id}/edit-invoice")
+    public ResponseEntity<?> editInvoiceDateAndAmount(@PathVariable String assistantType,
+                                                      @PathVariable Long id,
+                                                      @RequestBody Map<String, Object> body) {
+        try {
+            String newInvoiceDateStr = body.get("invoiceDate") != null ? String.valueOf(body.get("invoiceDate")).trim() : null;
+            Object amtObj = body.containsKey("amount") ? body.get("amount") : body.get("invoiceAmount");
+            Double newAmount = null;
+            if (amtObj != null && !String.valueOf(amtObj).trim().isEmpty()) {
+                newAmount = Double.parseDouble(String.valueOf(amtObj).trim());
+                if (newAmount < 0) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "Invoice Amount cannot be negative."));
+                }
+            }
+
+            AssistantBaseTable target = null;
+            if ("A1".equalsIgnoreCase(assistantType) || "B1".equalsIgnoreCase(assistantType)) {
+                target = a1Repository.findById(id).orElse(null);
+            } else if ("A2".equalsIgnoreCase(assistantType)) {
+                target = a2Repository.findById(id).orElse(null);
+            } else if ("A3".equalsIgnoreCase(assistantType)) {
+                target = a3Repository.findById(id).orElse(null);
+            } else if ("A4".equalsIgnoreCase(assistantType) || "CMCHIS".equalsIgnoreCase(assistantType) || "B4".equalsIgnoreCase(assistantType)) {
+                target = a4Repository.findById(id).orElse(null);
+            } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
+                target = assistantBillRepository.findById(id).orElse(null);
+            }
+
+            if (target == null) {
+                return ResponseEntity.status(404).body(Map.of("error", "Bill record not found."));
+            }
+
+            LocalDate parsedNewDate = null;
+            if (newInvoiceDateStr != null && !newInvoiceDateStr.isEmpty()) {
+                parsedNewDate = LocalDate.parse(newInvoiceDateStr.substring(0, Math.min(10, newInvoiceDateStr.length())));
+                if (target.getInvoiceDate() != null && parsedNewDate.getYear() != target.getInvoiceDate().getYear()) {
+                    return ResponseEntity.badRequest().body(Map.of(
+                            "error", "Invoice Date Year (" + target.getInvoiceDate().getYear() + ") cannot be modified. Only Month and Day can be edited."
+                    ));
+                }
+                target.setInvoiceDate(parsedNewDate);
+            }
+
+            if (newAmount != null) {
+                target.setAmount(newAmount);
+            }
+
+            if (target instanceof A1) a1Repository.save((A1) target);
+            else if (target instanceof A2) a2Repository.save((A2) target);
+            else if (target instanceof A3) a3Repository.save((A3) target);
+            else if (target instanceof A4) a4Repository.save((A4) target);
+            else if (target instanceof AssistantBill) assistantBillRepository.save((AssistantBill) target);
+
+            if (target.getBillRegisterNo() != null) {
+                Optional<NewBillDetail> nbOpt = newBillDetailRepository.findByBillRegisterNo(target.getBillRegisterNo());
+                if (nbOpt.isPresent()) {
+                    NewBillDetail nb = nbOpt.get();
+                    if (parsedNewDate != null) nb.setInvoiceDate(parsedNewDate);
+                    if (newAmount != null) nb.setAmount(newAmount);
+                    newBillDetailRepository.save(nb);
+                }
+            }
+
+            Map<String, Object> resp = new java.util.LinkedHashMap<>();
+            resp.put("success", true);
+            resp.put("id", id);
+            resp.put("invoiceDate", target.getInvoiceDate() != null ? target.getInvoiceDate().toString() : "");
+            resp.put("amount", target.getAmount());
+            return ResponseEntity.ok(resp);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Failed to update invoice details."));
+        }
+    }
+
     @DeleteMapping("/{assistantType}/{id}")
     public ResponseEntity<?> deleteAssistantBill(@PathVariable String assistantType, @PathVariable Long id) {
         try {
