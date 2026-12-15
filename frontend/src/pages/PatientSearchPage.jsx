@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import jsPDF from 'jspdf';
 import {
   Search,
   Home,
@@ -15,6 +16,7 @@ import {
   Eye,
   Info,
   Printer,
+  Download,
   Save,
   Box,
   Archive,
@@ -116,6 +118,16 @@ const PatientSearchPage = () => {
   const [dischargePopupError, setDischargePopupError] = useState('');
   const [toastMsg, setToastMsg] = useState('');
 
+  // Discharge Summary View Modal state (auto-fetched by IP Number)
+  const [disSummaryViewModal, setDisSummaryViewModal] = useState({
+    open: false,
+    loading: false,
+    patient: null,
+    report: null,
+    error: ''
+  });
+  const [downloadingDisPdf, setDownloadingDisPdf] = useState(false);
+
   const showToast = (msg) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(''), 3200);
@@ -131,7 +143,12 @@ const PatientSearchPage = () => {
       gender: p.gender || 'Male',
       motherName: p.motherName || p.relationName || '',
       address: p.address || '',
+      wardName: p.wardName || '',
+      caseType: p.caseType || 'NON MLC',
+      admissionDate: p.admissionDate || '',
+      admissionTime: p.admissionTime || '',
       dischargeDate: p.dischargeDate ? String(p.dischargeDate).slice(0, 10) : '',
+      dischargeTime: p.dischargeTime || '',
       dischargeNumber: p.dischargeNumber || '',
       arNo: p.arNo || '',
       mobileNo: p.mobileNo || '',
@@ -140,8 +157,298 @@ const PatientSearchPage = () => {
       caseSheetTo: p.caseSheetTo || '',
       boxNumber: p.boxNumber || '1',
       cupboardNumber: p.cupboardNumber || '1',
-      layerNumber: p.layerNumber || '1'
+      layerNumber: p.layerNumber || '1',
+      summary: p.summary || ''
     });
+  };
+
+  const handleOpenDisSummaryView = async (patientData) => {
+    const ip = String(patientData?.patientId || '').trim();
+    if (!ip) {
+      showToast('Patient IP Number not found.');
+      return;
+    }
+    setDisSummaryViewModal({
+      open: true,
+      loading: true,
+      patient: patientData,
+      report: null,
+      error: ''
+    });
+
+    let localCached = null;
+    try {
+      const raw = localStorage.getItem(`ghvdm_discharge_summary_${ip}`);
+      if (raw) localCached = JSON.parse(raw);
+    } catch {}
+
+    try {
+      let dbReport = null;
+      const res = await fetch(`${API_BASE_URL}/api/patients/summary-reports?patientId=${encodeURIComponent(ip)}`, { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.success && data.report) {
+          dbReport = data.report;
+        }
+      }
+
+      const merged = dbReport || localCached || (patientData.summary ? {
+        patientId: ip,
+        patientName: patientData.patientName || '',
+        age: patientData.age || '',
+        gender: patientData.gender || '',
+        wardName: patientData.wardName || '',
+        caseType: patientData.caseType || 'NON MLC',
+        mobileNo: patientData.mobileNo || '',
+        motherName: patientData.motherName || '',
+        address: patientData.address || '',
+        admissionDate: patientData.admissionDate || '',
+        admissionTime: patientData.admissionTime || '',
+        dischargeType: patientData.dischargeType || 'Normal Discharge',
+        dischargeDate: patientData.dischargeDate || '',
+        dischargeTime: patientData.dischargeTime || '',
+        conditionAtDischarge: 'Stable / Improved',
+        clinicalSummary: patientData.summary || ''
+      } : null);
+
+      setDisSummaryViewModal({
+        open: true,
+        loading: false,
+        patient: patientData,
+        report: merged,
+        error: merged ? '' : `No saved Discharge Summary found for IP Number: ${ip}`
+      });
+    } catch (err) {
+      if (localCached) {
+        setDisSummaryViewModal({
+          open: true,
+          loading: false,
+          patient: patientData,
+          report: localCached,
+          error: ''
+        });
+      } else {
+        setDisSummaryViewModal({
+          open: true,
+          loading: false,
+          patient: patientData,
+          report: null,
+          error: `Failed to retrieve Discharge Summary for IP Number: ${ip}`
+        });
+      }
+    }
+  };
+
+  const handleDownloadDisSummaryPdf = async () => {
+    if (downloadingDisPdf) return;
+    const p = disSummaryViewModal.patient || {};
+    const r = disSummaryViewModal.report || {};
+    const ipDisplay = r.patientId || p.patientId || '—';
+    const nameDisplay = (r.patientName || p.patientName || 'PATIENT').toUpperCase();
+    const ageVal = r.age || p.age || '';
+    const genderVal = (r.gender || p.gender || '—').toUpperCase();
+    const ageGenderDisplay = `${ageVal !== '' ? `${ageVal} Yrs` : '—'} / ${genderVal}`;
+    const admDateTimeDisplay = `${formatDateDDMMYYYY(r.admissionDate || p.admissionDate)} ${r.admissionTime || p.admissionTime || ''}`.trim();
+    const disDateDisplay = formatDateDDMMYYYY(r.dischargeDate || p.dischargeDate);
+    const disTimeDisplay = r.dischargeTime || p.dischargeTime || '';
+    const disType = r.dischargeType || p.dischargeType || 'Normal Discharge';
+    const cond = r.conditionAtDischarge === 'Others'
+      ? (r.customCondition || 'Others')
+      : (r.conditionAtDischarge || 'Stable / Improved');
+    const summaryText = String(r.clinicalSummary || p.summary || '—').trim() || '—';
+
+    setDownloadingDisPdf(true);
+    try {
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const marginX = 7;
+      const topY = 5;
+      const bottomY = 5;
+      const contentW = pageW - marginX * 2;
+      let y = topY + 5;
+
+      pdf.setDrawColor(0, 0, 0);
+      pdf.setLineWidth(0.4);
+      pdf.rect(marginX - 2, topY, contentW + 4, pageH - topY - bottomY);
+
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(14);
+      pdf.setTextColor(0, 0, 0);
+      pdf.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageW / 2, y, { align: 'center' });
+      y += 4.5;
+      pdf.setFontSize(9);
+      pdf.text('DEPARTMENT OF HEALTH & FAMILY WELFARE • GOVERNMENT OF TAMIL NADU', pageW / 2, y, { align: 'center' });
+      y += 2.5;
+      pdf.setLineWidth(0.6);
+      pdf.line(marginX, y, pageW - marginX, y);
+      y += 3.5;
+
+      pdf.setFillColor(224, 242, 254);
+      pdf.setLineWidth(0.3);
+      pdf.roundedRect(marginX, y, contentW, 10.5, 1.5, 1.5, 'FD');
+      pdf.setFontSize(10.5);
+      pdf.text('COMPREHENSIVE PATIENT CLINICAL & INPATIENT MEDICAL REPORT', pageW / 2, y + 4.5, { align: 'center' });
+      pdf.setFontSize(9.5);
+      pdf.text('– Discharge Summary –', pageW / 2, y + 8.8, { align: 'center' });
+      y += 12.5;
+
+      const halfW = (contentW - 4) / 2;
+      pdf.setFillColor(254, 240, 138);
+      pdf.setLineWidth(0.45);
+      pdf.roundedRect(marginX, y, halfW, 14, 1.5, 1.5, 'FD');
+      pdf.setFontSize(8);
+      pdf.text('PATIENT IP NUMBER', marginX + 3, y + 4.2);
+      pdf.setFontSize(15);
+      pdf.text(String(ipDisplay), marginX + 3, y + 11.2);
+
+      const rightBoxX = marginX + halfW + 4;
+      pdf.setFillColor(245, 208, 254);
+      pdf.roundedRect(rightBoxX, y, halfW, 14, 1.5, 1.5, 'FD');
+      pdf.setFontSize(8);
+      pdf.text('PATIENT FULL NAME', rightBoxX + 3, y + 4.2);
+      pdf.setFontSize(13);
+      pdf.text(pdf.splitTextToSize(nameDisplay, halfW - 6)[0] || '', rightBoxX + 3, y + 11.2);
+      y += 16;
+
+      pdf.setFillColor(248, 250, 252);
+      pdf.setLineWidth(0.3);
+      pdf.roundedRect(marginX, y, contentW, 8, 1, 1, 'FD');
+      pdf.setFontSize(9.5);
+      pdf.text(`Discharge Type : ${disType}`, marginX + 3, y + 5.3);
+      pdf.text(`Discharge Date & Time : ${disDateDisplay} ${disTimeDisplay}`.trim(), pageW - marginX - 3, y + 5.3, { align: 'right' });
+      y += 10.5;
+
+      pdf.setFontSize(10);
+      pdf.text('1. PATIENT & CLINICAL DIAGNOSIS PARTICULARS', marginX, y);
+      y += 2;
+
+      const colW = [34, contentW / 2 - 34, 40, contentW / 2 - 40];
+      const tableRows = [
+        ['Age / Gender', ageGenderDisplay, 'Admission Date & Time', admDateTimeDisplay || '—'],
+        ['IP No / Case Type', `${ipDisplay} / ${r.caseType || p.caseType || 'NON MLC'}`, 'Admitted Ward', r.wardName || p.wardName || '—'],
+        ['Mobile', r.mobileNo || p.mobileNo || '—', 'Attender / Relative', r.motherName || p.motherName || '—']
+      ];
+      pdf.setFillColor(15, 76, 156);
+      pdf.rect(marginX, y, contentW, 6.2, 'F');
+      pdf.setFontSize(9);
+      pdf.setTextColor(255, 255, 255);
+      let cx = marginX;
+      ['Field', 'Details', 'Field', 'Details'].forEach((h, i) => {
+        pdf.text(h, cx + 2, y + 4.3);
+        cx += colW[i];
+      });
+      y += 6.2;
+
+      tableRows.forEach((row) => {
+        pdf.setDrawColor(0, 0, 0);
+        pdf.setLineWidth(0.25);
+        pdf.rect(marginX, y, contentW, 6.5);
+        let rx = marginX;
+        row.forEach((cell, i) => {
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(9.2);
+          pdf.setTextColor(0, 0, 0);
+          pdf.text(pdf.splitTextToSize(String(cell || '—'), colW[i] - 3)[0] || '', rx + 2, y + 4.5);
+          rx += colW[i];
+        });
+        y += 6.5;
+      });
+      y += 3.5;
+
+      pdf.setFillColor(220, 252, 231);
+      pdf.setLineWidth(0.3);
+      pdf.roundedRect(marginX, y, contentW, 7.5, 1.2, 1.2, 'FD');
+      pdf.setFontSize(10);
+      pdf.setTextColor(0, 0, 0);
+      pdf.text(`Condition at Discharge : ${cond}`, pageW / 2, y + 5.1, { align: 'center' });
+      y += 10;
+
+      const footerReserve = 15;
+      const fontSize = 11.25;
+      const lineHeightMm = fontSize * 0.46;
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(fontSize);
+      const allLines = pdf.splitTextToSize(summaryText, contentW - 6);
+      const availBodyHWithFooter = Math.max(30, pageH - bottomY - footerReserve - (y + 6.8));
+      const maxLinesOnePage = Math.max(1, Math.floor((availBodyHWithFooter - 6) / lineHeightMm));
+
+      const drawFooter = (fY) => {
+        pdf.setDrawColor(0, 0, 0);
+        pdf.setLineWidth(0.3);
+        pdf.line(marginX, fY - 3, pageW - marginX, fY - 3);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(9);
+        pdf.setTextColor(0, 0, 0);
+        pdf.text('Prepared By / Staff Nurse', marginX + 2, fY + 1);
+        pdf.text('Medical Officer / Duty Doctor', pageW - marginX - 2, fY + 1, { align: 'right' });
+        pdf.setFontSize(8.5);
+        pdf.text('Medical Records Section, GH Virudhachalam', marginX + 2, fY + 5.2);
+      };
+
+      pdf.setDrawColor(0, 0, 0);
+      pdf.setFillColor(239, 246, 255);
+      pdf.setLineWidth(0.35);
+      pdf.rect(marginX, y, contentW, 6.8, 'FD');
+      pdf.setFontSize(9.5);
+      pdf.text('CLINICAL SUMMARY & MEDICINE PRESCRIPTION', marginX + 2.5, y + 4.7);
+      const summaryBodyY = y + 6.8;
+
+      if (allLines.length <= maxLinesOnePage) {
+        const naturalBodyH = Math.max(22, Math.min(availBodyHWithFooter, allLines.length * lineHeightMm + 7));
+        pdf.setFillColor(255, 255, 255);
+        pdf.rect(marginX, summaryBodyY, contentW, naturalBodyH, 'FD');
+        pdf.setFontSize(fontSize);
+        pdf.text(allLines, marginX + 3, summaryBodyY + 5.2);
+        drawFooter(Math.min(pageH - bottomY - 10, summaryBodyY + naturalBodyH + 7));
+      } else {
+        const availBodyHP1Full = Math.max(30, pageH - bottomY - 6 - summaryBodyY);
+        const maxLinesP1 = Math.max(1, Math.floor((availBodyHP1Full - 6) / lineHeightMm));
+        const p1Lines = allLines.slice(0, maxLinesP1);
+        const p2Lines = allLines.slice(maxLinesP1);
+
+        const p1BoxH = Math.min(availBodyHP1Full, p1Lines.length * lineHeightMm + 7);
+        pdf.setFillColor(255, 255, 255);
+        pdf.rect(marginX, summaryBodyY, contentW, p1BoxH, 'FD');
+        pdf.setFontSize(fontSize);
+        pdf.text(p1Lines, marginX + 3, summaryBodyY + 5.2);
+        pdf.setFontSize(8.5);
+        pdf.text('Continued on Page 2...', pageW - marginX - 2, pageH - bottomY - 2, { align: 'right' });
+
+        pdf.addPage();
+        let y2 = topY + 5;
+        pdf.rect(marginX - 2, topY, contentW + 4, pageH - topY - bottomY);
+        pdf.setFontSize(12);
+        pdf.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM — DISCHARGE SUMMARY (PAGE 2 OF 2)', pageW / 2, y2, { align: 'center' });
+        y2 += 4.5;
+        pdf.setFontSize(9.5);
+        pdf.text(`IP No: ${ipDisplay}   |   Patient: ${nameDisplay}`, marginX + 2, y2);
+        y2 += 3;
+        pdf.line(marginX, y2, pageW - marginX, y2);
+        y2 += 4;
+        pdf.setFillColor(239, 246, 255);
+        pdf.rect(marginX, y2, contentW, 6.8, 'FD');
+        pdf.text('CLINICAL SUMMARY & MEDICINE PRESCRIPTION (Continued)', marginX + 2.5, y2 + 4.7);
+
+        const p2BodyY = y2 + 6.8;
+        const p2AvailH = Math.max(30, pageH - bottomY - footerReserve - p2BodyY);
+        const p2BoxH = Math.max(24, Math.min(p2AvailH, p2Lines.length * lineHeightMm + 7));
+        pdf.setFillColor(255, 255, 255);
+        pdf.rect(marginX, p2BodyY, contentW, p2BoxH, 'FD');
+        pdf.setFontSize(fontSize);
+        pdf.text(p2Lines, marginX + 3, p2BodyY + 5.2);
+        drawFooter(Math.min(pageH - bottomY - 10, p2BodyY + p2BoxH + 7));
+      }
+
+      const fileName = `${String(ipDisplay).replace(/[^A-Za-z0-9_-]/g, '_')}_Discharge_Summary.pdf`;
+      pdf.save(fileName);
+      showToast(`Downloaded ${fileName}`);
+    } catch (err) {
+      console.error('Discharge Summary PDF error:', err);
+      showToast('PDF download failed. Try Print.');
+    } finally {
+      setDownloadingDisPdf(false);
+    }
   };
 
   const handleSaveDischargePopup = async (e) => {
@@ -1317,8 +1624,8 @@ const PatientSearchPage = () => {
                 </div>
               </div>
 
-              {/* Popup Footer — Cancel / Close ONLY (No Save Button) */}
-              <div style={{ padding: '0.85rem 1.25rem', backgroundColor: '#f8fafc', borderTop: '1px solid #cbd5e1', display: 'flex', justifyContent: 'center' }}>
+              {/* Popup Footer — Cancel / Close + Dis. Summary View */}
+              <div style={{ padding: '0.85rem 1.25rem', backgroundColor: '#f8fafc', borderTop: '1px solid #cbd5e1', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={() => setDischargePopupForm(null)}
@@ -1327,7 +1634,7 @@ const PatientSearchPage = () => {
                     color: '#0f172a',
                     border: '1.5px solid #475569',
                     borderRadius: '8px',
-                    padding: '0.62rem 2.2rem',
+                    padding: '0.62rem 2rem',
                     fontSize: '0.95rem',
                     fontWeight: 900,
                     cursor: 'pointer',
@@ -1339,6 +1646,203 @@ const PatientSearchPage = () => {
                   <X size={17} />
                   <span>Cancel / ரத்துசெய்</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenDisSummaryView(dischargePopupForm)}
+                  style={{
+                    backgroundColor: '#1d4ed8',
+                    color: '#ffffff',
+                    border: '1.5px solid #1e40af',
+                    borderRadius: '8px',
+                    padding: '0.62rem 1.8rem',
+                    fontSize: '0.95rem',
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    boxShadow: '0 4px 12px rgba(29, 78, 216, 0.3)'
+                  }}
+                >
+                  <FileText size={17} />
+                  <span>Dis. Summary View</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ================= SEPARATE DISCHARGE SUMMARY VIEW MODAL (A4 FORMAT: PRINT, DOWNLOAD, CLOSE) ================= */}
+      {disSummaryViewModal.open && (() => {
+        const p = disSummaryViewModal.patient || {};
+        const r = disSummaryViewModal.report || {};
+        const ipDisplay = r.patientId || p.patientId || '—';
+        const nameDisplay = (r.patientName || p.patientName || '—').toUpperCase();
+        const ageVal = r.age || p.age || '';
+        const genderVal = (r.gender || p.gender || '—').toUpperCase();
+        const ageGenderDisplay = `${ageVal !== '' ? `${ageVal} Yrs` : '—'} / ${genderVal}`;
+        const admDateTimeDisplay = `${formatDateDDMMYYYY(r.admissionDate || p.admissionDate)} ${r.admissionTime || p.admissionTime || ''}`.trim();
+        const disDateDisplay = formatDateDDMMYYYY(r.dischargeDate || p.dischargeDate);
+        const disTimeDisplay = r.dischargeTime || p.dischargeTime || '';
+        const disType = r.dischargeType || p.dischargeType || 'Normal Discharge';
+        const cond = r.conditionAtDischarge === 'Others'
+          ? (r.customCondition || 'Others')
+          : (r.conditionAtDischarge || 'Stable / Improved');
+        const summaryText = String(r.clinicalSummary || p.summary || '').trim();
+
+        return (
+          <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.72)', backdropFilter: 'blur(4px)', zIndex: 10075, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+            <style>{`
+              @page { size: A4 portrait; margin: 5mm; }
+              @media print {
+                body * { visibility: hidden !important; }
+                .ps-dis-summary-print-area, .ps-dis-summary-print-area * { visibility: visible !important; color: #000000 !important; font-weight: 700 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+                .ps-dis-summary-print-area th { color: #ffffff !important; }
+                .ps-dis-summary-print-area { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; padding: 0 !important; margin: 0 !important; border: none !important; box-shadow: none !important; }
+              }
+            `}</style>
+            <div style={{ backgroundColor: '#f1f5f9', borderRadius: '14px', width: '100%', maxWidth: '880px', maxHeight: '94vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '2px solid #0f3b7a', boxShadow: '0 24px 60px rgba(0,0,0,0.45)' }}>
+              {/* Modal Top Bar: Title + Print, Download (immediately after Print), Close */}
+              <div style={{ background: 'linear-gradient(90deg, #0f2d5c 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.85rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 900, color: '#ffffff' }}>
+                    Discharge Summary View — Patient Discharge Summary
+                  </h3>
+                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#dbeafe', marginTop: '2px' }}>
+                    Complete patient discharge summary – A4 format (IP No: {ipDisplay})
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    disabled={disSummaryViewModal.loading}
+                    onClick={() => window.print()}
+                    style={{ backgroundColor: '#ffffff', color: '#0f2d5c', border: '1.5px solid #cbd5e1', borderRadius: '7px', padding: '7px 14px', fontSize: '0.86rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <Printer size={15} /> Print
+                  </button>
+                  <button
+                    type="button"
+                    disabled={disSummaryViewModal.loading || downloadingDisPdf}
+                    onClick={handleDownloadDisSummaryPdf}
+                    style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '7px 14px', fontSize: '0.86rem', fontWeight: 900, cursor: downloadingDisPdf ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <Download size={15} /> {downloadingDisPdf ? 'Downloading...' : 'Download'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDisSummaryViewModal({ open: false, loading: false, patient: null, report: null, error: '' })}
+                    style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '7px 14px', fontSize: '0.86rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                  >
+                    <X size={15} /> Close
+                  </button>
+                </div>
+              </div>
+
+              {/* A4 Preview Body */}
+              <div style={{ padding: '1rem', overflowY: 'auto', flex: 1 }}>
+                {disSummaryViewModal.loading ? (
+                  <div style={{ padding: '3rem', textAlign: 'center', fontWeight: 800, color: '#0f2d5c', fontSize: '1rem' }}>
+                    Loading Discharge Summary for IP Number {ipDisplay}...
+                  </div>
+                ) : disSummaryViewModal.error && !summaryText ? (
+                  <div style={{ backgroundColor: '#fef2f2', border: '2px solid #ef4444', borderRadius: '10px', padding: '1.5rem', textAlign: 'center', color: '#991b1b', fontWeight: 800, fontSize: '0.98rem' }}>
+                    {disSummaryViewModal.error}
+                  </div>
+                ) : (
+                  <div className="ps-dis-summary-print-area" style={{ backgroundColor: '#ffffff', border: '1.5px solid #000000', borderRadius: '8px', padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '10px', maxWidth: '794px', margin: '0 auto', color: '#000000' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', borderBottom: '2px solid #000000', paddingBottom: '6px' }}>
+                      <img src="/new_logo.jpg" alt="Logo" style={{ width: '42px', height: '42px', borderRadius: '50%', objectFit: 'cover' }} />
+                      <div style={{ flex: 1, textAlign: 'center', paddingRight: '36px' }}>
+                        <div style={{ fontSize: '18px', fontWeight: 900, color: '#000000' }}>GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
+                        <div style={{ fontSize: '12px', fontWeight: 800, color: '#000000' }}>DEPARTMENT OF HEALTH &amp; FAMILY WELFARE • GOVERNMENT OF TAMIL NADU</div>
+                      </div>
+                    </div>
+
+                    <div style={{ backgroundColor: '#e0f2fe', border: '1.5px solid #000000', borderRadius: '6px', padding: '5px 8px', textAlign: 'center' }}>
+                      <div style={{ fontSize: '14px', fontWeight: 900, color: '#000000' }}>
+                        COMPREHENSIVE PATIENT CLINICAL &amp; INPATIENT MEDICAL REPORT
+                      </div>
+                      <div style={{ fontSize: '13px', fontWeight: 800, color: '#000000' }}>
+                        – Discharge Summary / வெளியேற்றச் சுருக்கம் –
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      <div style={{ backgroundColor: '#fef08a', border: '2px solid #000000', borderRadius: '8px', padding: '6px 10px' }}>
+                        <div style={{ fontSize: '11px', fontWeight: 900, color: '#000000' }}>PATIENT IP NUMBER</div>
+                        <div style={{ fontFamily: 'monospace', fontSize: '21px', fontWeight: 900, color: '#000000' }}>{ipDisplay}</div>
+                      </div>
+                      <div style={{ backgroundColor: '#f5d0fe', border: '2px solid #000000', borderRadius: '8px', padding: '6px 10px' }}>
+                        <div style={{ fontSize: '11px', fontWeight: 900, color: '#000000' }}>PATIENT FULL NAME</div>
+                        <div style={{ fontSize: '19px', fontWeight: 900, color: '#000000' }}>{nameDisplay}</div>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '5px 8px', backgroundColor: '#f8fafc', border: '1.5px solid #000000', borderRadius: '6px', fontSize: '13px', fontWeight: 800 }}>
+                      <span>Discharge Type : {disType}</span>
+                      <span>Discharge Date &amp; Time : {disDateDisplay} {disTimeDisplay}</span>
+                    </div>
+
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', fontWeight: 700, border: '1.5px solid #000000' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#0f4c9c', color: '#ffffff' }}>
+                          <th style={{ padding: '5px 7px', textAlign: 'left', border: '1px solid #000000' }}>Field</th>
+                          <th style={{ padding: '5px 7px', textAlign: 'left', border: '1px solid #000000' }}>Details</th>
+                          <th style={{ padding: '5px 7px', textAlign: 'left', border: '1px solid #000000' }}>Field</th>
+                          <th style={{ padding: '5px 7px', textAlign: 'left', border: '1px solid #000000' }}>Details</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Age / Gender</td>
+                          <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{ageGenderDisplay}</td>
+                          <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Admission Date &amp; Time</td>
+                          <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{admDateTimeDisplay || '—'}</td>
+                        </tr>
+                        <tr>
+                          <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>IP No / Case Type</td>
+                          <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{ipDisplay} / {r.caseType || p.caseType || 'NON MLC'}</td>
+                          <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Admitted Ward</td>
+                          <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{r.wardName || p.wardName || '—'}</td>
+                        </tr>
+                        <tr>
+                          <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Mobile</td>
+                          <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{r.mobileNo || p.mobileNo || '—'}</td>
+                          <td style={{ padding: '5px 7px', backgroundColor: '#f8fafc', border: '1px solid #000000' }}>Attender / Relative</td>
+                          <td style={{ padding: '5px 7px', border: '1px solid #000000' }}>{r.motherName || p.motherName || '—'}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+
+                    <div style={{ textAlign: 'center' }}>
+                      <span style={{ display: 'inline-block', backgroundColor: '#dcfce7', border: '1.5px solid #000000', padding: '4px 16px', borderRadius: '6px', fontSize: '13.5px', fontWeight: 900 }}>
+                        Condition at Discharge : {cond}
+                      </span>
+                    </div>
+
+                    <div style={{ border: '1.5px solid #000000', borderRadius: '6px', overflow: 'hidden' }}>
+                      <div style={{ backgroundColor: '#eff6ff', padding: '5px 8px', borderBottom: '1.5px solid #000000', fontSize: '13.5px', fontWeight: 900 }}>
+                        CLINICAL SUMMARY &amp; MEDICINE PRESCRIPTION
+                      </div>
+                      <div style={{ padding: '8px 10px', fontSize: '15px', fontWeight: 700, lineHeight: 1.45, color: '#000000', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                        {summaryText || '—'}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '10px', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: 800 }}>
+                      <div>
+                        <div style={{ fontWeight: 900 }}>Prepared By / Staff Nurse</div>
+                        <div style={{ fontSize: '11.5px' }}>Medical Records Section, GH Virudhachalam</div>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontWeight: 900 }}>Medical Officer / Duty Doctor</div>
+                        <div style={{ fontSize: '11.5px' }}>GH Virudhachalam</div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
