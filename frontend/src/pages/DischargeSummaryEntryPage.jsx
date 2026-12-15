@@ -1099,7 +1099,7 @@ const DischargeSummaryEntryPage = () => {
         pdf.setTextColor(0, 0, 0);
         pdf.text(allLines, marginX + 3, summaryBodyY + 5.2);
 
-        const footerY = Math.min(pageH - bottomY - 10, summaryBodyY + naturalBodyH + 7);
+        const footerY = pageH - bottomY - 11;
         drawFooter(footerY);
       } else {
         // Lengthy Report -> Automatically continue to Page 2 (Maximum 2 A4 Pages, No Text Clipping)
@@ -1175,7 +1175,7 @@ const DischargeSummaryEntryPage = () => {
         pdf.setTextColor(0, 0, 0);
         pdf.text(p2Wrapped, marginX + 3, p2BodyY + 5.2);
 
-        const footerY2 = Math.min(pageH - bottomY - 10, p2BodyY + p2BoxH + 7);
+        const footerY2 = pageH - bottomY - 11;
         drawFooter(footerY2);
       }
 
@@ -1727,6 +1727,7 @@ const DischargeSummaryEntryPage = () => {
                 border: '1.5px solid #94a3b8',
                 boxShadow: '0 6px 20px rgba(15, 23, 42, 0.12)',
                 padding: '16px 18px',
+                minHeight: '275mm',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '10px'
@@ -1858,7 +1859,7 @@ const DischargeSummaryEntryPage = () => {
 
               {/* Signatures Footer on Page 1 only when there is no Page 2 */}
               {(!page2Text || isViewerOnly) && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingTop: '10px', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: '800', color: '#000000' }}>
+              <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingTop: '10px', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: '800', color: '#000000' }}>
                 <div>
                   <div style={{ fontWeight: '900', color: '#000000' }}>Prepared By / Staff Nurse</div>
                   <div style={{ fontSize: '11.5px', fontWeight: '700', color: '#000000' }}>Medical Records Section, GH Virudhachalam</div>
@@ -1893,6 +1894,7 @@ const DischargeSummaryEntryPage = () => {
                 borderRadius: '10px',
                 border: '1.5px solid #000000',
                 padding: '16px 18px',
+                minHeight: '275mm',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '10px'
@@ -1927,7 +1929,7 @@ const DischargeSummaryEntryPage = () => {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingTop: '10px', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: '800', color: '#000000' }}>
+              <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingTop: '10px', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: '800', color: '#000000' }}>
                 <div>
                   <div style={{ fontWeight: '900', color: '#000000' }}>Prepared By / Staff Nurse</div>
                   <div style={{ fontSize: '11.5px', fontWeight: '700', color: '#000000' }}>Medical Records Section, GH Virudhachalam</div>

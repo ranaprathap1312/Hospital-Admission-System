@@ -408,7 +408,7 @@ const PatientSearchPage = () => {
         pdf.rect(marginX, summaryBodyY, contentW, naturalBodyH, 'FD');
         pdf.setFontSize(fontSize);
         pdf.text(allLines, marginX + 3, summaryBodyY + 5.2);
-        drawFooter(Math.min(pageH - bottomY - 10, summaryBodyY + naturalBodyH + 7));
+        drawFooter(pageH - bottomY - 11);
       } else {
         const availBodyHP1Full = Math.max(30, pageH - bottomY - 6 - summaryBodyY);
         const maxLinesP1 = Math.max(1, Math.floor((availBodyHP1Full - 6) / lineHeightMm));
@@ -445,7 +445,7 @@ const PatientSearchPage = () => {
         pdf.rect(marginX, p2BodyY, contentW, p2BoxH, 'FD');
         pdf.setFontSize(fontSize);
         pdf.text(p2Lines, marginX + 3, p2BodyY + 5.2);
-        drawFooter(Math.min(pageH - bottomY - 10, p2BodyY + p2BoxH + 7));
+        drawFooter(pageH - bottomY - 11);
       }
 
       const fileName = `${String(ipDisplay).replace(/[^A-Za-z0-9_-]/g, '_')}_Discharge_Summary.pdf`;
@@ -1762,7 +1762,7 @@ const PatientSearchPage = () => {
                     {disSummaryViewModal.error}
                   </div>
                 ) : (
-                  <div className="ps-dis-summary-print-area" style={{ backgroundColor: '#ffffff', border: '1.5px solid #000000', borderRadius: '8px', padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '10px', maxWidth: '794px', margin: '0 auto', color: '#000000' }}>
+                  <div className="ps-dis-summary-print-area" style={{ backgroundColor: '#ffffff', border: '1.5px solid #000000', borderRadius: '8px', padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '10px', maxWidth: '794px', minHeight: '275mm', margin: '0 auto', color: '#000000' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', borderBottom: '2px solid #000000', paddingBottom: '6px' }}>
                       <img src="/new_logo.jpg" alt="Logo" style={{ width: '42px', height: '42px', borderRadius: '50%', objectFit: 'cover' }} />
                       <div style={{ flex: 1, textAlign: 'center', paddingRight: '36px' }}>
@@ -1842,7 +1842,7 @@ const PatientSearchPage = () => {
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '10px', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: 800 }}>
+                    <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', paddingTop: '10px', borderTop: '1.5px solid #000000', fontSize: '12.5px', fontWeight: 800 }}>
                       <div>
                         <div style={{ fontWeight: 900 }}>Prepared By / Staff Nurse</div>
                         <div style={{ fontSize: '11.5px' }}>Medical Records Section, GH Virudhachalam</div>
