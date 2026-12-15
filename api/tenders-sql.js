@@ -7733,16 +7733,67 @@ export default async function handler(req, res) {
       await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_monthly_subscription (id BIGSERIAL PRIMARY KEY, application_id BIGINT NOT NULL, slip_year VARCHAR(32) DEFAULT '', month_name VARCHAR(32) DEFAULT '', year_num INTEGER DEFAULT 0, subscription_amount NUMERIC(14,2) DEFAULT 0, refund_amount NUMERIC(14,2) DEFAULT 0);`);
       await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_withdrawal (id BIGSERIAL PRIMARY KEY, application_id BIGINT NOT NULL, withdrawal_date VARCHAR(32) DEFAULT '', month_name VARCHAR(32) DEFAULT '', year_num INTEGER DEFAULT 0, reference_no VARCHAR(120) DEFAULT '', withdrawal_amount NUMERIC(14,2) DEFAULT 0);`);
       await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_calculation (id BIGSERIAL PRIMARY KEY, application_id BIGINT UNIQUE NOT NULL, calc_json TEXT DEFAULT '{}', updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP);`);
-      await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_application (id BIGSERIAL PRIMARY KEY, application_type VARCHAR(64) NOT NULL DEFAULT 'PART_FINAL', gpf_account_no VARCHAR(80) NOT NULL, employee_name VARCHAR(255) NOT NULL, reference_no VARCHAR(120) DEFAULT '', rule_applied VARCHAR(120) DEFAULT '', percentage_selected INTEGER DEFAULT 75, calculated_amount NUMERIC(14,2) DEFAULT 0, rounded_amount NUMERIC(14,2) DEFAULT 0, payload_json TEXT NOT NULL DEFAULT '{}', created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP);`);
-      await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_pdf_records (id BIGSERIAL PRIMARY KEY, application_id BIGINT NOT NULL, proc_no VARCHAR(120) DEFAULT '', proc_date VARCHAR(32) DEFAULT '', generated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP);`);
+      await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_application (id BIGSERIAL PRIMARY KEY, application_no VARCHAR(64) UNIQUE, application_type VARCHAR(64) NOT NULL DEFAULT 'PART_FINAL', gpf_account_no VARCHAR(80) NOT NULL, employee_name VARCHAR(255) NOT NULL, reference_no VARCHAR(120) DEFAULT '', rule_applied VARCHAR(120) DEFAULT '', percentage_selected INTEGER DEFAULT 75, calculated_amount NUMERIC(14,2) DEFAULT 0, rounded_amount NUMERIC(14,2) DEFAULT 0, application_date VARCHAR(32) DEFAULT '', application_time VARCHAR(32) DEFAULT '', application_iso_date VARCHAR(16) DEFAULT '', pdf_generated_date VARCHAR(32) DEFAULT '', last_modified_date VARCHAR(48) DEFAULT '', payload_json TEXT NOT NULL DEFAULT '{}', created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP);`);
+      await safeExec(db, `ALTER TABLE gpf_application ADD COLUMN IF NOT EXISTS application_no VARCHAR(64) UNIQUE;`);
+      await safeExec(db, `ALTER TABLE gpf_application ADD COLUMN IF NOT EXISTS application_date VARCHAR(32) DEFAULT '';`);
+      await safeExec(db, `ALTER TABLE gpf_application ADD COLUMN IF NOT EXISTS application_time VARCHAR(32) DEFAULT '';`);
+      await safeExec(db, `ALTER TABLE gpf_application ADD COLUMN IF NOT EXISTS application_iso_date VARCHAR(16) DEFAULT '';`);
+      await safeExec(db, `ALTER TABLE gpf_application ADD COLUMN IF NOT EXISTS pdf_generated_date VARCHAR(32) DEFAULT '';`);
+      await safeExec(db, `ALTER TABLE gpf_application ADD COLUMN IF NOT EXISTS last_modified_date VARCHAR(48) DEFAULT '';`);
+      await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_pdf_records (id BIGSERIAL PRIMARY KEY, application_id BIGINT NOT NULL, application_no VARCHAR(64) DEFAULT '', proc_no VARCHAR(120) DEFAULT '', proc_date VARCHAR(32) DEFAULT '', generated_date VARCHAR(32) DEFAULT '', snapshot_json TEXT DEFAULT '{}', generated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP);`);
+      await safeExec(db, `ALTER TABLE gpf_pdf_records ADD COLUMN IF NOT EXISTS application_no VARCHAR(64) DEFAULT '';`);
+      await safeExec(db, `ALTER TABLE gpf_pdf_records ADD COLUMN IF NOT EXISTS generated_date VARCHAR(32) DEFAULT '';`);
+      await safeExec(db, `ALTER TABLE gpf_pdf_records ADD COLUMN IF NOT EXISTS snapshot_json TEXT DEFAULT '{}';`);
+      await safeExec(db, `CREATE TABLE IF NOT EXISTS gpf_audit_history (id BIGSERIAL PRIMARY KEY, application_id BIGINT NOT NULL, application_no VARCHAR(64) NOT NULL, action_type VARCHAR(32) NOT NULL DEFAULT 'CREATED', action_date VARCHAR(32) DEFAULT '', action_time VARCHAR(32) DEFAULT '', snapshot_json TEXT NOT NULL DEFAULT '{}', created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP);`);
+
+      const nowIST = new Date(Date.now() + 5.5 * 3600 * 1000);
+      const dd = String(nowIST.getUTCDate()).padStart(2, '0');
+      const mm = String(nowIST.getUTCMonth() + 1).padStart(2, '0');
+      const yyyy = String(nowIST.getUTCFullYear());
+      const curDateDDMMYYYY = `${dd}/${mm}/${yyyy}`;
+      const curIsoDate = `${yyyy}-${mm}-${dd}`;
+      const hr24 = nowIST.getUTCHours();
+      const min = String(nowIST.getUTCMinutes()).padStart(2, '0');
+      const sec = String(nowIST.getUTCSeconds()).padStart(2, '0');
+      const ampm = hr24 >= 12 ? 'PM' : 'AM';
+      const hr12 = String(hr24 % 12 || 12).padStart(2, '0');
+      const curTimeStr = `${hr12}:${min}:${sec} ${ampm}`;
 
       if (req.method === 'GET') {
-        const resApps = await db.query(`SELECT * FROM gpf_application ORDER BY updated_at DESC, id DESC LIMIT 100`);
+        const historyId = Number(req.query.historyId || 0);
+        if (historyId > 0) {
+          const histRes = await db.query(
+            `SELECT id, application_id, application_no, action_type, action_date, action_time, snapshot_json, created_at
+             FROM gpf_audit_history WHERE application_id = $1 ORDER BY id DESC`,
+            [historyId]
+          );
+          return res.status(200).json({
+            success: true,
+            history: (histRes.rows || []).map((h) => {
+              let snapshot = {};
+              try { snapshot = JSON.parse(h.snapshot_json || '{}'); } catch {}
+              return {
+                id: Number(h.id),
+                applicationId: Number(h.application_id),
+                applicationNo: h.application_no,
+                actionType: h.action_type,
+                actionDate: h.action_date,
+                actionTime: h.action_time,
+                snapshot,
+                createdAt: h.created_at,
+              };
+            }),
+          });
+        }
+
+        const resApps = await db.query(`SELECT * FROM gpf_application ORDER BY application_iso_date DESC, created_at DESC, id DESC LIMIT 500`);
         const applications = (resApps.rows || []).map((r) => {
           let payload = {};
           try { payload = JSON.parse(r.payload_json || '{}'); } catch {}
+          const fallbackNo = `GPF/PF/${yyyy}/${String(r.id).padStart(4, '0')}`;
           return {
             id: Number(r.id),
+            applicationNo: r.application_no || fallbackNo,
             applicationType: r.application_type,
             gpfAccountNo: r.gpf_account_no,
             employeeName: r.employee_name,
@@ -7751,6 +7802,11 @@ export default async function handler(req, res) {
             percentageSelected: Number(r.percentage_selected) || 75,
             calculatedAmount: Number(r.calculated_amount) || 0,
             roundedAmount: Number(r.rounded_amount) || 0,
+            applicationDate: r.application_date || curDateDDMMYYYY,
+            applicationTime: r.application_time || '',
+            applicationIsoDate: r.application_iso_date || (r.created_at ? String(r.created_at).slice(0, 10) : curIsoDate),
+            pdfGeneratedDate: r.pdf_generated_date || r.application_date || curDateDDMMYYYY,
+            lastModifiedDate: r.last_modified_date || '',
             payload,
             createdAt: r.created_at,
             updatedAt: r.updated_at,
@@ -7785,35 +7841,60 @@ export default async function handler(req, res) {
         );
 
         const appId = Number(body.id) || 0;
+        const appType = String(body.applicationType || 'PART_FINAL');
+        const typePrefix = appType === 'TEMP_ADVANCE' ? 'TA' : appType === 'RETIREMENT_90' ? 'RW' : 'PF';
         let savedRow = null;
+        let actionType = 'CREATED';
+        let assignedAppNo = '';
+
         if (appId > 0) {
-          const upd = await db.query(
-            `UPDATE gpf_application
-             SET application_type = $2, gpf_account_no = $3, employee_name = $4, reference_no = $5,
-                 rule_applied = $6, percentage_selected = $7, calculated_amount = $8, rounded_amount = $9,
-                 payload_json = $10, updated_at = NOW()
-             WHERE id = $1 RETURNING *`,
-            [
-              appId,
-              String(body.applicationType || 'PART_FINAL'),
-              gpfAccountNo,
-              employeeName,
-              String(emp.referenceNo || ''),
-              String(calc.ruleApplied || ''),
-              Number(calc.selectedPercentage) || 75,
-              Number(calc.calculatedAmount) || 0,
-              Number(calc.roundedAmount) || 0,
-              JSON.stringify(body),
-            ]
-          );
-          savedRow = upd.rows[0] || null;
+          const existingRes = await db.query(`SELECT id, application_no, application_date, application_time, application_iso_date, pdf_generated_date FROM gpf_application WHERE id = $1`, [appId]);
+          const existing = existingRes.rows && existingRes.rows[0];
+          if (existing) {
+            actionType = 'MODIFIED';
+            assignedAppNo = existing.application_no || `GPF/${typePrefix}/${yyyy}/${String(appId).padStart(4, '0')}`;
+            const updatedPayload = { ...body, applicationNo: assignedAppNo, applicationDate: existing.application_date || curDateDDMMYYYY, applicationTime: existing.application_time || curTimeStr, pdfGeneratedDate: existing.pdf_generated_date || curDateDDMMYYYY, lastModifiedDate: `${curDateDDMMYYYY} ${curTimeStr}` };
+            const upd = await db.query(
+              `UPDATE gpf_application
+               SET application_no = $2, application_type = $3, gpf_account_no = $4, employee_name = $5, reference_no = $6,
+                   rule_applied = $7, percentage_selected = $8, calculated_amount = $9, rounded_amount = $10,
+                   last_modified_date = $11, payload_json = $12, updated_at = NOW()
+               WHERE id = $1 RETURNING *`,
+              [
+                appId,
+                assignedAppNo,
+                appType,
+                gpfAccountNo,
+                employeeName,
+                String(emp.referenceNo || ''),
+                String(calc.ruleApplied || ''),
+                Number(calc.selectedPercentage) || 75,
+                Number(calc.calculatedAmount) || 0,
+                Number(calc.roundedAmount) || 0,
+                `${curDateDDMMYYYY} ${curTimeStr}`,
+                JSON.stringify(updatedPayload),
+              ]
+            );
+            savedRow = upd.rows[0] || null;
+          }
         }
+
         if (!savedRow) {
+          actionType = 'CREATED';
+          const seqRes = await db.query(
+            `SELECT COALESCE(MAX(CAST(NULLIF(SPLIT_PART(application_no, '/', 4), '') AS INTEGER)), 0) AS max_seq
+             FROM gpf_application WHERE application_no LIKE $1`,
+            [`GPF/%/${yyyy}/%`]
+          );
+          const nextSeq = (Number(seqRes.rows?.[0]?.max_seq) || 0) + 1;
+          assignedAppNo = `GPF/${typePrefix}/${yyyy}/${String(nextSeq).padStart(4, '0')}`;
+          const newPayload = { ...body, applicationNo: assignedAppNo, applicationDate: curDateDDMMYYYY, applicationTime: curTimeStr, pdfGeneratedDate: curDateDDMMYYYY, lastModifiedDate: `${curDateDDMMYYYY} ${curTimeStr}` };
           const ins = await db.query(
-            `INSERT INTO gpf_application (application_type, gpf_account_no, employee_name, reference_no, rule_applied, percentage_selected, calculated_amount, rounded_amount, payload_json, created_at, updated_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW(),NOW()) RETURNING *`,
+            `INSERT INTO gpf_application (application_no, application_type, gpf_account_no, employee_name, reference_no, rule_applied, percentage_selected, calculated_amount, rounded_amount, application_date, application_time, application_iso_date, pdf_generated_date, last_modified_date, payload_json, created_at, updated_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW(),NOW()) RETURNING *`,
             [
-              String(body.applicationType || 'PART_FINAL'),
+              assignedAppNo,
+              appType,
               gpfAccountNo,
               employeeName,
               String(emp.referenceNo || ''),
@@ -7821,7 +7902,12 @@ export default async function handler(req, res) {
               Number(calc.selectedPercentage) || 75,
               Number(calc.calculatedAmount) || 0,
               Number(calc.roundedAmount) || 0,
-              JSON.stringify(body),
+              curDateDDMMYYYY,
+              curTimeStr,
+              curIsoDate,
+              curDateDDMMYYYY,
+              `${curDateDDMMYYYY} ${curTimeStr}`,
+              JSON.stringify(newPayload),
             ]
           );
           savedRow = ins.rows[0];
@@ -7855,23 +7941,28 @@ export default async function handler(req, res) {
           [finalAppId, JSON.stringify(calc)]
         );
         await db.query(
-          `INSERT INTO gpf_pdf_records (application_id, proc_no, proc_date) VALUES ($1,$2,$3)`,
-          [finalAppId, String(body.orderForm?.procNo || emp.referenceNo || ''), String(body.orderForm?.procDate || '')]
+          `INSERT INTO gpf_pdf_records (application_id, application_no, proc_no, proc_date, generated_date, snapshot_json) VALUES ($1,$2,$3,$4,$5,$6)`,
+          [finalAppId, assignedAppNo, String(body.orderForm?.procNo || emp.referenceNo || ''), String(body.orderForm?.procDate || ''), curDateDDMMYYYY, JSON.stringify(body)]
+        );
+        await db.query(
+          `INSERT INTO gpf_audit_history (application_id, application_no, action_type, action_date, action_time, snapshot_json) VALUES ($1,$2,$3,$4,$5,$6)`,
+          [finalAppId, assignedAppNo, actionType, curDateDDMMYYYY, curTimeStr, JSON.stringify(body)]
         );
 
-        return res.status(200).json({ success: true, id: finalAppId, application: savedRow });
+        return res.status(200).json({
+          success: true,
+          id: finalAppId,
+          applicationNo: assignedAppNo,
+          applicationDate: savedRow.application_date || curDateDDMMYYYY,
+          applicationTime: savedRow.application_time || curTimeStr,
+          pdfGeneratedDate: savedRow.pdf_generated_date || curDateDDMMYYYY,
+          lastModifiedDate: savedRow.last_modified_date || `${curDateDDMMYYYY} ${curTimeStr}`,
+          application: savedRow,
+        });
       }
 
       if (req.method === 'DELETE') {
-        const id = Number(req.query.id || (req.body && req.body.id));
-        if (!id) return res.status(400).json({ success: false, error: 'Application ID is required.' });
-        await db.query(`DELETE FROM gpf_account_slip WHERE application_id = $1`, [id]);
-        await db.query(`DELETE FROM gpf_monthly_subscription WHERE application_id = $1`, [id]);
-        await db.query(`DELETE FROM gpf_withdrawal WHERE application_id = $1`, [id]);
-        await db.query(`DELETE FROM gpf_calculation WHERE application_id = $1`, [id]);
-        await db.query(`DELETE FROM gpf_pdf_records WHERE application_id = $1`, [id]);
-        await db.query(`DELETE FROM gpf_application WHERE id = $1`, [id]);
-        return res.status(200).json({ success: true, deletedId: id });
+        return res.status(403).json({ success: false, error: 'Permanent GPF Audit Records cannot be deleted without authorization.' });
       }
 
       return res.status(405).json({ error: 'Method not allowed' });

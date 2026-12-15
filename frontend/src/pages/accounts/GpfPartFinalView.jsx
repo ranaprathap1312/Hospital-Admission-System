@@ -10,6 +10,12 @@ import {
   CheckCircle2,
   AlertTriangle,
   FolderOpen,
+  Eye,
+  Download,
+  History,
+  Search,
+  FilePlus2,
+  X,
 } from 'lucide-react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -147,6 +153,13 @@ const DEFAULT_ORDER_META = {
 
 const GpfPartFinalView = () => {
   const [applicationId, setApplicationId] = useState(0);
+  const [applicationNo, setApplicationNo] = useState('');
+  const [applicationMeta, setApplicationMeta] = useState({
+    applicationDate: '',
+    applicationTime: '',
+    pdfGeneratedDate: '',
+    lastModifiedDate: '',
+  });
   const [applicationType, setApplicationType] = useState('PART_FINAL'); // 'PART_FINAL' | 'TEMP_ADVANCE' | 'RETIREMENT_90'
   const [employee, setEmployee] = useState(DEFAULT_EMPLOYEE);
   const [slips, setSlips] = useState(DEFAULT_SLIPS);
@@ -164,7 +177,12 @@ const GpfPartFinalView = () => {
   const [savedApps, setSavedApps] = useState([]);
   const [saving, setSaving] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
-  const [activeStage, setActiveStage] = useState('ENTRY'); // 'ENTRY' | 'PREVIEW'
+  const [activeStage, setActiveStage] = useState('ENTRY'); // 'ENTRY' | 'PREVIEW' | 'AUDIT'
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditTypeFilter, setAuditTypeFilter] = useState('ALL');
+  const [auditFromDate, setAuditFromDate] = useState('');
+  const [auditToDate, setAuditToDate] = useState('');
+  const [auditHistoryModal, setAuditHistoryModal] = useState({ open: false, appNo: '', rows: [] });
 
   const showToast = useCallback((msg) => {
     setToastMsg(msg);
@@ -337,8 +355,15 @@ const GpfPartFinalView = () => {
         return;
       }
       setApplicationId(Number(data.id) || applicationId);
+      if (data.applicationNo) setApplicationNo(data.applicationNo);
+      setApplicationMeta({
+        applicationDate: data.applicationDate || '',
+        applicationTime: data.applicationTime || '',
+        pdfGeneratedDate: data.pdfGeneratedDate || '',
+        lastModifiedDate: data.lastModifiedDate || '',
+      });
       await fetchSavedApplications();
-      showToast('GPF Application saved to PostgreSQL & 4-Page PDF ready ✓');
+      showToast(`Saved ${data.applicationNo || ''} & 4-Page PDF Ready ✓`);
       setActiveStage('PREVIEW');
     } catch (err) {
       showToast(err.message || 'Save failed.');
@@ -347,9 +372,16 @@ const GpfPartFinalView = () => {
     }
   };
 
-  const handleLoadSaved = (app) => {
+  const handleLoadSaved = (app, targetStage = 'ENTRY') => {
     const p = app.payload || {};
     setApplicationId(app.id);
+    setApplicationNo(app.applicationNo || p.applicationNo || '');
+    setApplicationMeta({
+      applicationDate: app.applicationDate || p.applicationDate || '',
+      applicationTime: app.applicationTime || p.applicationTime || '',
+      pdfGeneratedDate: app.pdfGeneratedDate || p.pdfGeneratedDate || '',
+      lastModifiedDate: app.lastModifiedDate || p.lastModifiedDate || '',
+    });
     setApplicationType(app.applicationType || p.applicationType || 'PART_FINAL');
     if (p.employee) setEmployee(p.employee);
     if (Array.isArray(p.slips)) setSlips(p.slips);
@@ -358,8 +390,66 @@ const GpfPartFinalView = () => {
     if (p.tempAdvance) setTempAdvance(p.tempAdvance);
     if (p.orderForm) setOrderMeta(p.orderForm);
     if (p.calculation?.selectedPercentage) setSelectedPercentage(p.calculation.selectedPercentage);
-    showToast(`Loaded ${app.employeeName} (${app.gpfAccountNo}) ✓`);
+    setActiveStage(targetStage);
+    showToast(`Loaded ${app.applicationNo || app.employeeName} ✓`);
   };
+
+  const handleNewApplication = () => {
+    setApplicationId(0);
+    setApplicationNo('');
+    setApplicationMeta({ applicationDate: '', applicationTime: '', pdfGeneratedDate: '', lastModifiedDate: '' });
+    setActiveStage('ENTRY');
+    showToast('Ready for New GPF Application (New Auto Number will be generated on Save)');
+  };
+
+  const handleDownloadSavedPdf = (app) => {
+    handleLoadSaved(app, 'PREVIEW');
+    const prevTitle = document.title;
+    document.title = (app.applicationNo || 'GPF_PDF').replaceAll('/', '_');
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => { document.title = prevTitle; }, 500);
+    }, 220);
+  };
+
+  const handleOpenAuditHistory = async (app) => {
+    try {
+      for (const ep of [
+        `/api/tenders-sql?route=gpf-applications&historyId=${app.id}`,
+        `${API_BASE_URL}/api/tenders-sql?route=gpf-applications&historyId=${app.id}`,
+      ]) {
+        try {
+          const res = await fetch(ep);
+          if (res.ok) {
+            const data = await res.json();
+            setAuditHistoryModal({ open: true, appNo: app.applicationNo, rows: data.history || [] });
+            return;
+          }
+        } catch {}
+      }
+    } catch {}
+  };
+
+  const filteredAuditApps = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    return [...savedApps]
+      .filter((app) => {
+        if (auditTypeFilter !== 'ALL' && app.applicationType !== auditTypeFilter) return false;
+        if (auditFromDate && (app.applicationIsoDate || '') < auditFromDate) return false;
+        if (auditToDate && (app.applicationIsoDate || '') > auditToDate) return false;
+        if (q) {
+          const hay = `${app.applicationNo || ''} ${app.employeeName || ''} ${app.gpfAccountNo || ''} ${app.referenceNo || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const dA = a.applicationIsoDate || '';
+        const dB = b.applicationIsoDate || '';
+        if (dA !== dB) return dB.localeCompare(dA);
+        return (b.id || 0) - (a.id || 0);
+      });
+  }, [savedApps, auditSearch, auditTypeFilter, auditFromDate, auditToDate]);
 
   const inputStyle = {
     width: '100%',
@@ -444,6 +534,20 @@ const GpfPartFinalView = () => {
           </button>
           <button
             type="button"
+            onClick={() => { fetchSavedApplications(); setActiveStage('AUDIT'); }}
+            style={{ backgroundColor: activeStage === 'AUDIT' ? '#facc15' : 'rgba(255,255,255,0.16)', color: activeStage === 'AUDIT' ? '#0f172a' : '#ffffff', border: 'none', borderRadius: '8px', padding: '0.48rem 1rem', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          >
+            <History size={15} /> 3. GPF Audit View ({savedApps.length})
+          </button>
+          <button
+            type="button"
+            onClick={handleNewApplication}
+            style={{ backgroundColor: 'rgba(255,255,255,0.18)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.4)', borderRadius: '8px', padding: '0.48rem 0.9rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+          >
+            <FilePlus2 size={15} /> New Entry
+          </button>
+          <button
+            type="button"
             disabled={saving}
             onClick={handleSaveApplication}
             style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.48rem 1.05rem', fontWeight: 900, fontSize: '0.82rem', cursor: saving ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
@@ -457,6 +561,19 @@ const GpfPartFinalView = () => {
           >
             <Printer size={15} /> Print / PDF
           </button>
+        </div>
+      </div>
+
+      {/* Automatic Application Number & Date/Time Strip */}
+      <div className="no-print" style={{ backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '10px', padding: '0.55rem 0.95rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem', fontSize: '0.8rem', fontWeight: 800, color: '#1e3a8a' }}>
+        <div>
+          Application No.: <span style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '2px 8px', borderRadius: '5px', marginLeft: '4px' }}>{applicationNo || 'AUTO-GENERATED ON SAVE'}</span>
+        </div>
+        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+          <span>App Date: {applicationMeta.applicationDate || 'Auto (DD/MM/YYYY)'}</span>
+          <span>App Time: {applicationMeta.applicationTime || 'Auto'}</span>
+          <span>PDF Generated: {applicationMeta.pdfGeneratedDate || 'Auto'}</span>
+          {applicationMeta.lastModifiedDate && <span>Last Modified: {applicationMeta.lastModifiedDate}</span>}
         </div>
       </div>
 
@@ -975,6 +1092,190 @@ const GpfPartFinalView = () => {
             <div style={{ fontSize: '0.8rem' }}>
               <div style={{ fontWeight: 800 }}>பெறுநர்: {employee.employeeName}, {employee.designation}, {employee.officeName}</div>
               <div>நகல் – முதன்மை குடிமை மருத்துவ அலுவலர், {employee.officeName} | பட்டியலுக்கு | சார் கருவூல அலுவலர் | மாநில கணக்காயர், சென்னை – 18</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* GPF AUDIT VIEW DASHBOARD */}
+      {activeStage === 'AUDIT' && (
+        <div className="no-print" style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
+            <div>
+              <div style={{ fontWeight: 900, fontSize: '1.02rem', color: '#0f2d5c' }}>
+                GPF Audit View Dashboard (Permanent Record Storage &amp; Date-wise Descending Sorting)
+              </div>
+              <div style={{ fontSize: '0.76rem', color: '#475569' }}>
+                Original Application Numbers, Dates, and 4-Page PDF Snapshots are permanently preserved. Unauthorized deletion is disabled.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <span style={{ backgroundColor: '#eff6ff', border: '1px solid #93c5fd', borderRadius: '8px', padding: '4px 10px', fontSize: '0.78rem', fontWeight: 800, color: '#1e3a8a' }}>
+                Records: {filteredAuditApps.length} / {savedApps.length}
+              </span>
+              <span style={{ backgroundColor: '#f0fdf4', border: '1px solid #86efac', borderRadius: '8px', padding: '4px 10px', fontSize: '0.78rem', fontWeight: 800, color: '#166534' }}>
+                Total Sanctioned: ₹{formatINR(filteredAuditApps.reduce((s, a) => s + (Number(a.roundedAmount) || 0), 0))}
+              </span>
+            </div>
+          </div>
+
+          {/* Search & Date Filters */}
+          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr auto', gap: '0.6rem', alignItems: 'end', backgroundColor: '#f8fafc', padding: '0.7rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
+            <div>
+              <label style={labelStyle}>Search (Application No. / Employee Name / GPF No.)</label>
+              <div style={{ position: 'relative' }}>
+                <Search size={14} style={{ position: 'absolute', left: '8px', top: '9px', color: '#64748b' }} />
+                <input
+                  type="text"
+                  placeholder="e.g. GPF/PF/2026/0001 or Employee Name or 133437..."
+                  value={auditSearch}
+                  onChange={(e) => setAuditSearch(e.target.value)}
+                  style={{ ...inputStyle, paddingLeft: '28px' }}
+                />
+              </div>
+            </div>
+            <div>
+              <label style={labelStyle}>Application Type</label>
+              <select value={auditTypeFilter} onChange={(e) => setAuditTypeFilter(e.target.value)} style={inputStyle}>
+                <option value="ALL">All Types</option>
+                <option value="PART_FINAL">Part Final</option>
+                <option value="TEMP_ADVANCE">Temporary Advance</option>
+                <option value="RETIREMENT_90">90% Retirement Withdrawal</option>
+              </select>
+            </div>
+            <div>
+              <label style={labelStyle}>From Date</label>
+              <input type="date" value={auditFromDate} onChange={(e) => setAuditFromDate(e.target.value)} style={inputStyle} />
+            </div>
+            <div>
+              <label style={labelStyle}>To Date</label>
+              <input type="date" value={auditToDate} onChange={(e) => setAuditToDate(e.target.value)} style={inputStyle} />
+            </div>
+            <button
+              type="button"
+              onClick={() => { setAuditSearch(''); setAuditTypeFilter('ALL'); setAuditFromDate(''); setAuditToDate(''); }}
+              style={{ backgroundColor: '#e2e8f0', color: '#0f172a', border: 'none', borderRadius: '6px', padding: '0.46rem 0.75rem', fontWeight: 800, fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+            >
+              <RotateCcw size={13} /> Reset
+            </button>
+          </div>
+
+          {/* Audit Records Table */}
+          <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '8px' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.81rem' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff', textAlign: 'left' }}>
+                  <th style={{ padding: '8px' }}>Sl.No</th>
+                  <th style={{ padding: '8px' }}>Application No.</th>
+                  <th style={{ padding: '8px' }}>Employee Name</th>
+                  <th style={{ padding: '8px' }}>GPF No.</th>
+                  <th style={{ padding: '8px' }}>Application Type</th>
+                  <th style={{ padding: '8px' }}>Application Date</th>
+                  <th style={{ padding: '8px', textAlign: 'right' }}>Amount (₹)</th>
+                  <th style={{ padding: '8px', textAlign: 'center' }}>Action (View / Download)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredAuditApps.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} style={{ padding: '1.25rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                      No matching GPF records found.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredAuditApps.map((app, idx) => {
+                    const typeLabel =
+                      app.applicationType === 'TEMP_ADVANCE'
+                        ? 'Temporary Advance'
+                        : app.applicationType === 'RETIREMENT_90'
+                        ? '90% Retirement Withdrawal'
+                        : 'Part Final';
+                    return (
+                      <tr key={app.id} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                        <td style={{ padding: '7px 8px', fontWeight: 700 }}>{idx + 1}</td>
+                        <td style={{ padding: '7px 8px', fontWeight: 900, color: '#1d4ed8' }}>{app.applicationNo}</td>
+                        <td style={{ padding: '7px 8px', fontWeight: 700 }}>{app.employeeName}</td>
+                        <td style={{ padding: '7px 8px' }}>{app.gpfAccountNo}</td>
+                        <td style={{ padding: '7px 8px' }}>
+                          <span style={{ backgroundColor: app.applicationType === 'TEMP_ADVANCE' ? '#fef3c7' : app.applicationType === 'RETIREMENT_90' ? '#f3e8ff' : '#dbeafe', color: '#0f172a', padding: '2px 7px', borderRadius: '5px', fontWeight: 800, fontSize: '0.74rem' }}>
+                            {typeLabel}
+                          </span>
+                        </td>
+                        <td style={{ padding: '7px 8px', fontWeight: 700 }}>
+                          {app.applicationDate || '—'}
+                          {app.applicationTime ? <span style={{ display: 'block', fontSize: '0.7rem', color: '#64748b' }}>{app.applicationTime}</span> : null}
+                        </td>
+                        <td style={{ padding: '7px 8px', textAlign: 'right', fontWeight: 900, color: '#15803d' }}>
+                          ₹{formatINR(app.roundedAmount)}
+                        </td>
+                        <td style={{ padding: '7px 8px', textAlign: 'center' }}>
+                          <div style={{ display: 'inline-flex', gap: '5px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleLoadSaved(app, 'PREVIEW')}
+                              style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '5px', padding: '4px 8px', fontSize: '0.74rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                            >
+                              <Eye size={12} /> View
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadSavedPdf(app)}
+                              style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '5px', padding: '4px 8px', fontSize: '0.74rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                            >
+                              <Download size={12} /> Download
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleLoadSaved(app, 'ENTRY')}
+                              style={{ backgroundColor: '#f59e0b', color: '#ffffff', border: 'none', borderRadius: '5px', padding: '4px 8px', fontSize: '0.74rem', fontWeight: 800, cursor: 'pointer' }}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAuditHistory(app)}
+                              style={{ backgroundColor: '#475569', color: '#ffffff', border: 'none', borderRadius: '5px', padding: '4px 8px', fontSize: '0.74rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                            >
+                              <History size={12} /> Log
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* AUDIT HISTORY MODAL */}
+      {auditHistoryModal.open && (
+        <div className="no-print" style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15,23,42,0.55)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', maxWidth: '640px', width: '100%', padding: '1rem 1.2rem', boxShadow: '0 20px 50px rgba(0,0,0,0.3)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.5rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontWeight: 900, color: '#0f2d5c' }}>Audit History — {auditHistoryModal.appNo}</div>
+              <button type="button" onClick={() => setAuditHistoryModal({ open: false, appNo: '', rows: [] })} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ maxHeight: '360px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              {auditHistoryModal.rows.length === 0 ? (
+                <div style={{ color: '#64748b', fontSize: '0.82rem' }}>No audit entries recorded yet.</div>
+              ) : (
+                auditHistoryModal.rows.map((h) => (
+                  <div key={h.id} style={{ border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.55rem 0.75rem', backgroundColor: '#f8fafc', fontSize: '0.78rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, color: h.actionType === 'CREATED' ? '#15803d' : '#1d4ed8' }}>
+                      <span>{h.actionType}</span>
+                      <span>{h.actionDate} {h.actionTime}</span>
+                    </div>
+                    <div style={{ color: '#334155', marginTop: '3px' }}>
+                      Employee: {h.snapshot?.employee?.employeeName || '—'} | Rounded Amount: ₹{formatINR(h.snapshot?.calculation?.roundedAmount || 0)}
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
