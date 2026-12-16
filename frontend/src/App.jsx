@@ -41,6 +41,7 @@ import UnifiedLoginPage from './pages/UnifiedLoginPage';
 import PaidBillLoginPage from './pages/PaidBillLoginPage';
 import PaidBillRegisterPage from './pages/PaidBillRegisterPage';
 import PaidBillDashboard from './pages/PaidBillDashboard';
+import OldPatientDashboard from './pages/OldPatientDashboard';
 import ManagerDueSheetRegister from './pages/accounts/ManagerDueSheetRegister';
 import PettyCashLoginPage from './pages/accounts/PettyCashLoginPage';
 import PettyCashRegisterPage from './pages/accounts/PettyCashRegisterPage';
@@ -697,6 +698,7 @@ function AppLayout() {
               <PaidBillDashboard />
             </PaidBillProtectedRoute>
           } />
+          <Route path="/old-patient-dashboard" element={<ErrorBoundary><OldPatientDashboard /></ErrorBoundary>} />
 
           {/* Dedicated Patient Summary Portal (Replaced with Discharge Summary Entry) */}
           <Route path="/patient-search" element={<ErrorBoundary><PatientSearchPage /></ErrorBoundary>} />

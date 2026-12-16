@@ -1,0 +1,32 @@
+package com.example.demo.repository;
+
+import com.example.demo.entity.OldInpatientRecord;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface OldInpatientRecordRepository extends JpaRepository<OldInpatientRecord, Long> {
+
+    long countByRecordType(String recordType);
+
+    Page<OldInpatientRecord> findByRecordTypeOrderByIdDesc(String recordType, Pageable pageable);
+
+    Page<OldInpatientRecord> findAllByOrderByIdDesc(Pageable pageable);
+
+    @Query("SELECT r FROM OldInpatientRecord r WHERE " +
+           "(:recordType IS NULL OR :recordType = '' OR :recordType = 'ALL' OR UPPER(r.recordType) = UPPER(:recordType)) AND " +
+           "(:q IS NULL OR :q = '' OR " +
+           "LOWER(COALESCE(r.ipNumber, '')) LIKE LOWER(CONCAT('%', :q, '%')) OR " +
+           "LOWER(COALESCE(r.patientName, '')) LIKE LOWER(CONCAT('%', :q, '%')) OR " +
+           "LOWER(COALESCE(r.mobileNumber, '')) LIKE LOWER(CONCAT('%', :q, '%')) OR " +
+           "LOWER(COALESCE(r.wardName, '')) LIKE LOWER(CONCAT('%', :q, '%')) OR " +
+           "LOWER(COALESCE(r.diagnosis, '')) LIKE LOWER(CONCAT('%', :q, '%')) OR " +
+           "LOWER(COALESCE(r.address, '')) LIKE LOWER(CONCAT('%', :q, '%')) OR " +
+           "LOWER(COALESCE(r.rawRowJson, '')) LIKE LOWER(CONCAT('%', :q, '%'))) " +
+           "ORDER BY r.id DESC")
+    Page<OldInpatientRecord> searchRecords(@Param("recordType") String recordType, @Param("q") String q, Pageable pageable);
+}

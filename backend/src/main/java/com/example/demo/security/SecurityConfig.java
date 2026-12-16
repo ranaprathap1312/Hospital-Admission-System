@@ -90,6 +90,7 @@ public class SecurityConfig {
                     "/api/stock-transactions/**",
                     "/api/tenders/**",
                     "/api/paid-bills/**",
+                    "/api/old-inpatients/**",
                     "/api/discharge/**",
                     "/api/upload/**",
                     "/api/diet/**",

@@ -27,6 +27,7 @@ import {
   Printer,
   Search,
   QrCode,
+  Users,
   X
 } from 'lucide-react';
 import MonthlyDietSheetModal from '../components/diet/MonthlyDietSheetModal';
@@ -480,8 +481,8 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
               </div>
             </div>
 
-            {/* Paid Bills (old) quick access */}
-            <div style={{ marginTop: '1rem', display: 'flex', justifyContent: 'flex-start' }}>
+            {/* Paid Bills (old) & Old Patient quick access */}
+            <div style={{ marginTop: '1rem', display: 'flex', justifyContent: 'flex-start', gap: '0.75rem', flexWrap: 'wrap' }}>
               <button
                 type="button"
                 onClick={() => navigate('/paid-bill-login')}
@@ -502,6 +503,28 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
               >
                 <Receipt size={18} />
                 <span>Paid Bills (old)</span>
+                <ChevronRight size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/old-patient-dashboard')}
+                style={{
+                  backgroundColor: '#0f3b7a',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.55rem 1.25rem',
+                  fontSize: '0.88rem',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  boxShadow: '0 2px 8px rgba(15, 59, 122, 0.25)'
+                }}
+              >
+                <Users size={18} />
+                <span>Old Patient</span>
                 <ChevronRight size={16} />
               </button>
             </div>
