@@ -2857,8 +2857,10 @@ const AdminDashboard = ({ initialTab }) => {
   const [allDischargedIds, setAllDischargedIds] = useState(new Set());
 
   const fetchDischargedPatientIds = async () => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/patients/discharged-ids`);
+      const res = await fetch(`${API_BASE_URL}/api/patients/discharged-ids`, { signal: ctrl.signal });
       if (res.ok) {
         const idList = await res.json();
         if (Array.isArray(idList)) {
@@ -2866,15 +2868,19 @@ const AdminDashboard = ({ initialTab }) => {
         }
       }
     } catch (err) {
-      console.error('Failed to fetch discharged IDs', err);
+      // Ignore abort/timeout on background ID sync
+    } finally {
+      clearTimeout(timer);
     }
   };
 
   const fetchTodaysDischarges = async () => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
     try {
       setLoadingTodaysDischarges(true);
       const localDateStr = getLocalTodayDateStr();
-      const res = await fetch(`${API_BASE_URL}/api/patients/discharge-entries/paginated?page=0&size=5000&_t=${Date.now()}`);
+      const res = await fetch(`${API_BASE_URL}/api/patients/discharge-entries/paginated?page=0&size=150&_t=${Date.now()}`, { signal: ctrl.signal });
       if (res.ok) {
         const data = await res.json();
         const list = (data.content || []).filter(p => {
@@ -2892,6 +2898,7 @@ const AdminDashboard = ({ initialTab }) => {
     } catch (err) {
       console.error('Failed to fetch today discharges', err);
     } finally {
+      clearTimeout(timer);
       setLoadingTodaysDischarges(false);
     }
   };
@@ -4031,10 +4038,17 @@ const AdminDashboard = ({ initialTab }) => {
     let authoritativeServerMax = 0;
     let discoveredFromRecords = 0;
 
+    const fetchFastJson = (url, timeoutMs = 4000) => {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), timeoutMs);
+      return fetch(url, { signal: ctrl.signal })
+        .then(res => (res.ok ? res.json() : null))
+        .finally(() => clearTimeout(t));
+    };
+
     const tasks = [
       // 1. Dedicated fast IP ranges metadata endpoint (Authoritative DB MAX)
-      fetch(`${API_BASE_URL}/api/patients/ip-ranges`)
-        .then(res => (res.ok ? res.json() : null))
+      fetchFastJson(`${API_BASE_URL}/api/patients/ip-ranges`, 4000)
         .then(json => {
           if (json && json.maxIp) {
             const m = Number(json.maxIp);
@@ -4046,8 +4060,7 @@ const AdminDashboard = ({ initialTab }) => {
         .catch(() => {}),
 
       // 2. Fast paginated top-50 newest master admissions (actual patient IDs only — never use totalElements!)
-      fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=50`)
-        .then(res => (res.ok ? res.json() : null))
+      fetchFastJson(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=50`, 4000)
         .then(data => {
           if (data) {
             const list = data.content || [];
@@ -4062,7 +4075,12 @@ const AdminDashboard = ({ initialTab }) => {
         .catch(() => {}),
 
       // 3. Next ID endpoint (Authoritative DB Next ID)
-      fetch(`${API_BASE_URL}/api/patients/next-id`)
+      (() => {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 4000);
+        return fetch(`${API_BASE_URL}/api/patients/next-id`, { signal: ctrl.signal })
+          .finally(() => clearTimeout(t));
+      })()
         .then(res => (res.ok ? res.text() : null))
         .then(text => {
           if (text && text.trim() && text !== 'Unknown') {
