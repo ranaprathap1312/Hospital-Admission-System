@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { ShieldAlert, Lock, Mail, ArrowLeft } from 'lucide-react';
+import { ShieldAlert, Lock, Mail, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import './OfficialLoginPage.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -14,6 +14,7 @@ const OfficialLoginPage = () => {
   const [formErrors, setFormErrors] = useState({});
   const [successMsg, setSuccessMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [step, setStep] = useState(1); // 1: Email/Pass, 2: OTP
 
   const navigate = useNavigate();
@@ -158,18 +159,39 @@ const OfficialLoginPage = () => {
             
             <div className="form-group">
               <label>{'Master Password'}</label>
-              <div className="input-wrapper">
+              <div className="input-wrapper" style={{ position: 'relative' }}>
                 <Lock className="input-icon" size={18} />
                 <input 
-                  type="password" 
+                  type={showPassword ? 'text' : 'password'} 
                   placeholder={'Enter master password'} 
                   value={password}
                   onChange={(e) => {
                 setPassword(e.target.value);
                 if (formErrors.password) setFormErrors(prev => ({...prev, password: null}));
               }}
+                  style={{ paddingRight: '2.5rem' }}
                   required
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  style={{
+                    position: 'absolute',
+                    right: '0.75rem',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    color: '#64748b',
+                    display: 'flex',
+                    alignItems: 'center',
+                    padding: 0,
+                  }}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
               </div>
             </div>
 
