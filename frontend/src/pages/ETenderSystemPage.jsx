@@ -14061,19 +14061,6 @@ export default function ETenderSystemPage() {
                   boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
                 }}
               />
-              <img
-                src="/new_logo.jpg"
-                alt="Medical Seal 1"
-                style={{
-                  width: '50px',
-                  height: '50px',
-                  borderRadius: '50%',
-                  border: '2px solid #ffffff',
-                  backgroundColor: '#ffffff',
-                  objectFit: 'contain',
-                  boxShadow: '0 2px 8px rgba(0,0,0,0.22)',
-                }}
-              />
               <div
                 title="Hospital Medical Seal"
                 style={{
