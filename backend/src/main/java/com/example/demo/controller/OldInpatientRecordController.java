@@ -24,19 +24,33 @@ public class OldInpatientRecordController {
 
     private String strVal(Map<String, Object> row, String... keys) {
         if (row == null) return "";
+        // 1. Exact key match (in priority order of keys)
         for (String k : keys) {
             if (row.containsKey(k) && row.get(k) != null) {
                 String v = String.valueOf(row.get(k)).trim();
                 if (!v.isEmpty()) return v;
             }
         }
-        // Case-insensitive & normalized fallback matching
-        for (Map.Entry<String, Object> entry : row.entrySet()) {
-            if (entry.getKey() == null || entry.getValue() == null) continue;
-            String normKey = entry.getKey().toLowerCase().replaceAll("[^a-z0-9]", "");
-            for (String k : keys) {
-                String normTarget = k.toLowerCase().replaceAll("[^a-z0-9]", "");
-                if (normKey.equals(normTarget) || normKey.contains(normTarget)) {
+        // 2. Normalized exact match (in priority order of keys)
+        for (String k : keys) {
+            String normTarget = k.toLowerCase().replaceAll("[^a-z0-9]", "");
+            for (Map.Entry<String, Object> entry : row.entrySet()) {
+                if (entry.getKey() == null || entry.getValue() == null) continue;
+                String normKey = entry.getKey().toLowerCase().replaceAll("[^a-z0-9]", "");
+                if (normKey.equals(normTarget)) {
+                    String v = String.valueOf(entry.getValue()).trim();
+                    if (!v.isEmpty()) return v;
+                }
+            }
+        }
+        // 3. Safe partial match (never let generic "name" match "wardname"/"fathername"/"doctorname")
+        for (String k : keys) {
+            String normTarget = k.toLowerCase().replaceAll("[^a-z0-9]", "");
+            if ("name".equals(normTarget)) continue;
+            for (Map.Entry<String, Object> entry : row.entrySet()) {
+                if (entry.getKey() == null || entry.getValue() == null) continue;
+                String normKey = entry.getKey().toLowerCase().replaceAll("[^a-z0-9]", "");
+                if (normKey.contains(normTarget)) {
                     String v = String.valueOf(entry.getValue()).trim();
                     if (!v.isEmpty()) return v;
                 }
@@ -116,15 +130,15 @@ public class OldInpatientRecordController {
             rec.setUploadedAt(now);
 
             rec.setIpNumber(truncate(strVal(row, "ipNumber", "ipNo", "ip_no", "IP Number", "IP No", "IP.No", "Reg No"), 120));
-            rec.setPatientName(truncate(strVal(row, "patientName", "name", "Patient Name", "Name"), 255));
+            rec.setPatientName(truncate(strVal(row, "patientName", "Patient Name", "Patient's Name", "Pt Name", "Name of Patient", "name", "Name"), 255));
             rec.setAge(truncate(strVal(row, "age", "Age"), 50));
             rec.setGender(truncate(strVal(row, "gender", "sex", "Gender", "Sex"), 40));
             rec.setRelationName(truncate(strVal(row, "relationName", "fatherName", "husbandName", "Relation", "S/O", "W/O"), 255));
             rec.setMobileNumber(truncate(strVal(row, "mobileNumber", "mobile", "phone", "Mobile No", "Phone"), 80));
-            rec.setWardName(truncate(strVal(row, "wardName", "ward", "Ward Name", "Ward"), 160));
-            rec.setAdmissionDate(truncate(strVal(row, "admissionDate", "doa", "Admission Date", "DOA", "Date of Admission"), 100));
-            rec.setDischargeDate(truncate(strVal(row, "dischargeDate", "dod", "Discharge Date", "DOD", "Date of Discharge"), 100));
-            rec.setDiagnosis(truncate(strVal(row, "diagnosis", "clinicalDiagnosis", "Diagnosis"), 500));
+            rec.setWardName(truncate(strVal(row, "wardName", "Ward Name", "ward", "Ward"), 160));
+            rec.setAdmissionDate(truncate(strVal(row, "admissionDate", "Admission Date", "Date of Admission", "DOA", "Admitted Date", "doa"), 100));
+            rec.setDischargeDate(truncate(strVal(row, "dischargeDate", "Discharge Date", "Date of Discharge", "DOD", "Discharged Date", "dod"), 100));
+            rec.setDiagnosis(truncate(strVal(row, "diagnosis", "clinicalDiagnosis", "Diagnosis", "Provisional Diagnosis"), 500));
             rec.setAddress(truncate(strVal(row, "address", "village", "Address"), 500));
             rec.setCaseType(truncate(strVal(row, "caseType", "Case Type"), 120));
             rec.setOpNumber(truncate(strVal(row, "opNumber", "opNo", "OP No"), 120));

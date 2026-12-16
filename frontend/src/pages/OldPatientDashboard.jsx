@@ -23,6 +23,45 @@ import {
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
+const extractFromRawJson = (rawJson, preferredKeys = [], fallback = '') => {
+  if (!rawJson) return fallback;
+  try {
+    const obj = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+    if (!obj || typeof obj !== 'object') return fallback;
+    const entries = Object.entries(obj);
+    for (const k of preferredKeys) {
+      const target = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const exact = entries.find(([ek, ev]) => ek.toLowerCase().replace(/[^a-z0-9]/g, '') === target && String(ev ?? '').trim() !== '');
+      if (exact) return String(exact[1]).trim();
+    }
+    for (const k of preferredKeys) {
+      const target = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (target === 'name') continue;
+      const partial = entries.find(([ek, ev]) => ek.toLowerCase().replace(/[^a-z0-9]/g, '').includes(target) && String(ev ?? '').trim() !== '');
+      if (partial) return String(partial[1]).trim();
+    }
+  } catch {
+    // ignore
+  }
+  return fallback;
+};
+
+const resolvePatientName = (r) => {
+  const fromRaw = extractFromRawJson(r?.rawRowJson, ['patientName', 'Patient Name', "Patient's Name", 'Pt Name', 'Name of Patient', 'Name']);
+  if (fromRaw) return fromRaw;
+  if (r?.patientName && r.patientName !== r?.wardName) return r.patientName;
+  return r?.patientName || '—';
+};
+
+const resolveAdmissionDate = (r) =>
+  r?.admissionDate || extractFromRawJson(r?.rawRowJson, ['admissionDate', 'Admission Date', 'Date of Admission', 'DOA', 'Admitted Date']) || '—';
+
+const resolveDischargeDate = (r) =>
+  r?.dischargeDate || extractFromRawJson(r?.rawRowJson, ['dischargeDate', 'Discharge Date', 'Date of Discharge', 'DOD', 'Discharged Date']) || '—';
+
+const resolveDiagnosis = (r) =>
+  r?.diagnosis || extractFromRawJson(r?.rawRowJson, ['diagnosis', 'Diagnosis', 'Clinical Diagnosis', 'Provisional Diagnosis']) || '—';
+
 const OldPatientDashboard = () => {
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
@@ -303,12 +342,12 @@ const OldPatientDashboard = () => {
                     </span>
                   </td>
                   <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#0f3b7a' }}>{r.ipNumber || '—'}</td>
-                  <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{r.patientName || '—'}</td>
+                  <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{resolvePatientName(r)}</td>
                   <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>{[r.age, r.gender].filter(Boolean).join(' / ') || '—'}</td>
                   <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{r.wardName || '—'}</td>
-                  <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{r.admissionDate || '—'}</td>
-                  <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{r.dischargeDate || '—'}</td>
-                  <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{r.diagnosis || '—'}</td>
+                  <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{resolveAdmissionDate(r)}</td>
+                  <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{resolveDischargeDate(r)}</td>
+                  <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{resolveDiagnosis(r)}</td>
                   <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>
                     <button
                       type="button"
@@ -664,12 +703,12 @@ const OldPatientDashboard = () => {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', fontSize: '0.84rem' }}>
               <div><strong>IP Number:</strong> {viewRecord.ipNumber || '—'}</div>
-              <div><strong>Patient Name:</strong> {viewRecord.patientName || '—'}</div>
+              <div><strong>Patient Name:</strong> {resolvePatientName(viewRecord)}</div>
               <div><strong>Age / Gender:</strong> {[viewRecord.age, viewRecord.gender].filter(Boolean).join(' / ') || '—'}</div>
               <div><strong>Mobile No:</strong> {viewRecord.mobileNumber || '—'}</div>
               <div><strong>Ward Name:</strong> {viewRecord.wardName || '—'}</div>
-              <div><strong>Admission Date:</strong> {viewRecord.admissionDate || '—'}</div>
-              <div><strong>Discharge Date:</strong> {viewRecord.dischargeDate || '—'}</div>
+              <div><strong>Admission Date:</strong> {resolveAdmissionDate(viewRecord)}</div>
+              <div><strong>Discharge Date:</strong> {resolveDischargeDate(viewRecord)}</div>
               <div><strong>Source File:</strong> {viewRecord.sourceFileName || '—'}</div>
             </div>
             {viewRecord.rawRowJson && (
