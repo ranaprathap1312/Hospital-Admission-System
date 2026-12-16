@@ -1284,7 +1284,7 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
 
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const marginX = 16;
+  const marginX = 10; // Compact margin (Header/Footer space = 0)
   const contentWidth = pageWidth - marginX * 2;
 
   // Faint watermark & banner strictly ONLY for Test Proceeding PDF (never on Final Proceeding PDF)
@@ -1402,35 +1402,37 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
 
   drawDraftWatermarkAndBanner();
 
-  let curY = isTest ? 19 : 16;
+  let curY = isTest ? 14 : 9; // Minimal top margin, Header space = 0
 
-  // 1. Heading & Hospital Name (ALL CAPS, BOLD, MAXIMUM 2 LINES, CENTERED)
+  // 1. Heading & Hospital Name (ALL CAPS, BOLD, PURE BLACK)
   doc.setFont('Roboto', 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(12.5);
+  doc.setTextColor(0, 0, 0);
   doc.text('PROCEEDINGS OF THE CHIEF CIVIL SURGEON MEDICAL OFFICER,', pageWidth / 2, curY, { align: 'center' });
-  curY += 5.8;
+  curY += 5.4;
   doc.text('GOVERNMENT HOSPITAL, VRIDHACHALAM.', pageWidth / 2, curY, { align: 'center' });
-  curY += 6.2;
+  curY += 5.6;
 
   // 2. Presenting Authority
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(10.5);
   doc.text('Present: Dr. P. Saminathan, M.B.B.S., D.C.H.,', pageWidth / 2, curY, { align: 'center' });
-  curY += 4.5;
+  curY += 4.2;
 
   // Horizontal divider line
-  doc.setDrawColor(30, 41, 59);
+  doc.setDrawColor(0, 0, 0);
   doc.setLineWidth(0.45);
   doc.line(marginX, curY, pageWidth - marginX, curY);
-  curY += 6;
+  curY += 5.2;
 
-  // 3. K.Dis. No. and Dated (Display clean Batch Number as K.Dis. No.: 5/2026-B1 without repeating Batch No)
+  // 3. K.Dis. No., Payment Ref No. (if entered), and Dated
+  const paymentRefClean = String(options.paymentRef || firstBill.paymentRef || '').trim();
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(10);
-  doc.text(`K.Dis. No.: ${cleanKDis}`, marginX, curY);
+  doc.setTextColor(0, 0, 0);
+  doc.text(`K.Dis. No.: ${cleanKDis}${paymentRefClean ? `   |   Payment Ref. No.: ${paymentRefClean}` : ''}`, marginX, curY);
   doc.text(`Dated: ${proceedingDateStr}`, pageWidth - marginX, curY, { align: 'right' });
-  curY += 7;
+  curY += 6;
 
   // 4. Subject and References
   const labelWidth = 14;
@@ -1507,33 +1509,34 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
 
   autoTable(doc, {
     startY: curY,
-    margin: { left: marginX, right: marginX },
+    margin: { left: marginX, right: marginX, top: 8, bottom: 6 },
     head: tableHead,
     body: tableBody,
     theme: 'grid',
     headStyles: {
       fillColor: [241, 245, 249],
-      textColor: [15, 23, 42],
+      textColor: [0, 0, 0],
       fontStyle: 'bold',
-      fontSize: 9,
-      lineColor: [51, 65, 85],
-      lineWidth: 0.3
+      fontSize: 9.5,
+      lineColor: [0, 0, 0],
+      lineWidth: 0.35
     },
     styles: {
       font: 'Roboto',
-      fontSize: 9,
-      cellPadding: 2.2,
-      textColor: [15, 23, 42],
-      lineColor: [71, 85, 105],
+      fontStyle: 'bold',
+      fontSize: 9.5,
+      cellPadding: 1.8,
+      textColor: [0, 0, 0],
+      lineColor: [0, 0, 0],
       lineWidth: 0.25
     },
     columnStyles: {
-      0: { cellWidth: 15, halign: 'center' },
-      1: { cellWidth: 67, halign: 'left' },
-      2: { cellWidth: 26, halign: 'center' },
-      3: { cellWidth: 26, halign: 'center' },
-      4: { cellWidth: 23, halign: 'center' },
-      5: { cellWidth: 21, halign: 'right' }
+      0: { cellWidth: 14, halign: 'center' },
+      1: { cellWidth: 74, halign: 'left' },
+      2: { cellWidth: 27, halign: 'center' },
+      3: { cellWidth: 27, halign: 'center' },
+      4: { cellWidth: 24, halign: 'center' },
+      5: { cellWidth: 24, halign: 'right' }
     },
     didParseCell: function (data) {
       if (data.section === 'head') {
@@ -1549,50 +1552,52 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
     }
   });
 
-  curY = (doc.lastAutoTable?.finalY || curY + 30) + 5.5;
+  curY = (doc.lastAutoTable?.finalY || curY + 30) + 4.5;
 
-  // Check if page break needed for footer section
-  if (curY > 215) {
+  // Compact Page Break: Only break when remaining space is genuinely insufficient (never break if 4+ lines fit)
+  if (curY > 268) {
     doc.addPage();
     drawDraftWatermarkAndBanner();
-    curY = isTest ? 22 : 20;
+    curY = isTest ? 15 : 10;
   }
 
   // 8. Amount in Words
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(10);
+  doc.setTextColor(0, 0, 0);
   const wordsLine = `Total Amount (in words) : Rupees ${amountInWords} Only.`;
   const wordsSplit = doc.splitTextToSize(wordsLine, contentWidth);
   doc.text(wordsSplit, marginX, curY);
-  curY += wordsSplit.length * 4.8 + 2.5;
+  curY += wordsSplit.length * 4.5 + 2;
 
   // Certified & Payment Clause
   doc.setFont('Roboto', 'normal');
   doc.setFontSize(9.5);
+  doc.setTextColor(0, 0, 0);
   const certText = 'The items have been received in good condition, taken into stock in the respective Hospital Stock Registers, and the prices charged are reasonable and in accordance with the approved rate contract / rules in force. The expenditure is debitable under the following Head of Account:';
   const certLines = doc.splitTextToSize(certText, contentWidth);
   doc.text(certLines, marginX, curY);
-  curY += certLines.length * 4.6 + 3.5;
+  curY += certLines.length * 4.3 + 2.5;
 
   // 9. Applicable Expenditure Head (Conditional on Payment Mode: IFHRMS vs exact selected Sub Code / Sub Head)
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(9.5);
   doc.text('Head of Account :', marginX, curY);
-  curY += 4.8;
+  curY += 4.4;
 
-  doc.setFont('Roboto', 'normal');
+  doc.setFont('Roboto', 'bold');
   const headLines = headOfAccountInfo.lines || [];
   headLines.forEach((hl) => {
     doc.text(hl, marginX + 6, curY);
-    curY += 4.6;
+    curY += 4.3;
   });
 
-  // Leave clean blank space for physical signature (Strictly NO fake/model signature)
-  curY += 16;
-  if (curY > 250) {
+  // Compact blank space for physical signature
+  curY += 10;
+  if (curY > 272) {
     doc.addPage();
     drawDraftWatermarkAndBanner();
-    curY = 32;
+    curY = 20;
   }
 
   // 10. Authorised Officer Designation (Blank physical signature space above)
@@ -1600,16 +1605,16 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(10);
   doc.text('CHIEF CIVIL SURGEON MEDICAL OFFICER,', sigX, curY, { align: 'center' });
-  curY += 5;
-  doc.setFont('Roboto', 'normal');
+  curY += 4.6;
+  doc.setFont('Roboto', 'bold');
   doc.text('Government Hospital, Vridhachalam.', sigX, curY, { align: 'center' });
-  curY += 7.5;
+  curY += 6;
 
   // 11. Official Copy To Section
-  if (curY > 265) {
+  if (curY > 280) {
     doc.addPage();
     drawDraftWatermarkAndBanner();
-    curY = 22;
+    curY = 14;
   }
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(9.5);

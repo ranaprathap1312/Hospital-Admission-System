@@ -1940,6 +1940,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   // ── Batch Entry, Invoice Verification, Complete Batch & Proceedings State ──
   const batchInvoiceInputRef = useRef(null);
   const batchInvoiceYearInputRef = useRef(null);
+  const batchBillRowRefs = useRef({});
+  const [batchBillSortMode, setBatchBillSortMode] = useState('TYPING'); // 'TYPING' | 'ASCENDING'
+  const [lastAddedBatchBillId, setLastAddedBatchBillId] = useState(null);
   const [showBatchEntryModal, setShowBatchEntryModal] = useState(false);
   const [isBatchModalMinimized, setIsBatchModalMinimized] = useState(false);
   const [batchModalTab, setBatchModalTab] = useState('entry'); // 'entry' | 'preview' | 'history' | 'audit'
@@ -5603,6 +5606,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       next.add(targetBillId);
       return next;
     });
+    setLastAddedBatchBillId(targetBillId);
+    setTimeout(() => {
+      const rowEl = batchBillRowRefs.current[targetBillId];
+      if (rowEl && typeof rowEl.scrollIntoView === 'function') {
+        rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 60);
     // Remove from skipped list if previously skipped and now added
     setSkippedVerifiedBills(prev => prev.filter(item => String(item.rawBill?.id ?? item.id) !== String(targetBillId)));
 
@@ -5701,6 +5711,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     });
     return result;
   }, [bills, batchEntryBillsList, selectedBills]);
+
+  const sortedActiveBatchBills = useMemo(() => {
+    if (batchBillSortMode !== 'ASCENDING') {
+      return activeBatchBillsForPreview;
+    }
+    const parseDateMs = (dStr) => {
+      const s = String(dStr || '').trim();
+      if (!s) return 0;
+      const dmy = s.match(/^(\d{2})[-/.](\d{2})[-/.](\d{4})/);
+      if (dmy) return new Date(`${dmy[3]}-${dmy[2]}-${dmy[1]}T00:00:00`).getTime() || 0;
+      const ymd = s.match(/^(\d{4})[-/.](\d{2})[-/.](\d{2})/);
+      if (ymd) return new Date(`${ymd[1]}-${ymd[2]}-${ymd[3]}T00:00:00`).getTime() || 0;
+      return new Date(s).getTime() || 0;
+    };
+    return [...activeBatchBillsForPreview].sort((a, b) => {
+      const da = parseDateMs(a.invoiceDate || a.receivedDate);
+      const db = parseDateMs(b.invoiceDate || b.receivedDate);
+      if (da !== db) return da - db;
+      const invA = String(a.invoiceNo || '').trim();
+      const invB = String(b.invoiceNo || '').trim();
+      return invA.localeCompare(invB, undefined, { numeric: true, sensitivity: 'base' });
+    });
+  }, [activeBatchBillsForPreview, batchBillSortMode]);
 
   const activeBatchTotalAmount = useMemo(() => {
     return activeBatchBillsForPreview.reduce((sum, b) => {
@@ -6095,7 +6128,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const handleDownloadTestProceedingPDF = (customBills = null) => {
     const targetBills = Array.isArray(customBills) && customBills.length > 0
       ? customBills
-      : activeBatchBillsForPreview;
+      : sortedActiveBatchBills;
 
     if (!targetBills || targetBills.length === 0) {
       alert('Please add or select at least one bill in Batch Entry to download the Test Proceeding PDF.');
@@ -6526,8 +6559,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   };
 
   const handleOpenBulkPaymentModal = async () => {
-    const selectedList = activeBatchBillsForPreview.length > 0
-      ? activeBatchBillsForPreview
+    const selectedList = sortedActiveBatchBills.length > 0
+      ? sortedActiveBatchBills
       : (activeCompletedBatch?.bills && activeCompletedBatch.bills.length > 0
           ? activeCompletedBatch.bills
           : bills.filter(b => selectedBills.has(b.id)));
@@ -6578,8 +6611,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     if (e) e.preventDefault();
     if (isCreatingBatch) return; // Prevent duplicate batch creation on double-click
 
-    const selectedList = activeBatchBillsForPreview.length > 0
-      ? activeBatchBillsForPreview
+    const selectedList = sortedActiveBatchBills.length > 0
+      ? sortedActiveBatchBills
       : (activeCompletedBatch?.bills && activeCompletedBatch.bills.length > 0
           ? activeCompletedBatch.bills
           : bills.filter(b => selectedBills.has(b.id)));
@@ -6591,6 +6624,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const effectiveBillDescription = String(bulkPaymentForm.billDescription || billDescriptionSearch || '').trim();
     if (!effectiveBillDescription && !isSuperintendent) {
       alert('Please enter or select a Bill Description before saving the batch.');
+      return;
+    }
+
+    const manualPaymentRef = String(bulkPaymentForm.paymentRef || '').trim();
+    if (!manualPaymentRef && !isSuperintendent) {
+      alert('Payment Reference Number is mandatory. Please enter the Payment Reference Number (e.g. 299/A2/2026).');
       return;
     }
 
@@ -13470,11 +13509,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '0.85rem' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.83rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
-                      Payment Reference Number
+                      Payment Reference Number <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <input
                       type="text"
-                      placeholder="Enter Payment Reference No..."
+                      required={!isSuperintendent}
+                      placeholder="Enter Payment Reference No. (e.g. 299/A2/2026)..."
                       value={bulkPaymentForm.paymentRef}
                       onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, paymentRef: e.target.value.toUpperCase() })}
                       style={{
@@ -13701,8 +13741,31 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               </div>
 
-              {/* CANCEL and SAVE & CONTINUE Buttons */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.35rem', paddingTop: '0.65rem', borderTop: '1.5px solid #D1D5DB' }}>
+              {/* BACK, CANCEL and SAVE & CONTINUE Buttons */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', marginTop: '0.35rem', paddingTop: '0.65rem', borderTop: '1.5px solid #D1D5DB', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowBulkPaymentModal(false);
+                    setShowBatchEntryModal(true);
+                  }}
+                  style={{
+                    padding: '0.7rem 1.35rem',
+                    backgroundColor: '#ffffff',
+                    color: '#1e3a8a',
+                    border: '2px solid #1d4ed8',
+                    borderRadius: '0.375rem',
+                    fontWeight: '900',
+                    fontSize: '0.9rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem'
+                  }}
+                >
+                  <ArrowLeft size={16} /> Back
+                </button>
+                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={() => setShowBulkPaymentModal(false)}
@@ -13741,6 +13804,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <Check size={18} />
                   {(isForwardingBulk || isCreatingBatch) ? 'SAVING FINAL BATCH & PROCEEDINGS...' : isSuperintendent ? 'Forward to Approval (JAO)' : 'SAVE FINAL BATCH & GENERATE PROCEEDINGS'}
                 </button>
+                </div>
               </div>
             </form>
           </div>
@@ -14995,7 +15059,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               (() => {
                                 let cumulativeTotal = 0;
                                 let prevSupplierNorm = '';
-                                return activeBatchBillsForPreview.map((bItem, idx) => {
+                                return sortedActiveBatchBills.map((bItem, idx) => {
                                   const rawAmt = parseFloat(bItem.amount ?? bItem.invoiceAmount ?? bItem.billNetAmount ?? 0) || 0;
                                   cumulativeTotal += rawAmt;
                                   const fullSupplier = String(
@@ -15005,9 +15069,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                   const normSupplier = fullSupplier.toUpperCase().replace(/\s+/g, ' ');
                                   const isSameAsPrevious = idx > 0 && normSupplier && normSupplier !== '—' && normSupplier === prevSupplierNorm;
                                   prevSupplierNorm = normSupplier;
+                                  const isNewlyAdded = lastAddedBatchBillId != null && String(bItem.id) === String(lastAddedBatchBillId);
 
                                   return (
-                                    <tr key={`modal_batch_row_${bItem.id || idx}`} style={{ backgroundColor: idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC' }}>
+                                    <tr
+                                      key={`modal_batch_row_${bItem.id || idx}`}
+                                      ref={(el) => {
+                                        if (el && bItem.id != null) batchBillRowRefs.current[bItem.id] = el;
+                                      }}
+                                      style={{
+                                        backgroundColor: isNewlyAdded ? '#FEF08A' : (idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC'),
+                                        outline: isNewlyAdded ? '2px solid #CA8A04' : 'none',
+                                        transition: 'background-color 0.25s ease'
+                                      }}
+                                    >
                                       <td style={{ border: '1px solid #D1D5DB', padding: '0.38rem 0.4rem', fontWeight: '800', color: '#334155' }}>
                                         {idx + 1}
                                       </td>
@@ -15199,8 +15274,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
                     {/* RIGHT COLUMN: LIVE PROCEEDING PREVIEW */}
                     {showLiveProceedingPreview && (() => {
-                      const previewBills = (activeBatchBillsForPreview.length > 0)
-                        ? activeBatchBillsForPreview
+                      const previewBills = (sortedActiveBatchBills.length > 0)
+                        ? sortedActiveBatchBills
                         : (activeCompletedBatch?.bills || []);
                       const isPreviewTestMode = activeBatchBillsForPreview.length > 0 || !activeCompletedBatch;
                       const previewTotal = previewBills.reduce((s, b) => s + (parseFloat(b.amount ?? b.invoiceAmount ?? 0) || 0), 0);
@@ -15259,25 +15334,50 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             </div>
                           </div>
 
-                          {/* Official Proceeding Letter Preview (No TN Emblem, No Fake Signature, Blank Space for Real Signature) */}
-                          <div style={{ fontFamily: 'serif', color: '#334155', fontSize: '0.8rem', lineHeight: 1.45, border: '1px solid #D1D5DB', padding: '0.85rem', borderRadius: '4px', backgroundColor: '#FFFFFF' }}>
+                          {/* TWO RADIO BUTTONS FOR PROCEEDING SORTING */}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', backgroundColor: '#EFF6FF', border: '1.5px solid #2563eb', borderRadius: '0.45rem', padding: '0.45rem 0.75rem', marginBottom: '0.65rem' }}>
+                            <span style={{ fontSize: '0.82rem', fontWeight: '900', color: '#000000' }}>Proceeding Bill Order:</span>
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer', fontSize: '0.84rem', fontWeight: '800', color: batchBillSortMode === 'TYPING' ? '#1d4ed8' : '#000000' }}>
+                              <input
+                                type="radio"
+                                name="batchBillSortMode"
+                                value="TYPING"
+                                checked={batchBillSortMode === 'TYPING'}
+                                onChange={() => setBatchBillSortMode('TYPING')}
+                              />
+                              Bill Typing Order (Typing Seniority)
+                            </label>
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer', fontSize: '0.84rem', fontWeight: '800', color: batchBillSortMode === 'ASCENDING' ? '#1d4ed8' : '#000000' }}>
+                              <input
+                                type="radio"
+                                name="batchBillSortMode"
+                                value="ASCENDING"
+                                checked={batchBillSortMode === 'ASCENDING'}
+                                onChange={() => setBatchBillSortMode('ASCENDING')}
+                              />
+                              Ascending Order (Invoice Date + Invoice No.)
+                            </label>
+                          </div>
+
+                          {/* Official Proceeding Letter Preview (Pure Black, Larger Bold Font, Dark Borders) */}
+                          <div style={{ fontFamily: 'serif', color: '#000000', fontSize: '0.94rem', fontWeight: '600', lineHeight: 1.5, border: '1.5px solid #000000', padding: '0.9rem', borderRadius: '4px', backgroundColor: '#FFFFFF' }}>
                             {isPreviewTestMode && (
-                              <div style={{ backgroundColor: '#FFF1D6', border: '1px dashed #D1D5DB', color: '#334155', textAlign: 'center', fontWeight: '900', fontSize: '0.74rem', padding: '0.25rem', marginBottom: '0.5rem', fontFamily: 'sans-serif' }}>
+                              <div style={{ backgroundColor: '#FFF1D6', border: '1px dashed #000000', color: '#000000', textAlign: 'center', fontWeight: '900', fontSize: '0.78rem', padding: '0.25rem', marginBottom: '0.5rem', fontFamily: 'sans-serif' }}>
                                 DRAFT / TEST ONLY – NOT FOR FINAL ISSUE
                               </div>
                             )}
 
-                            <div style={{ textAlign: 'center', fontWeight: '900', fontSize: '0.94rem', textTransform: 'uppercase', lineHeight: 1.35, color: '#0f172a' }}>
+                            <div style={{ textAlign: 'center', fontWeight: '900', fontSize: '1.05rem', textTransform: 'uppercase', lineHeight: 1.35, color: '#000000' }}>
                               <div>PROCEEDINGS OF THE CHIEF CIVIL SURGEON MEDICAL OFFICER,</div>
                               <div>GOVERNMENT HOSPITAL, VRIDHACHALAM.</div>
                             </div>
-                            <div style={{ textAlign: 'center', fontWeight: '800', fontSize: '0.78rem', marginTop: '0.2rem', marginBottom: '0.55rem' }}>
+                            <div style={{ textAlign: 'center', fontWeight: '800', fontSize: '0.88rem', marginTop: '0.2rem', marginBottom: '0.55rem', color: '#000000' }}>
                               Present: Dr. P. Saminathan, M.B.B.S., D.C.H.,
                             </div>
 
-                            <div style={{ fontWeight: '800', fontSize: '0.78rem', marginBottom: '0.5rem', borderTop: '1px solid #cbd5e1', borderBottom: '1px solid #cbd5e1', padding: '0.35rem 0' }}>
+                            <div style={{ fontWeight: '900', fontSize: '0.88rem', marginBottom: '0.5rem', borderTop: '1.5px solid #000000', borderBottom: '1.5px solid #000000', padding: '0.35rem 0', color: '#000000' }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem' }}>
-                                <span>K.Dis. No.: {cleanPreviewBatchNo || '—'}</span>
+                                <span>K.Dis. No.: {cleanPreviewBatchNo || '—'}{bulkPaymentForm.paymentRef ? `  |  Ref. No.: ${bulkPaymentForm.paymentRef}` : ''}</span>
                                 <span>Dated: {previewDateDMY}</span>
                               </div>
                             </div>
@@ -15545,31 +15645,34 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         </div>
                       )}
 
-                      {/* Bill Details Verification Table */}
-                      <div style={{ border: '1.5px solid #D1D5DB', borderRadius: '0.6rem', overflow: 'hidden', marginBottom: '1rem', backgroundColor: '#FFFFFF' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem', color: '#334155' }}>
+                      {/* Green Confirmation Message Box with Large Bold Green Invoice Date & Amount */}
+                      <div style={{ border: '2.5px solid #15803d', borderRadius: '0.7rem', overflow: 'hidden', marginBottom: '1rem', backgroundColor: '#F0FDF4', boxShadow: '0 6px 18px rgba(21, 128, 61, 0.16)' }}>
+                        <div style={{ backgroundColor: '#15803d', color: '#FFFFFF', padding: '0.55rem 0.9rem', fontWeight: '900', fontSize: '0.96rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                          <CheckCircle2 size={19} /> INVOICE FOUND — VERIFY &amp; CONFIRM BEFORE ADDING
+                        </div>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.94rem', color: '#000000', backgroundColor: '#FFFFFF' }}>
                           <tbody>
-                            <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#F1F5F9' }}>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800', width: '38%' }}>Supplier Name</td>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900' }}>{selectedMatch.companyName}</td>
+                            <tr style={{ borderBottom: '1px solid #BBF7D0', backgroundColor: '#F0FDF4' }}>
+                              <td style={{ padding: '0.55rem 0.9rem', fontWeight: '800', width: '38%' }}>Bill Registration Number</td>
+                              <td style={{ padding: '0.55rem 0.9rem', fontWeight: '900', fontSize: '1.04rem', color: '#1e3a8a' }}>{normalizeInvoiceNumberFormat(selectedMatch.billRegisterNo)}</td>
                             </tr>
-                            <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#E8F0FA' }}>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Invoice No.</td>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', fontSize: '0.98rem' }}>
+                            <tr style={{ borderBottom: '1px solid #BBF7D0' }}>
+                              <td style={{ padding: '0.55rem 0.9rem', fontWeight: '800' }}>Supplier Name</td>
+                              <td style={{ padding: '0.55rem 0.9rem', fontWeight: '900', fontSize: '1.02rem' }}>{selectedMatch.companyName}</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid #BBF7D0', backgroundColor: '#F0FDF4' }}>
+                              <td style={{ padding: '0.55rem 0.9rem', fontWeight: '800' }}>Invoice Number</td>
+                              <td style={{ padding: '0.55rem 0.9rem', fontWeight: '900', fontSize: '1.08rem' }}>
                                 {normalizeInvoiceNumberFormat(selectedMatch.invoiceNo)}
                               </td>
                             </tr>
-                            <tr style={{ borderBottom: '1px solid #D1D5DB' }}>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Invoice Date</td>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>{selectedMatch.invoiceDate}</td>
+                            <tr style={{ borderBottom: '1px solid #BBF7D0' }}>
+                              <td style={{ padding: '0.6rem 0.9rem', fontWeight: '800' }}>Invoice Date</td>
+                              <td style={{ padding: '0.6rem 0.9rem', fontWeight: '900', fontSize: '1.24rem', color: '#15803d' }}>{selectedMatch.invoiceDate}</td>
                             </tr>
-                            <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#E8F0FA' }}>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Invoice Amount (₹)</td>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', color: '#15803d', fontSize: '1.05rem' }}>{formatCurrency(selectedMatch.invoiceAmount)}</td>
-                            </tr>
-                            <tr style={{ borderBottom: '1px solid #D1D5DB' }}>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Bill Register No</td>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', color: '#1e3a8a' }}>{normalizeInvoiceNumberFormat(selectedMatch.billRegisterNo)}</td>
+                            <tr style={{ borderBottom: '1px solid #BBF7D0', backgroundColor: '#DCFCE7' }}>
+                              <td style={{ padding: '0.65rem 0.9rem', fontWeight: '900' }}>Invoice Amount (₹)</td>
+                              <td style={{ padding: '0.65rem 0.9rem', fontWeight: '900', color: '#15803d', fontSize: '1.42rem' }}>{formatCurrency(selectedMatch.invoiceAmount)}</td>
                             </tr>
                             {(resolvedOldBatch || selectedMatch.isPaid) && (
                               <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#FEE2E2' }}>
