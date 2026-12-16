@@ -83,6 +83,7 @@ import {
   removeApprovedRateItemsByReferenceNo,
   expandRateHistoryRecords,
   sortApprovedPriceListPermanently,
+  resolveLatestApprovedPriceEntry,
 } from '../utils/approvedRateMasterHelper';
 import { WARD_MASTER_14_DETAILS } from '../utils/activePatientsHelper';
 import {
@@ -1983,7 +1984,7 @@ export default function ETenderSystemPage() {
                 tenderFileNo: refNo || existingLocal?.tenderFileNo,
                 originalRefNo: refNo || existingLocal?.originalRefNo,
                 quotationRefNo: !isInd ? (refNo || existingLocal?.quotationRefNo) : existingLocal?.quotationRefNo,
-                indentRefNo: isInd ? (refNo || existingLocal?.indentRefNo) : existingLocal?.indentRefNo,
+                indentRefNo: isInd ? (refNo || existingLocal?.originalRefNo || existingLocal?.tenderFileNo || existingLocal?.indentRefNo) : existingLocal?.indentRefNo,
                 isIndentRequisition: isInd,
                 wardName: r.wardName || parsedDocSnapshot?.wardName || existingLocal?.wardName || 'Male Ward – 1',
                 fullWardName: r.wardName || parsedDocSnapshot?.fullWardName || existingLocal?.fullWardName || 'Male Ward – 1',
@@ -16203,7 +16204,8 @@ export default function ETenderSystemPage() {
                     const st = String(rec?.quotationStatus || 'LIVE').trim().toUpperCase();
                     return st !== 'LAPSED_APPROVED' && st !== 'UPCOMING';
                   })
-                  .map(mapCatalogItem);
+                  .map(mapCatalogItem)
+                  .reverse();
 
                 const lapsedOnly = allMasterSorted
                   .filter((rec) => String(rec?.quotationStatus || '').trim().toUpperCase() === 'LAPSED_APPROVED')
@@ -29889,7 +29891,7 @@ export default function ETenderSystemPage() {
                 0
               );
               const singleAutoRefDisplay = isIndentRecord
-                ? activeTender.indentRefNo || refNumberDisplay || `R.No:001/Indent/2026 Dated:${dateForRef}`
+                ? activeTender.originalRefNo || activeTender.tenderFileNo || activeTender.indentRefNo || refNumberDisplay || `R.No:001/Indent/2026 Dated:${dateForRef}`
                 : activeTender.quotationRefNo || refNumberDisplay || `R.No:001/Quotation/${wardForRef}/2026 Dated:${dateForRef}`;
 
               // Active Pending Requirements in Chief Pharmacist Dashboard (Forwarded records are completely removed from Chief Pharmacist Dashboard)
@@ -30519,6 +30521,17 @@ export default function ETenderSystemPage() {
                                     const isRowRemoved = Boolean(item.removedByPharmacist);
                                     const isRowVerified = Boolean(item.verifiedByPharmacist) && !isRowRemoved;
                                     const isRowLocked = Boolean(item.cpRowLocked);
+                                    const liveApprovedMatch = isIndentRecord
+                                      ? resolveLatestApprovedPriceEntry(item, approvedRateMasterList)
+                                      : null;
+                                    const effectiveApprovedCompany = isIndentRecord
+                                      ? liveApprovedMatch?.companyName || item.approvedCompany || item.lowestCompany || '—'
+                                      : item.approvedCompany || item.lowestCompany || '—';
+                                    const effectiveApprovedRate = isIndentRecord
+                                      ? (liveApprovedMatch && Number(liveApprovedMatch.approvedRate) > 0
+                                          ? Number(liveApprovedMatch.approvedRate)
+                                          : Number(item.approvedRate ?? item.tnmscRate ?? 0))
+                                      : Number(item.tnmscRate ?? 0);
                                     return (
                                       <tr
                                         key={item.id || idx}
@@ -30656,7 +30669,7 @@ export default function ETenderSystemPage() {
                                         </td>
                                         {isIndentRecord && (
                                           <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>
-                                            {item.approvedCompany || item.lowestCompany || 'MEDI SAGAR'}
+                                            {effectiveApprovedCompany}
                                           </td>
                                         )}
                                         <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
@@ -30714,13 +30727,19 @@ export default function ETenderSystemPage() {
                                             type="number"
                                             step="0.01"
                                             disabled={isRowLocked}
-                                            placeholder="Enter TNMSC Rate"
-                                            value={item.tnmscRate ?? 0}
+                                            placeholder={isIndentRecord ? 'Approved Rate' : 'Enter TNMSC Rate'}
+                                            value={effectiveApprovedRate}
                                             onChange={(e) => {
                                               const val = Number(e.target.value || 0);
                                               updateActiveTender((t) => ({
                                                 ...t,
-                                                items: t.items.map((it, i) => (i === idx ? { ...it, tnmscRate: val } : it)),
+                                                items: t.items.map((it, i) =>
+                                                  i === idx
+                                                    ? isIndentRecord
+                                                      ? { ...it, approvedRate: val, lowestRate: val, tnmscRate: val }
+                                                      : { ...it, tnmscRate: val }
+                                                    : it
+                                                ),
                                               }));
                                             }}
                                             style={{
@@ -31128,15 +31147,33 @@ export default function ETenderSystemPage() {
                                         ? DEFAULT_CP_TNMS_DECLARATION
                                         : 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது.');
                                     const hasChecked = (activeTender.items || []).some((it) => Boolean(it.cpSelected));
-                                    const updatedItems = (activeTender.items || []).map((it) =>
-                                      hasChecked
-                                        ? it.cpSelected
-                                          ? { ...it, cpSelected: true, verifiedByPharmacist: true, removedByPharmacist: false, cpRowLocked: true }
-                                          : { ...it, removedByPharmacist: true, verifiedByPharmacist: false, cpRowLocked: true }
-                                        : !it.removedByPharmacist
-                                        ? { ...it, cpSelected: true, verifiedByPharmacist: true, cpRowLocked: true }
-                                        : it
-                                    );
+                                    let correctedCount = 0;
+                                    const updatedItems = (activeTender.items || []).map((it) => {
+                                      const liveMatch = isIndentRecord ? resolveLatestApprovedPriceEntry(it, approvedRateMasterList) : null;
+                                      const nextRate = liveMatch && Number(liveMatch.approvedRate) > 0 ? Number(liveMatch.approvedRate) : Number(it.approvedRate ?? it.tnmscRate ?? 0);
+                                      const nextComp = liveMatch?.companyName || it.approvedCompany || it.lowestCompany || '';
+                                      if (isIndentRecord && liveMatch && (Number(it.approvedRate || it.tnmscRate || 0) !== nextRate || String(it.approvedCompany || '') !== nextComp)) {
+                                        correctedCount += 1;
+                                      }
+                                      const syncedIt = isIndentRecord && liveMatch
+                                        ? {
+                                            ...it,
+                                            approvedRate: nextRate,
+                                            lowestRate: nextRate,
+                                            tnmscRate: nextRate,
+                                            approvedCompany: nextComp,
+                                            lowestCompany: nextComp,
+                                            referenceNo: liveMatch.referenceNo || it.referenceNo,
+                                          }
+                                        : it;
+                                      return hasChecked
+                                        ? syncedIt.cpSelected
+                                          ? { ...syncedIt, cpSelected: true, verifiedByPharmacist: true, removedByPharmacist: false, cpRowLocked: true }
+                                          : { ...syncedIt, removedByPharmacist: true, verifiedByPharmacist: false, cpRowLocked: true }
+                                        : !syncedIt.removedByPharmacist
+                                        ? { ...syncedIt, cpSelected: true, verifiedByPharmacist: true, cpRowLocked: true }
+                                        : syncedIt;
+                                    });
                                     updateActiveTender({
                                       items: updatedItems,
                                       pharmacistNote: note,
@@ -31152,7 +31189,9 @@ export default function ETenderSystemPage() {
                                       recommendation: note,
                                       verificationStatus: 'SAVED_AND_LOCKED_BY_CP',
                                       forwardedToAssistant: false,
-                                      action: 'Save & Lock (Chief Pharmacist Verification)',
+                                      action: correctedCount > 0
+                                        ? `Save & Lock (Chief Pharmacist Verification — Auto-Synced ${correctedCount} Approved Rate(s) from Live Approved Price List)`
+                                        : 'Save & Lock (Chief Pharmacist Verification)',
                                     });
                                     showToast(`🔒 Saved & Locked (${refNumberDisplay})! Page is now locked. Click "Forward to Tender Assistant" to complete forwarding.`);
                                   }}

@@ -1191,3 +1191,105 @@ export function removeApprovedRateItemsByReferenceNo(referenceNo) {
   saveApprovedRateMasterList(filtered);
   return filtered;
 }
+
+const normalizeDialysisAwareName = (name) => {
+  return normalizeItemKey(name)
+    .replace(/\bavf\b/g, 'avfistula')
+    .replace(/\bav\s*fistula\b/g, 'avfistula')
+    .replace(/\bcitrosteril\b/g, 'citrosterile')
+    .replace(/\bfor\s*hd\b/g, '')
+    .replace(/\bvital\b/g, '')
+    .replace(/\bsolution\b/g, '')
+    .trim();
+};
+
+/**
+ * Dynamically resolves the latest active (LIVE) Approved Price List record for an item
+ * without using any hardcoded rates or company names.
+ */
+export function resolveLatestApprovedPriceEntry(item, masterList = []) {
+  if (!item) return null;
+  const source =
+    Array.isArray(masterList) && masterList.length > 0
+      ? masterList
+      : loadApprovedRateMasterList();
+  if (!Array.isArray(source) || source.length === 0) return null;
+
+  const liveEntries = source.filter((rec) => {
+    if (!rec || !rec.itemName) return false;
+    const rate = Number(rec.approvedRate ?? rec.lowestRate ?? 0);
+    const comp = String(rec.companyName || rec.approvedCompany || rec.lowestCompany || '').trim();
+    if (rate <= 0 || !comp || comp === '—') return false;
+    const st = String(rec.quotationStatus || 'LIVE').trim().toUpperCase();
+    return st !== 'LAPSED_APPROVED' && st !== 'UPCOMING';
+  });
+
+  const pool = liveEntries.length > 0 ? liveEntries : source.filter((r) => Number(r?.approvedRate ?? 0) > 0);
+  if (pool.length === 0) return null;
+
+  const itemNorm = normalizeItemKey(item.itemName);
+  const itemDialysisNorm = normalizeDialysisAwareName(item.itemName);
+  const itemCode = String(item.drugCode || item.autoDrugCode || '').trim().toLowerCase();
+  const itemRefNorm = normalizeRefKey(item.referenceNo || '');
+
+  const scoreAndSortLatest = (candidates) => {
+    if (!candidates || candidates.length === 0) return null;
+    const sorted = [...candidates].sort((a, b) => {
+      const aDates = deriveQuotationPeriodFromTo(a?.quotePeriod, a?.quotationFromDate, a?.quotationToDate);
+      const bDates = deriveQuotationPeriodFromTo(b?.quotePeriod, b?.quotationFromDate, b?.quotationToDate);
+      const toDiff = parseDateToSortInt(bDates.toDate) - parseDateToSortInt(aDates.toDate);
+      if (toDiff !== 0) return toDiff;
+      const fromDiff = parseDateToSortInt(bDates.fromDate) - parseDateToSortInt(aDates.fromDate);
+      if (fromDiff !== 0) return fromDiff;
+      return String(b?.referenceNo || '').localeCompare(String(a?.referenceNo || ''));
+    });
+    return sorted[0];
+  };
+
+  // 1. Exact Reference No. + Item Name match (when item already carries an active quotation referenceNo)
+  if (itemRefNorm && !itemRefNorm.includes('indent')) {
+    const refExact = pool.filter(
+      (r) =>
+        normalizeRefKey(r.referenceNo) === itemRefNorm &&
+        (normalizeItemKey(r.itemName) === itemNorm ||
+          (itemCode && String(r.drugCode || r.autoDrugCode || '').trim().toLowerCase() === itemCode))
+    );
+    const best = scoreAndSortLatest(refExact);
+    if (best) return best;
+  }
+
+  // 2. Exact normalized Item Name match across LIVE approved records (latest period wins)
+  if (itemNorm) {
+    const nameExact = pool.filter((r) => normalizeItemKey(r.itemName) === itemNorm);
+    const best = scoreAndSortLatest(nameExact);
+    if (best) return best;
+  }
+
+  // 3. Drug Code match (only if itemName is missing or closely related)
+  if (itemCode) {
+    const codeExact = pool.filter(
+      (r) =>
+        String(r.drugCode || r.autoDrugCode || '').trim().toLowerCase() === itemCode &&
+        (!itemDialysisNorm || normalizeDialysisAwareName(r.itemName) === itemDialysisNorm)
+    );
+    const best = scoreAndSortLatest(codeExact);
+    if (best) return best;
+  }
+
+  // 4. Dialysis / synonym-aware normalized name match (e.g. AVF NEEDLE 16 G <-> AV Fistula Needle 16G, CITROSTERIL <-> Citrosterile Solution)
+  if (itemDialysisNorm) {
+    const aliasMatches = pool.filter((r) => {
+      const recDial = normalizeDialysisAwareName(r.itemName);
+      return (
+        recDial === itemDialysisNorm ||
+        (recDial.length >= 6 &&
+          itemDialysisNorm.length >= 6 &&
+          (recDial.includes(itemDialysisNorm) || itemDialysisNorm.includes(recDial)))
+      );
+    });
+    const best = scoreAndSortLatest(aliasMatches);
+    if (best) return best;
+  }
+
+  return null;
+}
