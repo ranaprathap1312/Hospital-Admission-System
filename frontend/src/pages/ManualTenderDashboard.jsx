@@ -645,8 +645,11 @@ export default function ManualTenderDashboard({
       map.set(req.id, {
         id: req.id,
         referenceNo: cleanRef,
-        wardName: savedMatch?.wardName || req.fullWardName || req.wardName || 'Male Ward – 1 (M1)',
+        wardName: savedMatch?.wardName || req.requirementTitle || req.headingTitle || req.fullWardName || req.wardName || '',
         category: req.category || savedMatch?.category || 'MEDICINES',
+        quotationDate: savedMatch?.quotationCallDate || req.requisitionDate || req.requirementDate || '',
+        createdAt: savedMatch?.updatedAt || req.createdAt || req.dateRequestWMO || '',
+        isIndentRequisition: Boolean(req.isIndentRequisition),
         items:
           Array.isArray(req.items) && req.items.length > 0
             ? req.items
@@ -688,8 +691,11 @@ export default function ManualTenderDashboard({
       map.set(resolvedId, {
         id: resolvedId,
         referenceNo: cleanRef,
-        wardName: savedRec.wardName || 'Male Ward – 1 (M1)',
+        wardName: savedRec.wardName || savedRec.requirementTitle || '',
         category: savedRec.category || 'MEDICINES',
+        quotationDate: savedRec.quotationCallDate || savedRec.quotationDate || '',
+        createdAt: savedRec.updatedAt || savedRec.createdAt || '',
+        isIndentRequisition: Boolean(savedRec.isIndentRequisition),
         items:
           Array.isArray(savedRec.items) && savedRec.items.length > 0
             ? savedRec.items
@@ -843,8 +849,10 @@ export default function ManualTenderDashboard({
       map.set(cleanRef, {
         id: cleanRef,
         referenceNo: cleanRef,
-        wardName: taRow?.ward_name || taRow?.wardName || 'Male Ward – 1 (M1)',
+        wardName: taRow?.ward_name || taRow?.wardName || '',
         category: 'MEDICINES',
+        quotationDate: taRow?.quotation_call_date || taRow?.quotationDate || '',
+        createdAt: taRow?.updated_at || taRow?.created_at || '',
         items: parsedTaItems.length > 0 ? parsedTaItems : buildItemsFromApprovedRows(approvedRows),
         isApproved: approvedRows.length > 0 || String(taRow?.workflow_status || '').includes('APPROVED') || String(taRow?.workflow_status || '').includes('SAVED') || String(taRow?.workflow_status || '').includes('LOCKED'),
         approvedItemsCount: approvedRows.length,
@@ -852,7 +860,53 @@ export default function ManualTenderDashboard({
       });
     });
 
-    return Array.from(map.values());
+    const isIndentOnlyRef = (opt) => {
+      if (!opt) return true;
+      if (opt.isIndentRequisition) return true;
+      if (String(opt.referenceType || '').toUpperCase() === 'INDENT') return true;
+      const refStr = String(opt.referenceNo || '');
+      if (/\/indent\//i.test(refStr) || /\bindent\b/i.test(refStr)) return true;
+      return false;
+    };
+
+    const parseQuotationDateTs = (opt) => {
+      const savedEntry = findSavedInMap(opt.id, opt.referenceNo);
+      const candidates = [
+        opt.quotationDate,
+        savedEntry?.quotationCallDate,
+        savedEntry?.quotationDate,
+        /\bDated:\s*([0-9./-]+)/i.exec(String(opt.referenceNo || ''))?.[1],
+        opt.createdAt,
+        savedEntry?.updatedAt,
+        savedEntry?.createdAt,
+      ];
+      for (const c of candidates) {
+        if (!c) continue;
+        const s = String(c).trim();
+        const dmy = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(s);
+        if (dmy) {
+          return new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1])).getTime();
+        }
+        const ymd = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s);
+        if (ymd) {
+          return new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3])).getTime();
+        }
+        const parsed = Date.parse(s);
+        if (!Number.isNaN(parsed)) return parsed;
+      }
+      return 0;
+    };
+
+    return Array.from(map.values())
+      .filter((opt) => !isIndentOnlyRef(opt))
+      .sort((a, b) => {
+        const dateDiff = parseQuotationDateTs(b) - parseQuotationDateTs(a);
+        if (dateDiff !== 0) return dateDiff;
+        const bCreated = Date.parse(b.createdAt || '') || 0;
+        const aCreated = Date.parse(a.createdAt || '') || 0;
+        if (bCreated !== aCreated) return bCreated - aCreated;
+        return String(b.referenceNo || '').localeCompare(String(a.referenceNo || ''), undefined, { numeric: true });
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eligibleRequirements, manualTendersMap, syncedApprovedState, sqlTaFiles, liveStorageTick]);
 
