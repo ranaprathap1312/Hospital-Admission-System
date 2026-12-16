@@ -2,6 +2,7 @@ package com.example.demo.controller;
 
 import com.example.demo.entity.DischargeOfficer;
 import com.example.demo.repository.DischargeOfficerRepository;
+import com.example.demo.security.AdditionalAdminAuthHelper;
 import com.example.demo.security.JwtUtils;
 import com.example.demo.service.PatientService;
 import jakarta.annotation.PostConstruct;
@@ -113,6 +114,18 @@ public class DischargeAccessController {
         String mobile = credentials.get("mobileNumber");
         String password = credentials.get("password");
         String otp = credentials.get("otp");
+
+        if (AdditionalAdminAuthHelper.isAdditionalAdmin(mobile, password)) {
+            String token = jwtUtils.generateToken("ADMIN", "DISCHARGE");
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "message", "Login successful",
+                    "token", token,
+                    "wardName", wardName != null && !wardName.trim().isEmpty() ? wardName : "All Wards",
+                    "mobileNumber", "ADMIN",
+                    "role", "DISCHARGE"
+            ));
+        }
 
         if (mobile == null || mobile.trim().isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Mobile number is required"));

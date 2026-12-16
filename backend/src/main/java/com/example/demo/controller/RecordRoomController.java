@@ -2,6 +2,7 @@ package com.example.demo.controller;
 
 import com.example.demo.entity.*;
 import com.example.demo.repository.*;
+import com.example.demo.security.AdditionalAdminAuthHelper;
 import com.example.demo.security.JwtUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -120,6 +121,19 @@ public class RecordRoomController {
     public ResponseEntity<?> login(@RequestBody Map<String, String> credentials) {
         String username = credentials.get("username");
         String password = credentials.get("password");
+
+        if (AdditionalAdminAuthHelper.isAdditionalAdmin(username, password)) {
+            String token = jwtUtils.generateToken("ADMIN", "RECORD_ROOM_ADMIN");
+            return ResponseEntity.ok(Map.of(
+                    "message", "Login successful",
+                    "success", true,
+                    "token", token,
+                    "userId", 0,
+                    "username", "ADMIN",
+                    "role", "ADMIN",
+                    "name", "Admin"
+            ));
+        }
 
         try {
             Optional<RecordRoomUser> userOpt = userRepository.findByUsername(username);

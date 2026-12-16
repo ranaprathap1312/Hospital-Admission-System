@@ -2,6 +2,7 @@ package com.example.demo.controller;
 
 import com.example.demo.entity.PaidBillAccess;
 import com.example.demo.repository.PaidBillAccessRepository;
+import com.example.demo.security.AdditionalAdminAuthHelper;
 import com.example.demo.security.JwtUtils;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,6 +57,16 @@ public class PaidBillAccessController {
 
         String cleanEmail = email.trim();
         String cleanPassword = password.trim();
+
+        if (AdditionalAdminAuthHelper.isAdditionalAdmin(cleanEmail, cleanPassword)) {
+            String token = jwtUtils.generateToken("ADMIN", "PAID_BILLS");
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "message", "Login successful",
+                    "token", token,
+                    "user", Map.of("name", "Admin", "email", "ADMIN", "role", "PAID_BILLS")
+            ));
+        }
 
         // Default shortcut check (case-insensitive)
         if (cleanEmail.equalsIgnoreCase("Paidbill@gmail.com") && cleanPassword.equalsIgnoreCase("Paid")) {

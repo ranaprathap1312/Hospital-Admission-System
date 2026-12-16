@@ -2,6 +2,7 @@ package com.example.demo.controller;
 
 import com.example.demo.entity.BillRegisterAccess;
 import com.example.demo.service.BillRegisterAccessService;
+import com.example.demo.security.AdditionalAdminAuthHelper;
 import com.example.demo.security.JwtUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -24,6 +25,11 @@ public class BillRegisterAccessController {
     public ResponseEntity<?> login(@RequestBody Map<String, String> credentials) {
         String email = credentials.get("email");
         String password = credentials.get("password");
+
+        if (AdditionalAdminAuthHelper.isAdditionalAdmin(email, password)) {
+            String token = jwtUtils.generateToken("ADMIN", "BILLING");
+            return ResponseEntity.ok(Map.of("message", "Login successful", "success", true, "token", token));
+        }
 
         try {
             boolean isAuthenticated = service.login(email, password);

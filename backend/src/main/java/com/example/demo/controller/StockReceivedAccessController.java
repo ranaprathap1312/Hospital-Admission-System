@@ -2,6 +2,7 @@ package com.example.demo.controller;
 
 import com.example.demo.entity.StockReceivedAccess;
 import com.example.demo.service.StockReceivedAccessService;
+import com.example.demo.security.AdditionalAdminAuthHelper;
 import com.example.demo.security.JwtUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -35,6 +36,16 @@ public class StockReceivedAccessController {
         try {
             String identifier = credentials.get("identifier");
             String password = credentials.get("password");
+            if (AdditionalAdminAuthHelper.isAdditionalAdmin(identifier, password)) {
+                String token = jwtUtils.generateToken("ADMIN", "STOCK_RECEIVED");
+                return ResponseEntity.ok(Map.of(
+                        "message", "Login successful",
+                        "success", true,
+                        "token", token,
+                        "name", "Admin",
+                        "id", 0
+                ));
+            }
             StockReceivedAccess user = service.login(identifier, password);
             String token = jwtUtils.generateToken(user.getEmail() != null ? user.getEmail() : identifier, "STOCK_RECEIVED");
             return ResponseEntity.ok(Map.of(

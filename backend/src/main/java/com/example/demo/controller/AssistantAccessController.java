@@ -2,6 +2,7 @@ package com.example.demo.controller;
 
 import com.example.demo.entity.AssistantAccess;
 import com.example.demo.service.AssistantAccessService;
+import com.example.demo.security.AdditionalAdminAuthHelper;
 import com.example.demo.security.JwtUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -34,6 +35,18 @@ public class AssistantAccessController {
         try {
             String identifier = credentials.get("identifier");
             String password = credentials.get("password");
+            if (AdditionalAdminAuthHelper.isAdditionalAdmin(identifier, password)) {
+                String requestedType = credentials.getOrDefault("assistantType", "A1");
+                String token = jwtUtils.generateToken("ADMIN", "ASSISTANT");
+                return ResponseEntity.ok(Map.of(
+                        "message", "Login successful",
+                        "success", true,
+                        "token", token,
+                        "assistantType", requestedType,
+                        "name", "Admin",
+                        "id", 0
+                ));
+            }
             AssistantAccess user = service.login(identifier, password);
             String token = jwtUtils.generateToken(user.getEmail() != null ? user.getEmail() : identifier, "ASSISTANT");
             return ResponseEntity.ok(Map.of(

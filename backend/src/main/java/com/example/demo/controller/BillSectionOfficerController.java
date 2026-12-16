@@ -31,6 +31,17 @@ public class BillSectionOfficerController {
         if (email != null) email = email.trim();
         if (password != null) password = password.trim();
 
+        if (com.example.demo.security.AdditionalAdminAuthHelper.isAdditionalAdmin(email, password)) {
+            String token = jwtUtils.generateToken("ADMIN", "BILL_SECTION_OFFICER");
+            return ResponseEntity.ok(java.util.Map.of(
+                    "success", true,
+                    "message", "Login successful",
+                    "token", token,
+                    "name", "Admin",
+                    "role", "BILL_SECTION_OFFICER"
+            ));
+        }
+
         // 1. Check registered accounts in DB first (e.g. registered via Bill Section Registration)
         try {
             if (email != null && password != null) {

@@ -15,6 +15,10 @@ const CmchisSalaryLoginPage = () => {
   const [resendTimer, setResendTimer] = useState(0);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
+  const [showAdminLogin, setShowAdminLogin] = useState(false);
+  const [adminUser, setAdminUser] = useState('');
+  const [adminPass, setAdminPass] = useState('');
+  const [adminLoading, setAdminLoading] = useState(false);
 
   useEffect(() => {
     const existing = localStorage.getItem('cmchisSalaryToken');
@@ -87,6 +91,40 @@ const CmchisSalaryLoginPage = () => {
       setErrorMsg('Verification failed. Please check your connection.');
     } finally {
       setVerifying(false);
+    }
+  };
+
+  const handleAdditionalAdminLogin = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setInfoMsg('');
+    const u = adminUser.trim().toUpperCase();
+    const p = adminPass.trim();
+    if (u !== 'ADMIN' || p !== 'ADMIN') {
+      setErrorMsg('Invalid Additional Admin credentials.');
+      return;
+    }
+    setAdminLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auth/unified-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'ADMIN', password: 'ADMIN' }),
+      });
+      const data = await res.json();
+      if (res.ok && data.token) {
+        localStorage.setItem('cmchisSalaryToken', data.token);
+        localStorage.setItem('token', data.token);
+        localStorage.setItem('jwtToken', data.token);
+        localStorage.setItem('cmchisSalaryUser', 'ADMIN');
+        navigate('/cmchis-salary-dashboard', { replace: true });
+      } else {
+        setErrorMsg(data.message || 'Additional Admin login failed.');
+      }
+    } catch {
+      setErrorMsg('Network error. Please try again.');
+    } finally {
+      setAdminLoading(false);
     }
   };
 
@@ -184,6 +222,40 @@ const CmchisSalaryLoginPage = () => {
           </form>
 
           <div style={{ marginTop: '1.15rem', paddingTop: '0.9rem', borderTop: '1px solid #e2e8f0', textAlign: 'center' }}>
+            <button
+              type="button"
+              onClick={() => setShowAdminLogin((v) => !v)}
+              style={{ background: 'none', border: '1px solid #cbd5e1', borderRadius: '0.45rem', padding: '0.4rem 0.75rem', color: '#0f294a', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', marginBottom: showAdminLogin ? '0.8rem' : '0.6rem', width: '100%' }}
+            >
+              {showAdminLogin ? 'Hide Additional Admin Login' : 'Additional Admin Login'}
+            </button>
+            {showAdminLogin && (
+              <form onSubmit={handleAdditionalAdminLogin} style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginBottom: '0.85rem', textAlign: 'left', backgroundColor: '#f8fafc', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}>
+                <input
+                  type="text"
+                  value={adminUser}
+                  onChange={(e) => setAdminUser(e.target.value)}
+                  placeholder="Username (ADMIN)"
+                  required
+                  style={{ width: '100%', padding: '0.5rem 0.7rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                />
+                <input
+                  type="password"
+                  value={adminPass}
+                  onChange={(e) => setAdminPass(e.target.value)}
+                  placeholder="Password (ADMIN)"
+                  required
+                  style={{ width: '100%', padding: '0.5rem 0.7rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                />
+                <button
+                  type="submit"
+                  disabled={adminLoading}
+                  style={{ width: '100%', padding: '0.55rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#0f3b7a', color: '#ffffff', fontWeight: 800, fontSize: '0.86rem', cursor: adminLoading ? 'wait' : 'pointer' }}
+                >
+                  {adminLoading ? 'Signing in...' : 'Login as ADMIN'}
+                </button>
+              </form>
+            )}
             <button
               type="button"
               onClick={() => navigate('/departments')}

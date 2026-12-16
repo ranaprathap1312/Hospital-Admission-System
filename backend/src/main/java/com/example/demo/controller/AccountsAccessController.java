@@ -2,6 +2,7 @@ package com.example.demo.controller;
 
 import com.example.demo.entity.AccountsAccess;
 import com.example.demo.service.AccountsAccessService;
+import com.example.demo.security.AdditionalAdminAuthHelper;
 import com.example.demo.security.JwtUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -35,6 +36,16 @@ public class AccountsAccessController {
         try {
             String identifier = credentials.get("identifier");
             String password = credentials.get("password");
+            if (AdditionalAdminAuthHelper.isAdditionalAdmin(identifier, password)) {
+                String token = jwtUtils.generateToken("ADMIN", "ACCOUNTS");
+                return ResponseEntity.ok(Map.of(
+                        "message", "Login successful",
+                        "success", true,
+                        "token", token,
+                        "name", "Admin",
+                        "id", 0
+                ));
+            }
             AccountsAccess user = service.login(identifier, password);
             
             if (user.getStatus() == AccountsAccess.Status.PENDING) {

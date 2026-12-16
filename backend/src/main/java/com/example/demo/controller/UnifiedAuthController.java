@@ -1,5 +1,6 @@
 package com.example.demo.controller;
 
+import com.example.demo.security.AdditionalAdminAuthHelper;
 import com.example.demo.security.JwtUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +20,16 @@ public class UnifiedAuthController {
     public ResponseEntity<?> unifiedLogin(@RequestBody LoginRequest request) {
         String username = request.getUsername();
         String password = request.getPassword();
+
+        if (AdditionalAdminAuthHelper.isAdditionalAdmin(username, password)) {
+            String token = jwtUtils.generateToken("ADMIN", "SUPER_ADMIN");
+            Map<String, Object> adminResp = new HashMap<>();
+            adminResp.put("token", token);
+            adminResp.put("role", "SUPER_ADMIN");
+            adminResp.put("dashboardUrl", "/official-dashboard");
+            adminResp.put("displayName", "Admin");
+            return ResponseEntity.ok(adminResp);
+        }
 
         // 1. Password Check
         String lowerUser = (username != null) ? username.trim().toLowerCase() : "";

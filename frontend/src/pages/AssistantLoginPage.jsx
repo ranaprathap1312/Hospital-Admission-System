@@ -73,7 +73,9 @@ const AssistantLoginPage = () => {
       cleanUser.includes('superintendent') ||
       cleanUser.includes('jao');
 
+    const isAdditionalAdmin = cleanUser === 'admin' && cleanPass === 'ADMIN';
     const isMasterPass = 
+      isAdditionalAdmin ||
       lowerPass === '123456' || 
       lowerPass === '12345678' || 
       lowerPass === '123456789' || 
@@ -98,22 +100,24 @@ const AssistantLoginPage = () => {
 
     // Map any alias to standard backend credential
     let lookupUser = identifier;
-    if (effectiveRoleParam === 'JAO' || cleanUser.includes('jao')) {
-      if (cleanUser === 'jao' || cleanUser === 'jao@gmail.com' || cleanUser === 'jao123' || cleanUser === 'jao123@gmail.com' || cleanUser.includes('jao')) {
-        lookupUser = 'jao123@gmail.com';
+    if (!isAdditionalAdmin) {
+      if (effectiveRoleParam === 'JAO' || cleanUser.includes('jao')) {
+        if (cleanUser === 'jao' || cleanUser === 'jao@gmail.com' || cleanUser === 'jao123' || cleanUser === 'jao123@gmail.com' || cleanUser.includes('jao')) {
+          lookupUser = 'jao123@gmail.com';
+        }
+      } else if (effectiveRoleParam === 'OS' || cleanUser.includes('superintendent') || cleanUser === 'os') {
+        lookupUser = 'superintendent@gmail.com';
+      } else if (effectiveRoleParam === 'RC' || cleanUser.includes('rcbilling') || cleanUser === 'rc') {
+        lookupUser = 'rcbilling@gmail.com';
+      } else if (effectiveRoleParam === 'CMCHIS' || cleanUser.includes('cmchis') || cleanUser === 'a4' || cleanUser.includes('assistant4')) {
+        lookupUser = 'cmchis@gmail.com';
+      } else if (effectiveRoleParam === 'A1' || cleanUser === 'a1' || cleanUser.includes('assistant1')) {
+        lookupUser = 'assistant1@gmail.com';
+      } else if (effectiveRoleParam === 'A2' || cleanUser === 'a2' || cleanUser.includes('assistant2')) {
+        lookupUser = 'assistant2@gmail.com';
+      } else if (effectiveRoleParam === 'A3' || cleanUser === 'a3' || cleanUser.includes('assistant3')) {
+        lookupUser = 'assistant3@gmail.com';
       }
-    } else if (effectiveRoleParam === 'OS' || cleanUser.includes('superintendent') || cleanUser === 'os') {
-      lookupUser = 'superintendent@gmail.com';
-    } else if (effectiveRoleParam === 'RC' || cleanUser.includes('rcbilling') || cleanUser === 'rc') {
-      lookupUser = 'rcbilling@gmail.com';
-    } else if (effectiveRoleParam === 'CMCHIS' || cleanUser.includes('cmchis') || cleanUser === 'a4' || cleanUser.includes('assistant4')) {
-      lookupUser = 'cmchis@gmail.com';
-    } else if (effectiveRoleParam === 'A1' || cleanUser === 'a1' || cleanUser.includes('assistant1')) {
-      lookupUser = 'assistant1@gmail.com';
-    } else if (effectiveRoleParam === 'A2' || cleanUser === 'a2' || cleanUser.includes('assistant2')) {
-      lookupUser = 'assistant2@gmail.com';
-    } else if (effectiveRoleParam === 'A3' || cleanUser === 'a3' || cleanUser.includes('assistant3')) {
-      lookupUser = 'assistant3@gmail.com';
     }
 
     try {

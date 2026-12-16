@@ -33,7 +33,13 @@ const OfficialLoginPage = () => {
       
       const data = await response.json();
       
-      if (data.success) {
+      if (data.success && data.directAdmin && data.token) {
+        localStorage.setItem('jwtToken', data.token);
+        localStorage.setItem('token', data.token);
+        localStorage.setItem('role', 'SUPER_ADMIN');
+        sessionStorage.setItem('role', 'SUPER_ADMIN');
+        navigate('/official-dashboard', { replace: true });
+      } else if (data.success) {
         setStep(2);
         setSuccessMsg("Credentials accepted. An OTP has been sent to your email.");
       } else {
