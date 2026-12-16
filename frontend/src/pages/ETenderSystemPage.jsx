@@ -1986,8 +1986,8 @@ export default function ETenderSystemPage() {
                 quotationRefNo: !isInd ? (refNo || existingLocal?.quotationRefNo) : existingLocal?.quotationRefNo,
                 indentRefNo: isInd ? (refNo || existingLocal?.originalRefNo || existingLocal?.tenderFileNo || existingLocal?.indentRefNo) : existingLocal?.indentRefNo,
                 isIndentRequisition: isInd,
-                wardName: r.wardName || parsedDocSnapshot?.wardName || existingLocal?.wardName || 'Male Ward – 1',
-                fullWardName: r.wardName || parsedDocSnapshot?.fullWardName || existingLocal?.fullWardName || 'Male Ward – 1',
+                wardName: parsedDocSnapshot?.requirementTitle || parsedDocSnapshot?.headingTitle || r.wardName || parsedDocSnapshot?.wardName || existingLocal?.wardName || '',
+                fullWardName: parsedDocSnapshot?.requirementTitle || parsedDocSnapshot?.headingTitle || r.wardName || parsedDocSnapshot?.fullWardName || existingLocal?.fullWardName || '',
                 doctorName: r.doctorName || parsedDocSnapshot?.doctorName || existingLocal?.doctorName || 'Ward Medical Officer',
                 category: r.category || parsedDocSnapshot?.category || existingLocal?.category || 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
                 status: isCpForwarded
@@ -4450,7 +4450,7 @@ export default function ETenderSystemPage() {
       ? (customTender.fromAddressLines ||
           customTender.documents?.fromAddressLines || {
             line1: String(customTender.sentByName || customTender.doctorName || '').trim(),
-            line2: wardLine,
+            line2: String(customTender.requirementTitle || customTender.headingTitle || '').trim(),
             line3: 'அரசு மருத்துவமனை, விருத்தாசலம்.',
           })
       : (wmoFromAddressLines || DEFAULT_WMO_FROM_LINES);
@@ -4677,9 +4677,8 @@ export default function ETenderSystemPage() {
       </div>
     </div>
 
-    ${headingText ? `<div class="subject" style="background:#fef2f2; border-color:#fca5a5;">
-      <span class="subject-label" style="color:#991b1b;">தலைப்பு / Heading :</span>
-      <span style="color:#0f172a;">${headingText}</span>
+    ${headingText ? `<div class="subject" style="background:#fef2f2; border-color:#fca5a5; justify-content:center; text-align:center;">
+      <span style="color:#991b1b; font-size:15.5px; font-weight:900; letter-spacing:0.03em;">${escHtml(headingText.toUpperCase())}</span>
     </div>` : ''}
 
     <div class="subject">
@@ -5061,18 +5060,22 @@ export default function ETenderSystemPage() {
       };
     });
 
+    const indentHeadingText = String(
+      customTender?.requirementTitle || customTender?.headingTitle || customTender?.documents?.requirementTitle || wmoRequirementHeading || ''
+    ).trim();
+
     const resolvedIndentFromLines = (() => {
       if (customTender) {
         const customFrom = customTender.fromAddressLines || customTender.documents?.fromAddressLines || null;
         return {
           line1: String(customFrom?.line1 || customTender.sentByName || customTender.doctorName || '').trim() || doctorLine,
-          line2: String(customFrom?.line2 || '').trim() || wardLine,
+          line2: String(customFrom?.line2 || '').trim() || indentHeadingText || '',
           line3: String(customFrom?.line3 || '').trim() || 'அரசு மருத்துவமனை, விருத்தாசலம்.',
         };
       }
       return {
         line1: String(wmoFromAddressLines?.line1 ?? '').trim() || doctorLine,
-        line2: String(wmoFromAddressLines?.line2 ?? '').trim() || wardLine,
+        line2: String(wmoFromAddressLines?.line2 ?? '').trim() || indentHeadingText || '',
         line3: String(wmoFromAddressLines?.line3 ?? '').trim() || 'அரசு மருத்துவமனை, விருத்தாசலம்.',
       };
     })();
@@ -5091,10 +5094,6 @@ export default function ETenderSystemPage() {
         line3: String(wmoToAddressLines?.line3 ?? DEFAULT_WMO_TO_LINES.line3).trim() || DEFAULT_WMO_TO_LINES.line3,
       };
     })();
-
-    const indentHeadingText = String(
-      customTender?.requirementTitle || customTender?.headingTitle || customTender?.documents?.requirementTitle || wmoRequirementHeading || ''
-    ).trim();
 
     const enrichedReqItems = activeItems.map((it) => {
       const liveMatch = resolveLatestApprovedPriceEntry(it, approvedRateMasterList);
@@ -5155,8 +5154,8 @@ export default function ETenderSystemPage() {
       </div>
     </div>
 
-    ${indentHeadingText ? `<div style="background:#fef2f2; border:1.5px solid #fca5a5; border-radius:8px; padding:7px 14px; margin-bottom:8px; font-size:14.5px; font-weight:900; color:#0f172a;">
-      <span style="color:#991b1b; margin-right:10px;">தலைப்பு / Heading :</span> ${escHtml(indentHeadingText)}
+    ${indentHeadingText ? `<div style="background:#fef2f2; border:1.5px solid #fca5a5; border-radius:8px; padding:7px 14px; margin-bottom:8px; font-size:15.5px; font-weight:900; color:#991b1b; text-align:center; letter-spacing:0.03em;">
+      ${escHtml(indentHeadingText.toUpperCase())}
     </div>` : ''}
 
     <div style="background:#fee2e2; border-radius:8px; padding:7px 14px; margin-bottom:8px; font-size:14.5px; font-weight:900; color:#0f172a;">
@@ -10700,7 +10699,7 @@ export default function ETenderSystemPage() {
       if (savedOtherWard) effectiveWardVal = savedOtherWard;
     }
     if (!String(effectiveWardVal || '').trim()) {
-      effectiveWardVal = 'Male Ward – 1 (M1)';
+      effectiveWardVal = wmoRequirementHeading.trim() || '';
     }
     const rawEffectiveDoctor = wmoDoctorName.trim() || wmoSavedDoctorName.trim();
     const effectiveDoctor = rawEffectiveDoctor || 'Ward Medical Officer';
@@ -10963,9 +10962,9 @@ export default function ETenderSystemPage() {
       originalRefNo: formattedRef,
       tenderFileNo: formattedRef,
       quotationRefNo: formattedRef,
-      wardCode: extractWardCode(effectiveWardVal),
-      fullWardName: resolveFullWardName(effectiveWardVal),
-      wardName: resolveFullWardName(effectiveWardVal),
+      wardCode: wmoRequirementHeading.trim() ? '' : extractWardCode(effectiveWardVal),
+      fullWardName: wmoRequirementHeading.trim() || resolveFullWardName(effectiveWardVal),
+      wardName: wmoRequirementHeading.trim() || resolveFullWardName(effectiveWardVal),
       doctorName: effectiveDoctor,
       requirementTitle: wmoRequirementHeading.trim(),
       headingTitle: wmoRequirementHeading.trim(),
@@ -11199,9 +11198,9 @@ export default function ETenderSystemPage() {
       originalRefNo: formattedRef,
       tenderFileNo: formattedRef,
       quotationRefNo: formattedRef,
-      wardCode: resolvedWardCodeForFwd,
-      fullWardName: resolvedFullWardForFwd,
-      wardName: resolvedFullWardForFwd,
+      wardCode: wmoRequirementHeading.trim() ? '' : resolvedWardCodeForFwd,
+      fullWardName: wmoRequirementHeading.trim() || resolvedFullWardForFwd,
+      wardName: wmoRequirementHeading.trim() || resolvedFullWardForFwd,
       doctorName: effectiveDoctor,
       requirementTitle: wmoRequirementHeading.trim(),
       headingTitle: wmoRequirementHeading.trim(),
@@ -18390,8 +18389,9 @@ export default function ETenderSystemPage() {
                           }
 
                           const effectiveIndentCategory = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
-                          const wardCode = extractWardCode(indentSelectedWard);
-                          const fullWardName = resolveFullWardName(indentSelectedWard, wardCode);
+                          const customHeadingVal = wmoRequirementHeading.trim();
+                          const wardCode = customHeadingVal ? '' : extractWardCode(indentSelectedWard);
+                          const fullWardName = customHeadingVal || resolveFullWardName(indentSelectedWard, wardCode);
                           const dateStr = indentManualDateStr || getBritishDateNow();
                           const yearVal = Number(toDotDateFormat(dateStr).split('.')[2]) || new Date().getFullYear();
                           const cleanRefOnly = `R.No:${typedCore}/Indent/${yearVal}`;
@@ -29948,7 +29948,9 @@ export default function ETenderSystemPage() {
                                   <tr key={rec.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
                                     <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{idx + 1}</td>
                                     <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0b3558' }}>{refTxt}</td>
-                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{rec.fullWardName || rec.wardName || '—'}</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
+                                      {rec.requirementTitle || rec.headingTitle || rec.documents?.requirementTitle || rec.fullWardName || rec.wardName || '—'}
+                                    </td>
                                     <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
                                       {rec.chiefPharmacistForwardedAt || rec.pharmacistVerifiedAt || rec.requisitionDate || '—'}
                                     </td>

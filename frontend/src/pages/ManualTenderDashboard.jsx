@@ -10054,7 +10054,7 @@ export default function ManualTenderDashboard({
                     <tr style={{ backgroundColor: '#eff6ff', color: '#0b3558', textAlign: 'left' }}>
                       <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Sl.No</th>
                       <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Reference Number</th>
-                      <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Ward / Category</th>
+                      <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Heading / Category</th>
                       <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Received Date &amp; Time</th>
                       <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Items</th>
                       <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Chief Pharmacist Note</th>
@@ -10076,7 +10076,7 @@ export default function ManualTenderDashboard({
                           <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{idx + 1}</td>
                           <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0b3558' }}>{refTxt}</td>
                           <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
-                            {tRec.fullWardName || tRec.wardName || '—'}
+                            {tRec.requirementTitle || tRec.headingTitle || tRec.documents?.requirementTitle || tRec.fullWardName || tRec.wardName || '—'}
                             <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{tRec.category || 'MEDICINES'}</div>
                           </td>
                           <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
