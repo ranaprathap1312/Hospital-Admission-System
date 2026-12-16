@@ -1345,6 +1345,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [initialModalError, setInitialModalError] = useState('');
   const [docUploadError, setDocUploadError] = useState('');
   const [isSavingInitialBatch, setIsSavingInitialBatch] = useState(false);
+  const [batchStep1SuccessModal, setBatchStep1SuccessModal] = useState(null);
   const [showBulkPaymentModal, setShowBulkPaymentModal] = useState(false);
 
   // Pending Bills List — Edit Invoice Date (Month & Day only, Year locked) & Invoice Amount Modal State
@@ -5987,20 +5988,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       operatingDate: bulkPaymentForm.operatingDate || new Date().toISOString().slice(0, 10)
     };
 
+    let dbSavedOk = false;
+    const saveCtrl = new AbortController();
+    const saveTimer = setTimeout(() => saveCtrl.abort(), 3500);
     try {
       const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/save-initial-batch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: saveCtrl.signal
       });
       if (res.status === 403 || res.status === 400) {
         const errData = await res.json().catch(() => ({}));
         setInitialModalError(errData.message || 'Validation failed while saving batch details.');
-        setIsSavingInitialBatch(false);
         return;
       }
+      if (res.ok) {
+        dbSavedOk = true;
+      }
     } catch (err) {
-      // Non-fatal network fallback: keep in localStorage
+      // Fast fallback: keep entered data in localStorage so user is never blocked or loses data
+    } finally {
+      clearTimeout(saveTimer);
+      setIsSavingInitialBatch(false);
     }
 
     try {
@@ -6013,9 +6023,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       billDescription: selectedDescription
     }));
     setInitialPaymentSaved(true);
-    setIsSavingInitialBatch(false);
     setShowInitialPaymentModal(false);
-    setShowBatchEntryModal(true);
+
+    if (dbSavedOk) {
+      setBatchStep1SuccessModal({
+        batchNo: batchNoClean,
+        paymentMode: effectivePaymentMode,
+        subHead: effectiveSubHead,
+        billCategory: effectiveBillCategory
+      });
+    } else {
+      setShowBatchEntryModal(true);
+      focusBatchInvoiceInput();
+    }
 
     recordBatchAuditLog(
       'Step 1: Batch Details Saved',
@@ -6023,8 +6043,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       batchNoClean,
       'Step 2: Invoice Selection'
     );
-
-    focusBatchInvoiceInput();
   };
 
   // STEP 2 -> STEP 3: Validate Selected Bills in Step 2 ("ADD COMPLETED") and open Step 3 (Payment Details & Document Upload Window)
@@ -16603,6 +16621,35 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           </div>
         </div>
       )}
+      {/* ================= STEP 1 BATCH SAVED SUCCESS MODAL (CENTRE OF SCREEN) ================= */}
+      {batchStep1SuccessModal && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)', zIndex: 100999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', width: '100%', maxWidth: '430px', border: '3px solid #16a34a', boxShadow: '0 20px 50px rgba(0, 0, 0, 0.35)', overflow: 'hidden', textAlign: 'center' }}>
+            <div style={{ backgroundColor: '#15803d', color: '#ffffff', padding: '14px 18px', fontWeight: '900', fontSize: '1.08rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+              <CheckCircle2 size={24} /> Batch Details Saved Successfully!
+            </div>
+            <div style={{ padding: '16px 20px', fontSize: '0.92rem', color: '#0f172a', fontWeight: '800', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div>Batch No: <strong style={{ color: '#1d4ed8' }}>{batchStep1SuccessModal.batchNo}</strong></div>
+              <div>Mode: <strong>{batchStep1SuccessModal.paymentMode}</strong> | Category: <strong>{batchStep1SuccessModal.billCategory}</strong></div>
+            </div>
+            <div style={{ padding: '0 20px 18px' }}>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => {
+                  setBatchStep1SuccessModal(null);
+                  setShowBatchEntryModal(true);
+                  focusBatchInvoiceInput();
+                }}
+                style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '9px 30px', fontSize: '0.96rem', fontWeight: '900', cursor: 'pointer' }}
+              >
+                OK — Open Step 2 (Add Bills)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ================= EDIT PENDING BILL MODAL (Invoice Date Month/Day + Amount; Year Locked) ================= */}
       {editingPendingBill && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(3px)', zIndex: 100050, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>

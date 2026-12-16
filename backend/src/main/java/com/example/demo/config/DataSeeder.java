@@ -221,6 +221,23 @@ public class DataSeeder implements CommandLineRunner {
         } catch (Exception e) {
             System.err.println("Startup Migration: Backfill failed: " + e.getMessage());
         }
+
+        // Performance Indexes for fast PostgreSQL queries across Billing, B1, CMCHIS, and Patient Search
+        String[] indexQueries = {
+            "CREATE INDEX IF NOT EXISTS idx_a1_batch_no ON a1 (batch_no);",
+            "CREATE INDEX IF NOT EXISTS idx_a1_invoice_no ON a1 (invoice_no);",
+            "CREATE INDEX IF NOT EXISTS idx_a1_bill_reg_no ON a1 (bill_register_no);",
+            "CREATE INDEX IF NOT EXISTS idx_a4_batch_no ON a4 (batch_no);",
+            "CREATE INDEX IF NOT EXISTS idx_a4_invoice_no ON a4 (invoice_no);",
+            "CREATE INDEX IF NOT EXISTS idx_a4_bill_reg_no ON a4 (bill_register_no);",
+            "CREATE INDEX IF NOT EXISTS idx_new_bill_detail_reg_no ON new_bill_detail (bill_register_no);",
+            "CREATE INDEX IF NOT EXISTS idx_master_adm_patient_id ON master_admission_table_of_patients (patient_id);",
+            "CREATE INDEX IF NOT EXISTS idx_active_patients_patient_id ON active_patients (patient_id);",
+            "CREATE INDEX IF NOT EXISTS idx_discharge_entry_patient_id ON discharge_entry (custom_patient_id);"
+        };
+        for (String idxSql : indexQueries) {
+            try { jdbcTemplate.execute(idxSql); } catch (Exception ignored) {}
+        }
     }
 
     @Override

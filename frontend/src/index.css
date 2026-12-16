@@ -46,6 +46,12 @@ html, body {
   overscroll-behavior-y: auto;
 }
 
+/* Global Modal Performance Optimization: Disable expensive GPU backdrop-blur on fixed overlays so all message boxes & modals open instantaneously across large tables */
+div[style*="position: fixed"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 h1, h2, h3, h4, h5, h6 {
   font-family: 'Outfit', sans-serif;
   color: var(--text-main);
