@@ -67,18 +67,20 @@ public class EmailService {
 
         // If mailSender is not configured (missing password), we simulate it.
         if (mailSender != null) {
-            try {
-                SimpleMailMessage message = new SimpleMailMessage();
-                message.setTo(toEmail);
-                message.setSubject(subject);
-                message.setText(text);
-                message.setFrom("rajaji.gh@gmail.com");
-                mailSender.send(message);
-                System.out.println("✅ Email sent successfully to " + toEmail);
-            } catch (Exception e) {
-                System.out.println("❌ FAILED TO SEND EMAIL: " + e.getMessage());
-                e.printStackTrace();
-            }
+            java.util.concurrent.CompletableFuture.runAsync(() -> {
+                try {
+                    SimpleMailMessage message = new SimpleMailMessage();
+                    message.setTo(toEmail);
+                    message.setSubject(subject);
+                    message.setText(text);
+                    message.setFrom("rajaji.gh@gmail.com");
+                    mailSender.send(message);
+                    System.out.println("✅ Email sent successfully to " + toEmail);
+                } catch (Exception e) {
+                    System.out.println("❌ FAILED TO SEND EMAIL: " + e.getMessage());
+                    e.printStackTrace();
+                }
+            });
         } else {
             System.out.println("----------------------------------------");
             System.out.println("SIMULATED EMAIL TO: " + toEmail);
