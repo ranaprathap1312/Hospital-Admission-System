@@ -40,6 +40,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/bills/clear-all", "/api/bills/clear-all/**").hasRole("SUPER_ADMIN")
                 .requestMatchers("/api/accounts/admin/purge-all-transactions").hasRole("SUPER_ADMIN")
+                .requestMatchers("/api/admin/user-login-details", "/api/admin/user-login-details/**").hasAnyRole("SUPER_ADMIN", "ADMIN")
                 .requestMatchers(
                     "/",
                     "/health",

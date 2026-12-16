@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ShieldCheck, LogOut, Check, X, Clock, UserCheck, Lock, Unlock, Phone } from 'lucide-react';
 import { LiveReportModal } from '../components/LiveReportModal';
 import TicketManagementPanel from '../components/TicketManagementPanel';
+import UserLoginDetailsReport from '../components/UserLoginDetailsReport';
 import './OfficialDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -1212,6 +1213,13 @@ const OfficialDashboard = () => {
             Ticket / Help Management
           </button>
           <button 
+            className={`btn ${activeTab === 'user_login_report' ? 'btn-primary' : 'btn-outline'}`}
+            onClick={() => setActiveTab('user_login_report')}
+            style={{ borderColor: '#0f3b7a', color: activeTab === 'user_login_report' ? '#fff' : '#0f3b7a', backgroundColor: activeTab === 'user_login_report' ? '#0f3b7a' : 'transparent' }}
+          >
+            User Login Details Report
+          </button>
+          <button 
             className={`btn ${activeTab === 'granted' ? 'btn-primary' : 'btn-outline'}`}
             onClick={() => setActiveTab('granted')}
             style={{ marginLeft: 'auto', backgroundColor: activeTab === 'granted' ? '#10b981' : 'transparent', color: activeTab === 'granted' ? '#fff' : '#10b981', borderColor: '#10b981' }}
@@ -1292,6 +1300,8 @@ const OfficialDashboard = () => {
               ? renderGrantedSection()
               : activeTab === 'tickets'
               ? <TicketManagementPanel />
+              : activeTab === 'user_login_report'
+              ? <UserLoginDetailsReport />
               : null
           )}
         </div>
