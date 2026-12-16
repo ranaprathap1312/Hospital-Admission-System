@@ -2782,6 +2782,115 @@ export default function ETenderSystemPage() {
 
   // Registered Requirement Reference Numbers Filter State ('QUOTATION' | 'INDENT' | 'ALL') — Default: 'ALL' so no records are hidden
   const [wmoReqListFilter, setWmoReqListFilter] = useState('ALL');
+  const [wmoRequirementHeading, setWmoRequirementHeading] = useState('');
+  const [wmoReqHeadingSearch, setWmoReqHeadingSearch] = useState('');
+
+  const countWordsInText = (txt) => {
+    const clean = String(txt || '').trim();
+    return clean ? clean.split(/\s+/).length : 0;
+  };
+
+  const limitToMaxWords = (txt, maxWords = 15) => {
+    const raw = String(txt || '');
+    const tokens = raw.trim().split(/\s+/).filter(Boolean);
+    if (tokens.length <= maxWords) return raw;
+    return tokens.slice(0, maxWords).join(' ');
+  };
+
+  const parseDateSortTimestamp = (tItem) => {
+    if (!tItem) return 0;
+    const candidates = [
+      tItem.requisitionDate,
+      tItem.requirementDate,
+      /\bDated:\s*([0-9./-]+)/i.exec(String(tItem.originalRefNo || tItem.tenderFileNo || tItem.indentRefNo || ''))?.[1],
+      tItem.dateRequestWMO,
+      tItem.createdAt,
+    ];
+    for (const c of candidates) {
+      if (!c) continue;
+      const s = String(c).trim();
+      const dmy = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(s);
+      if (dmy) {
+        return new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1])).getTime();
+      }
+      const ymd = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s);
+      if (ymd) {
+        return new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3])).getTime();
+      }
+      const parsed = Date.parse(s);
+      if (!Number.isNaN(parsed)) return parsed;
+    }
+    return 0;
+  };
+
+  const amountToIndianWords = (numVal) => {
+    const n = Math.round(Number(numVal) || 0);
+    if (n === 0) return 'Zero';
+    const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+    const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+    const twoDigits = (x) => (x < 20 ? ones[x] : `${tens[Math.floor(x / 10)]}${x % 10 ? ' ' + ones[x % 10] : ''}`.trim());
+    const threeDigits = (x) => {
+      const h = Math.floor(x / 100);
+      const r = x % 100;
+      return `${h ? ones[h] + ' Hundred' : ''}${h && r ? ' ' : ''}${r ? twoDigits(r) : ''}`.trim();
+    };
+    const crore = Math.floor(n / 10000000);
+    const lakh = Math.floor((n % 10000000) / 100000);
+    const thousand = Math.floor((n % 100000) / 1000);
+    const rest = n % 1000;
+    const parts = [];
+    if (crore) parts.push(`${twoDigits(crore)} Crore`);
+    if (lakh) parts.push(`${twoDigits(lakh)} Lakh`);
+    if (thousand) parts.push(`${twoDigits(thousand)} Thousand`);
+    if (rest) parts.push(threeDigits(rest));
+    return parts.join(' ').trim();
+  };
+
+  const renderRequirementHeadingInput = ({ isLocked = false } = {}) => {
+    const wordCount = countWordsInText(wmoRequirementHeading);
+    return (
+      <div
+        style={{
+          border: '2px solid #dc2626',
+          borderRadius: '10px',
+          padding: '0.6rem 0.75rem',
+          backgroundColor: '#fff5f5',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.35rem',
+          height: '100%',
+          boxSizing: 'border-box',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+          <label style={{ fontSize: '0.84rem', fontWeight: '900', color: '#991b1b', margin: 0 }}>
+            தலைப்பு / Requirement Title (Heading) <span style={{ color: '#dc2626' }}>*</span>
+          </label>
+          <span style={{ fontSize: '0.72rem', fontWeight: '800', color: wordCount >= 15 ? '#dc2626' : '#475569' }}>
+            {wordCount} / 15 words
+          </span>
+        </div>
+        <input
+          type="text"
+          disabled={isLocked}
+          value={wmoRequirementHeading}
+          onChange={(e) => setWmoRequirementHeading(limitToMaxWords(e.target.value, 15))}
+          placeholder="e.g. சீமான் பிரிவு, Operation Theater, Dialysis Unit..."
+          style={{
+            width: '100%',
+            padding: '0.5rem 0.7rem',
+            borderRadius: '7px',
+            border: '1.5px solid #ef4444',
+            fontWeight: '800',
+            fontSize: '0.86rem',
+            color: '#0f172a',
+            backgroundColor: isLocked ? '#f1f5f9' : '#ffffff',
+            boxSizing: 'border-box',
+          }}
+        />
+      </div>
+    );
+  };
 
   // Default Chief Pharmacist Declaration / Remarks for Indian Preparation (Indent Verification)
   const DEFAULT_CP_TNMS_DECLARATION =
@@ -4376,6 +4485,11 @@ export default function ETenderSystemPage() {
     const attachedFileName = isCustom
       ? (customTender.uploadedFileName || '')
       : (wmoUploadedFile?.name || '');
+    const headingText = String(
+      isCustom
+        ? (customTender.requirementTitle || customTender.headingTitle || customTender.documents?.requirementTitle || '')
+        : wmoRequirementHeading
+    ).trim();
 
     const htmlContent = `<!DOCTYPE html>
 <html lang="ta">
@@ -4562,6 +4676,11 @@ export default function ETenderSystemPage() {
         <span>${quotationDateHeader}</span>
       </div>
     </div>
+
+    ${headingText ? `<div class="subject" style="background:#fef2f2; border-color:#fca5a5;">
+      <span class="subject-label" style="color:#991b1b;">தலைப்பு / Heading :</span>
+      <span style="color:#0f172a;">${headingText}</span>
+    </div>` : ''}
 
     <div class="subject">
       <span class="subject-label">பொருள் :</span>
@@ -4973,6 +5092,28 @@ export default function ETenderSystemPage() {
       };
     })();
 
+    const indentHeadingText = String(
+      customTender?.requirementTitle || customTender?.headingTitle || customTender?.documents?.requirementTitle || wmoRequirementHeading || ''
+    ).trim();
+
+    const enrichedReqItems = activeItems.map((it) => {
+      const liveMatch = resolveLatestApprovedPriceEntry(it, approvedRateMasterList);
+      const qty = Number(it.requiredQty ?? it.itemQty ?? it.qty ?? 1) || 0;
+      const rate = liveMatch && Number(liveMatch.approvedRate) > 0
+        ? Number(liveMatch.approvedRate)
+        : Number(it.approvedRate ?? it.lowestRate ?? it.tnmscRate ?? 0);
+      const spec = String(it.specification || '').trim().slice(0, 20);
+      return {
+        ...it,
+        qty,
+        rate,
+        spec,
+        lineTotal: qty * rate,
+      };
+    });
+    const grandEstimatedTotal = enrichedReqItems.reduce((s, x) => s + x.lineTotal, 0);
+    const totalInWords = amountToIndianWords(Math.round(grandEstimatedTotal));
+
     const buildWardRequisitionPageBoxHtml = () => {
       const cleanRNo = String(indentRefHeader || '').replace(/^R\.?\s*No\.?[:.\s]*/i, '').trim() || indentRefHeader;
       const wardRefDetails = `${cleanRNo} (${currentAutoQuarterKey} – ${getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)})`;
@@ -4983,84 +5124,97 @@ export default function ETenderSystemPage() {
       const resolvedToLine2 = resolvedIndentToLines.line2;
       const resolvedToLine3 = resolvedIndentToLines.line3;
       return `
-  <div class="page-box" style="border:2.5px solid #1d4ed8; padding:22px 26px;">
+  <div class="page-box req-landscape-box" style="border:2.5px solid #1d4ed8; padding:22px 26px;">
     <div style="text-align:center; padding-bottom:12px; border-bottom:3px solid #1d4ed8;">
       <div style="display:inline-block; background:#0b235a; color:#ffffff; padding:6px 26px; border-radius:999px; font-size:17px; font-weight:900; letter-spacing:0.03em;">
         GOVERNMENT HOSPITAL, VIRUDHACHALAM.
       </div>
     </div>
 
-    <div style="display:flex; justify-content:space-between; align-items:center; border:1.5px solid #60a5fa; border-radius:10px; background:#f8fafc; padding:8px 14px; margin:14px 0; font-size:14.5px; font-weight:900;">
+    <div style="display:flex; justify-content:space-between; align-items:center; border:1.5px solid #60a5fa; border-radius:10px; background:#f8fafc; padding:8px 14px; margin:12px 0; font-size:14.5px; font-weight:900;">
       <span>R.No.: <span style="color:#b91c1c;">${escHtml(cleanRNo)}</span></span>
       <span>Date: <span style="color:#b91c1c;">${escHtml(displayDateSlash)}</span></span>
     </div>
 
-    <div style="margin-bottom:12px;">
-      <div style="display:inline-block; background:#0b235a; color:#ffffff; padding:3px 20px; border-radius:8px 8px 0 0; font-size:14px; font-weight:900;">From :</div>
-      <div style="background:#eff6ff; border:1.5px solid #93c5fd; border-radius:0 10px 10px 10px; padding:12px 16px; font-size:14.5px; font-weight:800; color:#0f172a; line-height:1.75;">
-        <div>${escHtml(resolvedFromLine1)}</div>
-        <div>${escHtml(resolvedFromLine2)}</div>
-        <div>${escHtml(resolvedFromLine3)}</div>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:12px;">
+      <div>
+        <div style="display:inline-block; background:#0b235a; color:#ffffff; padding:3px 20px; border-radius:8px 8px 0 0; font-size:13.5px; font-weight:900;">From :</div>
+        <div style="background:#eff6ff; border:1.5px solid #93c5fd; border-radius:0 10px 10px 10px; padding:10px 14px; font-size:14px; font-weight:800; color:#0f172a; line-height:1.6;">
+          <div>${escHtml(resolvedFromLine1)}</div>
+          <div>${escHtml(resolvedFromLine2)}</div>
+          <div>${escHtml(resolvedFromLine3)}</div>
+        </div>
+      </div>
+      <div>
+        <div style="display:inline-block; background:#4c1d95; color:#ffffff; padding:3px 20px; border-radius:8px 8px 0 0; font-size:13.5px; font-weight:900;">To :</div>
+        <div style="background:#f5f3ff; border:1.5px solid #c4b5fd; border-radius:0 10px 10px 10px; padding:10px 14px; font-size:14px; font-weight:800; color:#0f172a; line-height:1.6;">
+          <div>${escHtml(resolvedToLine1)}</div>
+          <div>${escHtml(resolvedToLine2)}</div>
+          <div>${escHtml(resolvedToLine3)}</div>
+        </div>
       </div>
     </div>
 
-    <div style="margin-bottom:14px;">
-      <div style="display:inline-block; background:#4c1d95; color:#ffffff; padding:3px 20px; border-radius:8px 8px 0 0; font-size:14px; font-weight:900;">To :</div>
-      <div style="background:#f5f3ff; border:1.5px solid #c4b5fd; border-radius:0 10px 10px 10px; padding:10px 16px; font-size:14.5px; font-weight:800; color:#0f172a; line-height:1.6;">
-        <div>${escHtml(resolvedToLine1)}</div>
-        <div>${escHtml(resolvedToLine2)}</div>
-        <div>${escHtml(resolvedToLine3)}</div>
-      </div>
-    </div>
+    ${indentHeadingText ? `<div style="background:#fef2f2; border:1.5px solid #fca5a5; border-radius:8px; padding:7px 14px; margin-bottom:8px; font-size:14.5px; font-weight:900; color:#0f172a;">
+      <span style="color:#991b1b; margin-right:10px;">தலைப்பு / Heading :</span> ${escHtml(indentHeadingText)}
+    </div>` : ''}
 
     <div style="background:#fee2e2; border-radius:8px; padding:7px 14px; margin-bottom:8px; font-size:14.5px; font-weight:900; color:#0f172a;">
       <span style="color:#991b1b; margin-right:10px;">Sub :</span> Requisition of Medicines / Materials for Ward Use – Reg.
     </div>
-    <div style="background:#dcfce7; border-radius:8px; padding:7px 14px; margin-bottom:14px; font-size:14px; font-weight:800; color:#0f172a;">
+    <div style="background:#dcfce7; border-radius:8px; padding:7px 14px; margin-bottom:12px; font-size:14px; font-weight:800; color:#0f172a;">
       <span style="color:#166534; margin-right:10px;">Ref :</span> ${escHtml(wardRefDetails)}
     </div>
 
-    <p style="text-indent:38px; font-size:14.5px; line-height:1.65; color:#0f172a; margin:0 0 14px 0; text-align:left;">
+    <p style="text-indent:38px; font-size:14px; line-height:1.6; color:#0f172a; margin:0 0 12px 0; text-align:left;">
       With reference to the above, I hereby submit the following requirements of medicines / materials for the use of the ward. I request that the necessary approval and arrangements may kindly be made for the procurement of the following items.
     </p>
 
     <table class="items-table">
       <thead>
         <tr>
-          <th style="width:52px; text-align:center; background:#0b3b8c; color:#ffffff;">Sl.No.</th>
-          <th style="width:125px; text-align:center; background:#0b3b8c; color:#ffffff;">Drug Code No. /<br/>Item Code</th>
-          <th style="text-align:center; background:#0b3b8c; color:#ffffff;">Item Name</th>
+          <th style="width:46px; text-align:center; background:#0b3b8c; color:#ffffff;">Sl.No.</th>
+          <th style="width:92px; text-align:center; background:#0b3b8c; color:#ffffff;">Drug Code No.</th>
+          <th style="text-align:left; background:#0b3b8c; color:#ffffff;">Item Name</th>
+          <th style="width:140px; text-align:left; background:#0b3b8c; color:#ffffff;">Specification</th>
           <th style="width:68px; text-align:center; background:#0b3b8c; color:#ffffff;">Per Unit</th>
-          <th style="width:95px; text-align:center; background:#0b3b8c; color:#ffffff;">Required<br/>Quantity</th>
-          <th style="width:130px; text-align:center; background:#0b3b8c; color:#ffffff;">Remarks</th>
+          <th style="width:82px; text-align:center; background:#0b3b8c; color:#ffffff;">Required Qty</th>
+          <th style="width:98px; text-align:right; background:#0b3b8c; color:#ffffff;">Rate (₹)</th>
+          <th style="width:128px; text-align:right; background:#0b3b8c; color:#ffffff;">Total Value (₹)</th>
         </tr>
       </thead>
       <tbody>
-        ${activeItems
+        ${enrichedReqItems
           .map(
             (it, i) => `<tr>
           <td style="text-align:center; font-weight:800; background:#eff6ff;">${i + 1}</td>
           <td style="text-align:center; font-weight:800;">${escHtml(it.drugCode || it.itemCode || String(i + 1).padStart(4, '0'))}</td>
           <td style="text-align:left; font-weight:700;">${escHtml(it.itemName || '—')}</td>
+          <td style="text-align:left; font-weight:600;">${escHtml(it.spec)}</td>
           <td style="text-align:center; font-weight:700;">${escHtml(it.unit || 'No.')}</td>
-          <td style="text-align:center; font-weight:900; color:#b91c1c;">${Number(it.requiredQty ?? it.itemQty ?? it.qty ?? 1)}</td>
-          <td style="text-align:left; font-weight:600;">${escHtml(it.remarks || 'For ward use')}</td>
+          <td style="text-align:center; font-weight:900; color:#b91c1c;">${it.qty}</td>
+          <td style="text-align:right; font-weight:700;">₹${it.rate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+          <td style="text-align:right; font-weight:900; color:#0b235a;">₹${it.lineTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
         </tr>`
           )
           .join('')}
+        <tr style="background:#dbeafe;">
+          <td colspan="7" style="text-align:right; font-weight:900; color:#0b235a; font-size:14.5px; padding:8px 10px;">Total Estimated Value (₹) :</td>
+          <td style="text-align:right; font-weight:900; color:#0b235a; font-size:14.5px; padding:8px 10px;">₹${grandEstimatedTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+        </tr>
       </tbody>
     </table>
 
-    <div style="margin:16px 0 22px 0; display:flex; align-items:center; gap:0;">
-      <span style="background:#9d174d; color:#ffffff; padding:6px 18px; border-radius:999px 0 0 999px; font-size:14px; font-weight:900;">Total Number of Items :</span>
-      <span style="background:#fef3c7; color:#0b235a; border:1.5px solid #f59e0b; padding:5px 22px; border-radius:0 999px 999px 0; font-size:14.5px; font-weight:900;">${activeItems.length}</span>
+    <div style="margin:12px 0 18px 0; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; background:#fef3c7; border:1.5px solid #f59e0b; border-radius:8px; padding:8px 14px; font-size:13.5px; font-weight:900; color:#0b235a;">
+      <span>Total Items: ${enrichedReqItems.length} &nbsp;|&nbsp; Total Estimated Value: ₹${grandEstimatedTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+      <span>Amount in Words: Rupees ${escHtml(totalInWords)} Only</span>
     </div>
 
-    <div style="display:grid; grid-template-columns:1fr 1fr; border:1.8px dashed #1d4ed8; border-radius:10px; background:#f8fafc; min-height:125px;">
-      <div style="border-right:1.8px dashed #1d4ed8; padding:18px 20px; display:flex; align-items:center; font-size:15.5px; font-weight:900; color:#0b235a;">
+    <div style="display:grid; grid-template-columns:1fr 1fr; border:1.8px dashed #1d4ed8; border-radius:10px; background:#f8fafc; min-height:110px;">
+      <div style="border-right:1.8px dashed #1d4ed8; padding:16px 20px; display:flex; align-items:center; font-size:15px; font-weight:900; color:#0b235a;">
         Chief Pharmacist
       </div>
-      <div style="padding:16px 20px; text-align:center; font-size:14.5px; font-weight:900; color:#0f172a; line-height:1.6;">
+      <div style="padding:14px 20px; text-align:center; font-size:14px; font-weight:900; color:#0f172a; line-height:1.55;">
         <div>${escHtml(resolvedFromLine1)}</div>
         <div>${escHtml(resolvedFromLine2)}</div>
         <div style="margin-top:2px;">${escHtml(resolvedFromLine3)}</div>
@@ -5078,15 +5232,19 @@ export default function ETenderSystemPage() {
       companyEmail: '',
       quotationRefNo: indentRefHeader,
       quotationPeriod: `${currentAutoQuarterKey} – ${getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)}`,
-      items: activeItems,
-      totalAmount: activeItems.reduce((s, it) => s + Number(it.approvedRate || 0) * Number(it.requiredQty || 1), 0),
+      items: enrichedReqItems,
+      totalAmount: grandEstimatedTotal,
       pageBoxHtml: wardRequisitionPageBoxHtml,
       printableHtml: `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <title>Ward Requisition Letter - ${escHtml(indentRefHeader)}</title>
-  <style>${letterCssStyles}</style>
+  <style>${letterCssStyles}
+    @page { size: A4 landscape; margin: 10mm; }
+    .req-landscape-box { width: 1040px; min-height: 700px; }
+    .action-bar { width: 1040px; }
+  </style>
 </head>
 <body>
   <div class="action-bar">
@@ -10809,6 +10967,8 @@ export default function ETenderSystemPage() {
       fullWardName: resolveFullWardName(effectiveWardVal),
       wardName: resolveFullWardName(effectiveWardVal),
       doctorName: effectiveDoctor,
+      requirementTitle: wmoRequirementHeading.trim(),
+      headingTitle: wmoRequirementHeading.trim(),
       uploadedFileName: wmoUploadedFile?.name || '',
       uploadedFileData: wmoUploadedFile?.dataUrl || '',
       forwardedToPharmacist: false,
@@ -11043,6 +11203,8 @@ export default function ETenderSystemPage() {
       fullWardName: resolvedFullWardForFwd,
       wardName: resolvedFullWardForFwd,
       doctorName: effectiveDoctor,
+      requirementTitle: wmoRequirementHeading.trim(),
+      headingTitle: wmoRequirementHeading.trim(),
       uploadedFileName: wmoUploadedFile?.name || existingRecord?.uploadedFileName || '',
       uploadedFileData: wmoUploadedFile?.dataUrl || existingRecord?.uploadedFileData || '',
       items: finalItemsToPersist,
@@ -17326,6 +17488,7 @@ export default function ETenderSystemPage() {
                             fullLine: rec.originalRefNo || cleanRef,
                           });
                           setIndentCartItems(Array.isArray(rec.items) ? rec.items : []);
+                          setWmoRequirementHeading(rec.requirementTitle || rec.headingTitle || rec.documents?.requirementTitle || '');
                           showCenterNotice(
                             `Loaded Indent "${cleanRef}" (${(rec.items || []).length} item(s)).`,
                             'info',
@@ -17362,7 +17525,8 @@ export default function ETenderSystemPage() {
                     <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.05rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                       {/* Clean Compact Category + Red "+ Add New Item" Button + Download Indent / Requirement Letter Strip */}
                       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
-                        <div style={{ flex: '1 1 360px' }}>{renderWmoCategoryTitleSelector({ isLocked: indentFormLocked })}</div>
+                        <div style={{ flex: '1 1 320px' }}>{renderWmoCategoryTitleSelector({ isLocked: indentFormLocked })}</div>
+                        <div style={{ flex: '1 1 320px' }}>{renderRequirementHeadingInput({ isLocked: indentFormLocked })}</div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
                           <div
                             style={{
@@ -18043,6 +18207,7 @@ export default function ETenderSystemPage() {
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '50px' }}>Sl.No</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '115px', backgroundColor: '#f3e8ff', color: '#4c1d95' }}>Drug Code No.</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Item Name</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '150px', textAlign: 'left', backgroundColor: '#eef2ff', color: '#3730a3' }}>Specification (20)</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '95px', backgroundColor: '#fef9c3', color: '#713f12' }}>Per Unit <span style={{ color: '#dc2626' }}>*</span></th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '135px' }}>Approved Rate (₹)</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '125px' }}>Required Qty *</th>
@@ -18055,7 +18220,7 @@ export default function ETenderSystemPage() {
                             <tbody>
                               {indentCartItems.length === 0 ? (
                                 <tr>
-                                  <td colSpan={10} style={{ padding: '1.25rem', textAlign: 'center', color: '#64748b', fontWeight: '700', backgroundColor: '#f8fafc' }}>
+                                  <td colSpan={11} style={{ padding: '1.25rem', textAlign: 'center', color: '#64748b', fontWeight: '700', backgroundColor: '#f8fafc' }}>
                                     Selected Items for Requisition பட்டியல் காலியாக உள்ளது (Blank Page). புதிய கோரிக்கைக்கு மேலே உள்ள Drug Code No. தேர்வு செய்யவும் அல்லது Approved Rate List-லிருந்து &quot;+ Add&quot; அழுத்திப் பொருட்களைச் சேர்க்கவும்.
                                   </td>
                                 </tr>
@@ -18081,6 +18246,19 @@ export default function ETenderSystemPage() {
                                       ) : (
                                         cItem.itemName
                                       )}
+                                    </td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', backgroundColor: '#eef2ff', verticalAlign: 'middle' }}>
+                                      <input
+                                        type="text"
+                                        maxLength={20}
+                                        placeholder="Max 20 chars..."
+                                        value={cItem.specification || ''}
+                                        onChange={(e) => {
+                                          const v = e.target.value.slice(0, 20);
+                                          setIndentCartItems((prev) => prev.map((p, i) => (i === idx ? { ...p, specification: v } : p)));
+                                        }}
+                                        style={{ width: '100%', padding: '4px 6px', borderRadius: '4px', border: '1px solid #a5b4fc', fontWeight: '600', fontSize: '0.8rem', boxSizing: 'border-box' }}
+                                      />
                                     </td>
                                     <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', verticalAlign: 'middle' }}>
                                       {cItem.isManualNewItem ? (
@@ -18264,6 +18442,8 @@ export default function ETenderSystemPage() {
                             sentByName: resolvedSenderName,
                             requirementDate: dateStr.replace(/-/g, '/'),
                             category: effectiveIndentCategory,
+                            requirementTitle: wmoRequirementHeading.trim(),
+                            headingTitle: wmoRequirementHeading.trim(),
                             status: isForward ? 'PENDING_PHARMACIST' : 'WARD_PENDING',
                             workflowStatus: isForward ? 'PHARMACIST_PENDING' : 'WARD_PENDING',
                             requisitionWorkflowStatus: isForward ? 'FORWARDED' : isLock ? 'LOCKED' : 'DRAFT',
@@ -18302,6 +18482,7 @@ export default function ETenderSystemPage() {
                               lowestRate: Number(it.approvedRate || 0),
                               approvedCompany: it.approvedCompany,
                               lowestCompany: it.approvedCompany,
+                              specification: String(it.specification || '').trim().slice(0, 20),
                               remarks: it.remarks || '',
                             })),
                             quotations: [],
@@ -18774,6 +18955,7 @@ export default function ETenderSystemPage() {
                       }}
                     >
                       <div>{renderWmoCategoryTitleSelector({ isLocked: wmoFormLocked })}</div>
+                      <div>{renderRequirementHeadingInput({ isLocked: wmoFormLocked })}</div>
 
                       {/* Excel Bulk Upload Method – Quotation Entry */}
                       <div
@@ -20551,12 +20733,27 @@ export default function ETenderSystemPage() {
 
                   {/* Separate Window #3: Registered Requirement Reference Number List Window */}
                   {wmoActiveWindow === 'REGISTERED_REFS' && (() => {
-                    const filteredRegisteredRequisitions = allNonDeletedTenders.filter((tItem) => {
-                      const isInd = isIndentRecord(tItem);
-                      if (wmoReqListFilter === 'QUOTATION') return !isInd;
-                      if (wmoReqListFilter === 'INDENT') return isInd;
-                      return true;
-                    });
+                    const headingSearchNorm = wmoReqHeadingSearch.trim().toLowerCase();
+                    const filteredRegisteredRequisitions = allNonDeletedTenders
+                      .filter((tItem) => {
+                        const isInd = isIndentRecord(tItem);
+                        if (wmoReqListFilter === 'QUOTATION' && isInd) return false;
+                        if (wmoReqListFilter === 'INDENT' && !isInd) return false;
+                        if (headingSearchNorm) {
+                          const hTxt = String(tItem.requirementTitle || tItem.headingTitle || tItem.documents?.requirementTitle || '').toLowerCase();
+                          const rTxt = String(tItem.originalRefNo || tItem.tenderFileNo || '').toLowerCase();
+                          const wTxt = String(tItem.fullWardName || tItem.wardName || '').toLowerCase();
+                          if (!hTxt.includes(headingSearchNorm) && !rTxt.includes(headingSearchNorm) && !wTxt.includes(headingSearchNorm)) {
+                            return false;
+                          }
+                        }
+                        return true;
+                      })
+                      .sort((a, b) => {
+                        const dateDiff = parseDateSortTimestamp(b) - parseDateSortTimestamp(a);
+                        if (dateDiff !== 0) return dateDiff;
+                        return String(b.id || '').localeCompare(String(a.id || ''));
+                      });
                     const countQuotation = allNonDeletedTenders.filter((t) => !isIndentRecord(t)).length;
                     const countIndent = allNonDeletedTenders.filter((t) => isIndentRecord(t)).length;
 
@@ -20680,8 +20877,22 @@ export default function ETenderSystemPage() {
                             </div>
                           </div>
 
-                          {/* Filter Options: All, Quotation, Indent */}
+                          {/* Filter Options: Heading Search + All, Quotation, Indent */}
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                            <input
+                              type="text"
+                              value={wmoReqHeadingSearch}
+                              onChange={(e) => setWmoReqHeadingSearch(e.target.value)}
+                              placeholder="🔍 Search Heading / Ref. No..."
+                              style={{
+                                padding: '5px 10px',
+                                borderRadius: '8px',
+                                border: '1.5px solid #93c5fd',
+                                fontSize: '0.78rem',
+                                fontWeight: '700',
+                                minWidth: '210px',
+                              }}
+                            />
                             <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#334155' }}>Filter:</span>
                             {[
                               { key: 'ALL', label: `All (${allNonDeletedTenders.length})` },
@@ -20718,9 +20929,10 @@ export default function ETenderSystemPage() {
                               <tr style={{ backgroundColor: '#0b3558', color: '#ffffff', textAlign: 'left' }}>
                                 <th style={{ padding: '8px 10px', border: '1px solid #334155', width: '55px', textAlign: 'center' }}>Sl. No.</th>
                                 <th style={{ padding: '8px 10px', border: '1px solid #334155' }}>Reference Number (Click for PDF)</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Date</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'left' }}>Heading / Title</th>
                                 <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Type</th>
                                 <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Ward Name</th>
-                                <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Date</th>
                                 <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>No. of Items</th>
                                 <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Status</th>
                                 <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center', width: '310px' }}>PDF Letter &amp; Actions</th>
@@ -20729,7 +20941,7 @@ export default function ETenderSystemPage() {
                             <tbody>
                               {filteredRegisteredRequisitions.length === 0 ? (
                                 <tr>
-                                  <td colSpan={8} style={{ padding: '1rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
+                                  <td colSpan={9} style={{ padding: '1rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
                                     No {wmoReqListFilter === 'QUOTATION' ? 'Quotation' : wmoReqListFilter === 'INDENT' ? 'Indent' : ''} records found.
                                   </td>
                                 </tr>
@@ -20775,6 +20987,12 @@ export default function ETenderSystemPage() {
                                             <FileText size={14} color="#15803d" /> {refText}
                                           </span>
                                         </td>
+                                        <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                          {dateFormatted}
+                                        </td>
+                                        <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'left', fontWeight: '800', color: '#991b1b' }}>
+                                          {tItem.requirementTitle || tItem.headingTitle || tItem.documents?.requirementTitle || '—'}
+                                        </td>
                                         <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
                                           <span
                                             style={{
@@ -20793,9 +21011,6 @@ export default function ETenderSystemPage() {
                                         </td>
                                         <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap' }}>
                                           {wardFullDisplay}
-                                        </td>
-                                        <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap' }}>
-                                          {dateFormatted}
                                         </td>
                                         <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a' }}>
                                           {itemsCountVal}
