@@ -14061,25 +14061,6 @@ export default function ETenderSystemPage() {
                   boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
                 }}
               />
-              <div
-                title="Hospital Medical Seal"
-                style={{
-                  width: '50px',
-                  height: '50px',
-                  borderRadius: '50%',
-                  border: '2px solid #ffffff',
-                  backgroundColor: '#ffffff',
-                  color: '#dc2626',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: '1.55rem',
-                  fontWeight: '900',
-                  boxShadow: '0 2px 8px rgba(0,0,0,0.22)',
-                }}
-              >
-                ✚
-              </div>
             </div>
           </div>
 
