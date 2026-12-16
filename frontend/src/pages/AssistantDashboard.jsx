@@ -1346,6 +1346,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [docUploadError, setDocUploadError] = useState('');
   const [isSavingInitialBatch, setIsSavingInitialBatch] = useState(false);
   const [batchStep1SuccessModal, setBatchStep1SuccessModal] = useState(null);
+  const [paidAllError, setPaidAllError] = useState('');
   const [showBulkPaymentModal, setShowBulkPaymentModal] = useState(false);
 
   // Pending Bills List — Edit Invoice Date (Month & Day only, Year locked) & Invoice Amount Modal State
@@ -6952,6 +6953,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       return;
     }
 
+    setPaidAllError('');
     setIsForwardingBulk(true);
     const todayIso = new Date().toISOString().slice(0, 10);
     const paidDateFormatted = new Date().toLocaleDateString('en-IN');
@@ -6961,25 +6963,39 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const idSetStr = new Set(billIds.map(String));
 
     try {
+      let dbSyncOk = false;
+      const fetchPaidWithTimeout = async (url, opts, ms = 12000) => {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), ms);
+        try {
+          return await fetch(url, { ...opts, signal: ctrl.signal });
+        } finally {
+          clearTimeout(t);
+        }
+      };
+
       // 0. Direct PostgreSQL PAID_ALL transition (never deletes database records)
-      await fetch('/api/bills-workflow-sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'PAID_ALL',
-          sourceAssistant: asstEndpoint,
-          ids: billIds,
-          regNos: billRegs,
-          batchNo: batch.batchNo,
-          paymentMode: payMode,
-          paidDate: batch.operatingDate || todayIso,
-          paymentRef: refToken
-        })
-      }).catch(() => {});
+      try {
+        const syncRes = await fetchPaidWithTimeout('/api/bills-workflow-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'PAID_ALL',
+            sourceAssistant: asstEndpoint,
+            ids: billIds,
+            regNos: billRegs,
+            batchNo: batch.batchNo,
+            paymentMode: payMode,
+            paidDate: batch.operatingDate || todayIso,
+            paymentRef: refToken
+          })
+        });
+        if (syncRes.ok) dbSyncOk = true;
+      } catch (e) {}
 
       // 1. Update assistant SQL table (A1 or A4) + sync PaidBill on backend
       try {
-        await fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-update-payment`, {
+        const bulkRes = await fetchPaidWithTimeout(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-update-payment`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -6991,15 +7007,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             paymentChequeTokenNo: refToken
           })
         });
+        if (bulkRes.ok) dbSyncOk = true;
       } catch (e) {
         console.warn('bulk-update-payment fallback:', e);
       }
 
       // 2. Mark PAID_CLOSED on master workflow endpoint
       if (batchBills.length > 0) {
-        await Promise.allSettled(
+        const fwdResults = await Promise.allSettled(
           batchBills.map(b =>
-            fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+            fetchPaidWithTimeout(`${API_BASE_URL}/api/bills/workflow/forward`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -7017,6 +7034,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             })
           )
         );
+        if (fwdResults.some(r => r.status === 'fulfilled' && r.value?.ok)) {
+          dbSyncOk = true;
+        }
+      }
+
+      if (!dbSyncOk) {
+        throw new Error(`Database update failed or timed out. ${billCount} pending bill(s) in Batch "${batchLabel}" were not updated.`);
       }
 
       const paidBillsSnapshot = batchBills.map(b => ({
@@ -7093,15 +7117,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         bc.postMessage({ type: 'BATCH_PAID_ALL_COMPLETED', assistant: asstEndpoint, batchNo: batch.batchNo });
       } catch (e) {}
 
+      // Automatically close Batch Finalisation Modal after successful Paid All
+      setShowBatchSummaryModal(false);
+
       setSuccessModal({
         isOpen: true,
-        title: 'Task Completed Successfully',
-        message: 'The selected bill(s) have been updated.'
+        title: 'PAYMENT COMPLETED',
+        message: `All Bills Successfully Updated (${billCount} bills in Batch ${batchLabel}).`
       });
       await fetchBills(true);
     } catch (err) {
       console.error('Paid All error:', err);
-      alert(`Failed to complete Paid All for "${batchLabel}": ${err?.message || 'Error'}`);
+      const errDetail = `${err?.message || 'Payment update error'} — Pending Bills (${billCount}): ${billRegs.slice(0, 5).join(', ')}${billRegs.length > 5 ? '...' : ''}`;
+      setPaidAllError(errDetail);
     } finally {
       setIsForwardingBulk(false);
     }
@@ -13989,6 +14017,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     : 'Click PAID ALL below after downloading Proceedings to mark all bills in this batch as Paid & Completed (இறுதி முடிவு).'}
                 </div>
 
+                {paidAllError && (
+                  <div style={{ backgroundColor: '#fee2e2', border: '1.5px solid #dc2626', color: '#991b1b', borderRadius: '0.45rem', padding: '0.6rem 0.85rem', marginBottom: '0.75rem', fontSize: '0.82rem', fontWeight: '800', textAlign: 'left' }}>
+                    {paidAllError}
+                  </div>
+                )}
+
                 <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
                   {!(generatedBatchInfo.isPaidAll || generatedBatchInfo.isCompleted) ? (
                     <button
@@ -13996,14 +14030,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       onClick={() => handlePaidAllBatch(generatedBatchInfo)}
                       disabled={isForwardingBulk}
                       style={{
-                        flex: 2,
-                        padding: '0.8rem 1.25rem',
-                        backgroundColor: '#16a34a',
+                        flex: 1,
+                        padding: '0.85rem 1.25rem',
+                        backgroundColor: isForwardingBulk ? '#94a3b8' : '#16a34a',
                         color: 'white',
                         border: 'none',
                         borderRadius: '0.45rem',
                         fontWeight: '900',
-                        fontSize: '0.95rem',
+                        fontSize: '0.96rem',
                         cursor: isForwardingBulk ? 'not-allowed' : 'pointer',
                         display: 'flex',
                         alignItems: 'center',
@@ -14022,7 +14056,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         setActiveTab('paid');
                       }}
                       style={{
-                        flex: 2,
+                        flex: 1,
                         padding: '0.8rem 1.25rem',
                         backgroundColor: '#0284c7',
                         color: '#FFFFFF',
@@ -14036,23 +14070,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       ✅ VIEW COMPLETED / PAID BILLS
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setShowBatchSummaryModal(false)}
-                    style={{
-                      flex: 1,
-                      padding: '0.75rem 1.35rem',
-                      backgroundColor: '#334155',
-                      color: '#FFFFFF',
-                      border: 'none',
-                      borderRadius: '0.45rem',
-                      fontWeight: '900',
-                      fontSize: '0.95rem',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    CLOSE
-                  </button>
                 </div>
               </div>
             </div>
