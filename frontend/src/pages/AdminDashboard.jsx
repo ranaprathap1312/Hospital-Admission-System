@@ -1733,6 +1733,7 @@ const AdminDashboard = ({ initialTab }) => {
   };
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [admissionSuccessModal, setAdmissionSuccessModal] = useState(null);
   const [viewMode, setViewMode] = useState('FORM'); // 'FORM', 'SUCCESS', 'PRINT'
   const [isSidebarOpen, setIsSidebarOpen] = useState(window.innerWidth > 1024);
   const [activeTab, setActiveTab] = useState(defaultInitialTab); // 'ADMISSION', 'RECORDS'
@@ -5351,11 +5352,13 @@ const isPatientActive = (p) => {
         return;
       }
 
-      // Resolve authoritative IP Number in auto-generation mode and validate 1–17035 block
+      // Resolve authoritative IP Number in auto-generation mode with fast 2s timeout so submit never hangs
       let resolvedPatientId = manualPatientId ? formData.patientId : predictedNextId;
       if (!manualPatientId && !isReadmissionMode) {
+        const nextCtrl = new AbortController();
+        const nextTimer = setTimeout(() => nextCtrl.abort(), 2000);
         try {
-          const nextRes = await fetch(`${API_BASE_URL}/api/patients/next-id`);
+          const nextRes = await fetch(`${API_BASE_URL}/api/patients/next-id`, { signal: nextCtrl.signal });
           if (nextRes.ok) {
             const liveNextText = (await nextRes.text()).trim();
             const liveParsed = parsePatientId(liveNextText);
@@ -5365,7 +5368,11 @@ const isPatientActive = (p) => {
               registerMaxIpSequence(liveParsed.seq - 1, false, true);
             }
           }
-        } catch (e) {}
+        } catch (e) {
+          // Use predictedNextId fallback if next-id endpoint is slow or unreachable
+        } finally {
+          clearTimeout(nextTimer);
+        }
       }
 
       const candidateIp = resolvedPatientId;
@@ -5421,13 +5428,23 @@ const isPatientActive = (p) => {
         authHeaders['Authorization'] = `Bearer ${token}`;
       }
 
+      const fetchWithAbort = async (url, opts, timeoutMs = 15000) => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+          return await fetch(url, { ...opts, signal: ctrl.signal });
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+
       if (isReadmissionMode) {
         // 1. Reactivate the patient first via bulk-undo-discharge (safely auto-discovers table)
-        const undoRes = await fetch(`${API_BASE_URL}/api/patients/bulk-undo-discharge`, {
+        const undoRes = await fetchWithAbort(`${API_BASE_URL}/api/patients/bulk-undo-discharge`, {
           method: 'POST',
           headers: authHeaders,
           body: JSON.stringify({ patientIds: [payload.patientId] })
-        });
+        }, 15000);
         
         if (!undoRes.ok) {
           throw new Error("Re-admission reactivation failed. / மறு அனுமதி செயல்படுத்தல் தோல்வியடைந்தது.");
@@ -5439,23 +5456,22 @@ const isPatientActive = (p) => {
         }
 
         // 2. Perform PUT request to save any modifications (especially Admission Date & Time, Ward, etc.)
-        response = await fetch(`${API_BASE_URL}/api/patients/id/${payload.patientId}`, {
+        response = await fetchWithAbort(`${API_BASE_URL}/api/patients/id/${payload.patientId}`, {
           method: 'PUT',
           headers: authHeaders,
           body: JSON.stringify(payload)
-        });
+        }, 15000);
       } else {
         // Standard New Admission
-        response = await fetch(`${API_BASE_URL}/api/patients/admit`, {
+        response = await fetchWithAbort(`${API_BASE_URL}/api/patients/admit`, {
           method: 'POST',
           headers: authHeaders,
           body: JSON.stringify(payload)
-        });
+        }, 15000);
       }
 
       if (response.ok) {
         const savedPatient = await response.json();
-        setIsSubmitting(false);
         setSubmittedData(savedPatient);
         const admittedIpSeq = parsePatientId(savedPatient?.patientId || payload?.patientId).seq;
         if (admittedIpSeq >= 17036) {
@@ -5464,33 +5480,39 @@ const isPatientActive = (p) => {
         fetchNextId();
         syncDynamicIpRanges(false);
         const shouldPrintNow = !isReadmissionMode || printImmediatelyRef.current || printImmediately;
-        if (shouldPrintNow) {
-          setViewMode('PRINT');
-          setTimeout(() => {
-            handlePrint();
-            printImmediatelyRef.current = false;
-            setPrintImmediately(false);
-          }, 450);
-        } else {
-          setViewMode('SUCCESS');
-        }
+        const admDateRaw = savedPatient?.admissionDate || payload.admissionDate || '';
+        const admDateDisplay = /^\d{4}-\d{2}-\d{2}/.test(String(admDateRaw))
+          ? `${String(admDateRaw).slice(8, 10)}-${String(admDateRaw).slice(5, 7)}-${String(admDateRaw).slice(0, 4)}`
+          : admDateRaw;
+        setAdmissionSuccessModal({
+          patientId: savedPatient?.patientId || payload.patientId || '—',
+          patientName: savedPatient?.patientName || payload.patientName || '—',
+          admissionDateTime: `${admDateDisplay} ${savedPatient?.admissionTime || payload.admissionTime || ''}`.trim(),
+          wardName: savedPatient?.wardName || payload.wardName || '—',
+          shouldPrint: shouldPrintNow
+        });
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else {
-        setIsSubmitting(false);
         let errMsg = 'Failed to admit patient. Make sure Aadhar number is unique and all data is correct.';
         try {
           const errData = await response.json();
-          errMsg = errData.error || errMsg;
+          errMsg = errData.error || errData.message || errMsg;
         } catch(e) {}
         setError(errMsg);
         window.scrollTo({ top: 0, behavior: 'smooth' });
         alert("Failed to admit patient! " + errMsg);
       }
     } catch (err) {
-      setIsSubmitting(false);
-      setError('Could not connect to the server. Is the backend running?');
+      const isTimeout = err?.name === 'AbortError';
+      const msg = isTimeout
+        ? 'Database server took too long to respond (timeout). Please check connection and try again.'
+        : (err?.message || 'Could not connect to the server. Is the backend running?');
+      setError(msg);
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      alert("Save Failed: " + msg);
       console.error(err);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -13341,6 +13363,64 @@ const isPatientActive = (p) => {
           )}
         </div>
       </main>
+
+      {/* Centered Green Success Message Box (Shown ONLY after DB save succeeds) */}
+      {admissionSuccessModal && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(3px)', zIndex: 100999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', width: '100%', maxWidth: '470px', border: '3px solid #16a34a', boxShadow: '0 22px 55px rgba(0, 0, 0, 0.38)', overflow: 'hidden' }}>
+            <div style={{ backgroundColor: '#15803d', color: '#ffffff', padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px' }}>
+              <div style={{ width: '38px', height: '38px', borderRadius: '50%', backgroundColor: '#ffffff', color: '#15803d', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '900', fontSize: '1.35rem', flexShrink: 0 }}>
+                ✓
+              </div>
+              <div style={{ fontSize: '1.12rem', fontWeight: '900', letterSpacing: '0.4px', lineHeight: 1.25, textAlign: 'left' }}>
+                PATIENT ADMISSION<br />SAVED SUCCESSFULLY!
+              </div>
+            </div>
+
+            <div style={{ padding: '16px 22px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.96rem', color: '#0f172a', fontWeight: '800' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '8px' }}>
+                <span style={{ color: '#334155' }}>IP Number :</span>
+                <span style={{ color: '#1e3a8a', fontWeight: '900', fontFamily: 'monospace', fontSize: '1.05rem' }}>{admissionSuccessModal.patientId}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '8px' }}>
+                <span style={{ color: '#334155' }}>Patient Name :</span>
+                <span style={{ color: '#1e3a8a', fontWeight: '900' }}>{admissionSuccessModal.patientName}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '8px' }}>
+                <span style={{ color: '#334155' }}>Admission Date &amp; Time :</span>
+                <span style={{ color: '#1e3a8a', fontWeight: '900' }}>{admissionSuccessModal.admissionDateTime}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '4px' }}>
+                <span style={{ color: '#334155' }}>Ward Name :</span>
+                <span style={{ color: '#1e3a8a', fontWeight: '900' }}>{admissionSuccessModal.wardName}</span>
+              </div>
+            </div>
+
+            <div style={{ padding: '10px 22px 18px', display: 'flex', justifyContent: 'center' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  const shouldPrintAfter = admissionSuccessModal.shouldPrint;
+                  setAdmissionSuccessModal(null);
+                  if (shouldPrintAfter) {
+                    setViewMode('PRINT');
+                    setTimeout(() => {
+                      handlePrint();
+                      printImmediatelyRef.current = false;
+                      setPrintImmediately(false);
+                    }, 300);
+                  } else {
+                    setViewMode('SUCCESS');
+                  }
+                }}
+                style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '10px 44px', fontSize: '1rem', fontWeight: '900', cursor: 'pointer', boxShadow: '0 4px 12px rgba(21, 128, 61, 0.3)' }}
+              >
+                ✓ OK
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Edit Patient Modal */}
       {showEditModal && editingPatient && (
