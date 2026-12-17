@@ -269,6 +269,7 @@ const OldPatientDashboard = () => {
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
   const [viewRecord, setViewRecord] = useState(null);
+  const [selectedRecord, setSelectedRecord] = useState(null);
 
   const fetchSummary = useCallback(async () => {
     try {
@@ -580,6 +581,7 @@ const OldPatientDashboard = () => {
 
   const renderRecordsTable = () => {
     const isDischargeTab = activeNav === 'discharge';
+    const isSearchTab = activeNav === 'search';
     const combinedRefPreview = searchYear.trim() && searchIpNo.trim()
       ? `${searchYear.trim()}-${searchIpNo.trim()}`
       : '';
@@ -587,17 +589,32 @@ const OldPatientDashboard = () => {
     return (
     <div style={{ backgroundColor: '#ffffff', borderRadius: '0.75rem', border: '1px solid #cbd5e1', padding: '1rem', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', marginBottom: '0.9rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', flex: '1 1 520px' }}>
-          <input
-            type="text"
-            value={searchYear}
-            onChange={(e) => {
-              setSearchYear(e.target.value.replace(/\D/g, '').slice(0, 4));
-              setPage(0);
-            }}
-            placeholder="Year (2026)"
-            style={{ width: '105px', padding: '0.5rem 0.7rem', borderRadius: '0.5rem', border: '1.5px solid #0f172a', backgroundColor: '#0f172a', color: '#ffffff', fontSize: '0.86rem', fontWeight: 800, textAlign: 'center' }}
-          />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', flex: '1 1 560px' }}>
+          {['2025', '2026', ''].map((yrOpt) => {
+            const activeYr = searchYear === yrOpt;
+            return (
+              <button
+                key={yrOpt || 'ALL'}
+                type="button"
+                onClick={() => {
+                  setSearchYear(yrOpt);
+                  setPage(0);
+                }}
+                style={{
+                  padding: '0.48rem 0.85rem',
+                  borderRadius: '0.45rem',
+                  border: '1.5px solid #0f172a',
+                  backgroundColor: activeYr ? '#0f172a' : '#f8fafc',
+                  color: activeYr ? '#ffffff' : '#0f172a',
+                  fontSize: '0.82rem',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                {yrOpt || 'All Years'}
+              </button>
+            );
+          })}
           <input
             type="text"
             value={searchIpNo}
@@ -606,14 +623,14 @@ const OldPatientDashboard = () => {
               setPage(0);
             }}
             placeholder="IP Number (e.g. 2006)"
-            style={{ width: '155px', padding: '0.5rem 0.7rem', borderRadius: '0.5rem', border: '1.5px solid #1d4ed8', fontSize: '0.86rem', fontWeight: 800, color: '#0f172a' }}
+            style={{ width: '150px', padding: '0.5rem 0.7rem', borderRadius: '0.5rem', border: '1.5px solid #1d4ed8', fontSize: '0.86rem', fontWeight: 800, color: '#0f172a' }}
           />
           {combinedRefPreview && (
             <span style={{ backgroundColor: '#dbeafe', color: '#1e3a8a', border: '1px solid #93c5fd', borderRadius: '0.4rem', padding: '0.35rem 0.65rem', fontSize: '0.8rem', fontWeight: 900 }}>
               {combinedRefPreview}
             </span>
           )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flex: '1 1 220px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flex: '1 1 200px' }}>
             <Search size={18} color="#1d4ed8" />
             <input
               type="text"
@@ -622,10 +639,32 @@ const OldPatientDashboard = () => {
                 setSearchQuery(e.target.value);
                 setPage(0);
               }}
-              placeholder="Search Name, Mobile, Ward, Diagnosis (or 2026-2006)..."
+              placeholder="Search by IP No / Patient Name / Village..."
               style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '0.5rem', border: '1.5px solid #93c5fd', fontSize: '0.86rem', fontWeight: 600 }}
             />
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchYear('');
+              setSearchIpNo('');
+              setSearchQuery('');
+              setSelectedRecord(null);
+              setPage(0);
+            }}
+            style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '0.45rem', padding: '0.48rem 0.85rem', fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer' }}
+          >
+            Clear
+          </button>
+          {selectedRecord && (
+            <button
+              type="button"
+              onClick={() => setViewRecord(selectedRecord)}
+              style={{ backgroundColor: '#0f3b7a', color: '#ffffff', border: 'none', borderRadius: '0.45rem', padding: '0.48rem 0.85rem', fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+            >
+              <Eye size={14} /> Details
+            </button>
+          )}
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
           <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155' }}>
@@ -667,6 +706,22 @@ const OldPatientDashboard = () => {
                 <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>NON-MLC Number</th>
                 <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>View</th>
               </tr>
+            ) : isSearchTab ? (
+              <tr style={{ backgroundColor: '#0b2f5c', color: '#ffffff' }}>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Sl.No</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>IP Number</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Patient Name</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Admission Date</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Discharge Date</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Village Name</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>MLC / NON-MLC / DEATH</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Death No</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>MLC No</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>NON-MLC No</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>AR No</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Discharge Type</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Details</th>
+              </tr>
             ) : (
               <tr style={{ backgroundColor: '#0b2f5c', color: '#ffffff' }}>
                 <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Sl.No</th>
@@ -695,6 +750,22 @@ const OldPatientDashboard = () => {
                   No records found. Upload an Excel file from the &quot;Upload Excel&quot; section.
                 </td>
               </tr>
+            ) : isSearchTab ? (
+              <tr style={{ backgroundColor: '#0b2f5c', color: '#ffffff' }}>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Sl.No</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>IP Number</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Patient Name</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Admission Date</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Discharge Date</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Village Name</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>MLC / NON-MLC / DEATH</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Death No</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>MLC No</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>NON-MLC No</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>AR No</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Discharge Type</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Details</th>
+              </tr>
             ) : (
               records.map((r, i) => {
                 const admDate = resolveAdmissionDate(r);
@@ -709,6 +780,11 @@ const OldPatientDashboard = () => {
                 const disType = resolveField(r, r.dischargeStatus, ['Discharge Type', 'DISCHARGE', 'discharge_status']);
                 const caseSheetType = resolveField(r, r.caseType, ['Case Sheet Type', 'CASE SHEET', 'case_sheet_status']);
                 const recedDate = resolveCaseSheetReceivedDate(r);
+                const village = resolveField(r, r.villageName, ['Village', 'village_name']);
+                const arRaw = resolveField(r, r.accidentRegisterNumber, ['ARno', 'AR No', 'accident_register_number']);
+                const arDisplay = arRaw === '0' ? '—' : arRaw;
+                const isSelected = selectedRecord && selectedRecord.id === r.id;
+                const rowBg = isSelected ? '#fef08a' : (i % 2 === 0 ? '#ffffff' : '#f8fafc');
 
                 return isDischargeTab ? (
                   <tr key={r.id || i} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
@@ -728,6 +804,38 @@ const OldPatientDashboard = () => {
                       <button
                         type="button"
                         onClick={() => setViewRecord(r)}
+                        style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '0.35rem', padding: '0.28rem 0.6rem', fontSize: '0.74rem', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                      >
+                        <Eye size={13} /> Details
+                      </button>
+                    </td>
+                  </tr>
+                ) : isSearchTab ? (
+                  <tr
+                    key={r.id || i}
+                    onClick={() => setSelectedRecord(r)}
+                    style={{ backgroundColor: rowBg, cursor: 'pointer' }}
+                  >
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 700 }}>{page * 50 + i + 1}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 900, color: '#0f3b7a', whiteSpace: 'nowrap' }}>{ipWithYear}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#0f172a' }}>{resolvePatientName(r)}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 700, whiteSpace: 'nowrap' }}>{admDate}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 700, whiteSpace: 'nowrap' }}>{disDate}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{village}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>{resolveMlcBadge(statusInfo.finalStatus)}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 900, color: '#7f1d1d' }}>{statusInfo.deathNumber}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 900, color: '#b91c1c' }}>{statusInfo.mlcNumber}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 900, color: '#15803d' }}>{statusInfo.nonMlcNumber}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 700 }}>{arDisplay}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 700 }}>{disType}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedRecord(r);
+                          setViewRecord(r);
+                        }}
                         style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '0.35rem', padding: '0.28rem 0.6rem', fontSize: '0.74rem', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                       >
                         <Eye size={13} /> Details
@@ -800,7 +908,18 @@ const OldPatientDashboard = () => {
             <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#facc15' }}>Old Inpatient Record Management System</div>
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          {selectedRecord && (() => {
+            const selIp = resolveField(selectedRecord, selectedRecord.ipNumber, ['IP NO', 'inpatient_number', 'ipNumber']);
+            const isDis = String(selectedRecord.recordType || '').toUpperCase() === 'DISCHARGE';
+            const selYr = isDis ? '' : classifyIpYear(selIp, selectedRecord);
+            const selIpDisplay = selYr && selIp !== '—' && !selIp.includes(selYr) ? `${selYr}-${selIp}` : selIp;
+            return (
+              <div style={{ border: '1.5px solid #facc15', borderRadius: '999px', padding: '0.32rem 0.95rem', backgroundColor: '#0f294a', fontSize: '0.84rem', fontWeight: 900, color: '#ffffff' }}>
+                Selected IP : <span style={{ color: '#facc15' }}>{selIpDisplay} – {resolvePatientName(selectedRecord)}</span>
+              </div>
+            );
+          })()}
           <button
             type="button"
             onClick={() => navigate('/departments')}
