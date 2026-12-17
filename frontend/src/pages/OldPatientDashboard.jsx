@@ -241,6 +241,8 @@ const OldPatientDashboard = () => {
 
   // Bulk Excel Upload state (supports up to 30,000 rows in one time)
   const [uploadType, setUploadType] = useState('MASTER'); // 'MASTER' | 'DISCHARGE'
+  const [dischargeAutoAddYear, setDischargeAutoAddYear] = useState(false); // Default OFF for Discharge Records
+  const uploadCancelledRef = useRef(false);
   const [selectedFileName, setSelectedFileName] = useState('');
   const [parsedRows, setParsedRows] = useState([]);
   const [uploading, setUploading] = useState(false);
@@ -461,6 +463,7 @@ const OldPatientDashboard = () => {
 
   const handleStartBulkUpload = async () => {
     if (parsedRows.length === 0 || uploading) return;
+    uploadCancelledRef.current = false;
     setUploading(true);
     setUploadError('');
 
@@ -473,6 +476,11 @@ const OldPatientDashboard = () => {
     setUploadProgress({ percent: 0, total, processed: 0, saved: 0, failed: 0, status: 'UPLOADING' });
 
     for (let i = 0; i < total; i += chunkSize) {
+      if (uploadCancelledRef.current) {
+        setUploadProgress((prev) => ({ ...prev, status: 'CANCELLED' }));
+        setUploadError(`Upload cancelled by user (${saved.toLocaleString()} rows saved before cancel).`);
+        break;
+      }
       const chunk = parsedRows.slice(i, i + chunkSize);
       try {
         const res = await fetch(`${API_BASE_URL}/api/old-inpatients/bulk-upload`, {
@@ -480,6 +488,7 @@ const OldPatientDashboard = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             recordType: uploadType,
+            autoAddYear: uploadType === 'DISCHARGE' ? dischargeAutoAddYear : true,
             fileName: selectedFileName,
             rows: chunk,
           }),
@@ -636,16 +645,6 @@ const OldPatientDashboard = () => {
           >
             <Printer size={14} /> Print
           </button>
-          {isDischargeTab && (
-            <button
-              type="button"
-              disabled={deletingDischarge}
-              onClick={handleDeleteAllDischargeRecords}
-              style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '0.45rem', padding: '0.45rem 0.9rem', fontSize: '0.8rem', fontWeight: 800, cursor: deletingDischarge ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
-            >
-              {deletingDischarge ? 'Deleting...' : 'Delete All Discharge Records'}
-            </button>
-          )}
         </div>
       </div>
 
@@ -701,7 +700,10 @@ const OldPatientDashboard = () => {
                 const admDate = resolveAdmissionDate(r);
                 const disDate = resolveDischargeDate(r);
                 const ipVal = resolveField(r, r.ipNumber, ['IP NO', 'inpatient_number', 'ipNumber']);
-                const recYear = classifyIpYear(ipVal, r);
+                const isDischargeRow = isDischargeTab || String(r.recordType || '').toUpperCase() === 'DISCHARGE';
+                const recYear = isDischargeRow
+                  ? (r.ipYear && /^\d{4}$/.test(String(r.ipYear).trim()) ? String(r.ipYear).trim() : '')
+                  : classifyIpYear(ipVal, r);
                 const ipWithYear = recYear && ipVal !== '—' && !ipVal.includes(recYear) ? `${recYear} - ${ipVal}` : ipVal;
                 const statusInfo = resolveSingleStatusAndNumbers(r);
                 const disType = resolveField(r, r.dischargeStatus, ['Discharge Type', 'DISCHARGE', 'discharge_status']);
@@ -992,8 +994,21 @@ const OldPatientDashboard = () => {
                 </div>
               )}
 
-              {/* Start Bulk Upload Button */}
-              <div style={{ textAlign: 'center', marginBottom: '1.15rem' }}>
+              {uploadType === 'DISCHARGE' && (
+                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.85rem' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '0.45rem 0.9rem', fontSize: '0.82rem', fontWeight: 700, color: '#0f172a', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={dischargeAutoAddYear}
+                      onChange={(e) => setDischargeAutoAddYear(e.target.checked)}
+                    />
+                    <span>Optional: Auto-Add Year (2025 / 2026) to Discharge IP Number (Default: OFF)</span>
+                  </label>
+                </div>
+              )}
+
+              {/* Start Bulk Upload + Cancel (during upload only) */}
+              <div style={{ textAlign: 'center', marginBottom: '1.15rem', display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   disabled={parsedRows.length === 0 || uploading}
@@ -1016,6 +1031,27 @@ const OldPatientDashboard = () => {
                   <Upload size={18} />
                   <span>{uploading ? `Uploading (${uploadProgress.percent}%)...` : `Start Bulk Upload (${parsedRows.length.toLocaleString()} Rows)`}</span>
                 </button>
+                {uploading && (
+                  <button
+                    type="button"
+                    onClick={() => { uploadCancelledRef.current = true; }}
+                    style={{
+                      backgroundColor: '#dc2626',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '0.55rem',
+                      padding: '0.75rem 1.4rem',
+                      fontSize: '0.94rem',
+                      fontWeight: 900,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <XCircle size={18} /> Cancel Upload
+                  </button>
+                )}
               </div>
 
               {/* Upload Progress Panel */}
@@ -1131,8 +1167,11 @@ const OldPatientDashboard = () => {
       {viewRecord && (() => {
         const admDate = resolveAdmissionDate(viewRecord);
         const disDate = resolveDischargeDate(viewRecord);
-        const recYear = extractYearFromDate(admDate) || extractYearFromDate(disDate);
         const ipRaw = resolveField(viewRecord, viewRecord.ipNumber, ['IP NO', 'inpatient_number', 'ipNumber']);
+        const isDischargeRow = String(viewRecord.recordType || '').toUpperCase() === 'DISCHARGE';
+        const recYear = isDischargeRow
+          ? (viewRecord.ipYear && /^\d{4}$/.test(String(viewRecord.ipYear).trim()) ? String(viewRecord.ipYear).trim() : '')
+          : (extractYearFromDate(admDate) || extractYearFromDate(disDate));
         const ipFull = recYear && ipRaw !== '—' && !ipRaw.includes(recYear) ? `${recYear} - ${ipRaw}` : ipRaw;
         const statusInfo = resolveSingleStatusAndNumbers(viewRecord);
         const detailRows = [

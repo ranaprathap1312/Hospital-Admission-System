@@ -121,6 +121,7 @@ public class OldInpatientRecordController {
             recordType = "MASTER";
         }
         String fileName = truncate(String.valueOf(payload.getOrDefault("fileName", "Excel_Upload.xlsx")), 250);
+        boolean autoAddYear = Boolean.TRUE.equals(payload.get("autoAddYear"));
         Object rowsObj = payload.get("rows");
         if (!(rowsObj instanceof List<?> rawList)) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No rows provided."));
@@ -145,14 +146,22 @@ public class OldInpatientRecordController {
 
             String ipVal = truncate(strVal(row, "IP NO", "inpatient_number", "ipNumber", "ipNo", "ip_no", "IP Number", "IP No", "IP.No", "Reg No"), 120);
             rec.setIpNumber(ipVal);
-            String digitsOnly = ipVal.replaceAll("\\D", "");
-            if (!digitsOnly.isEmpty()) {
-                try {
-                    long ipNum = Long.parseLong(digitsOnly);
-                    rec.setIpYear(ipNum > 20000 ? "2025" : "2026");
-                } catch (NumberFormatException ignored) {
-                    rec.setIpYear("");
+            String excelYear = truncate(strVal(row, "ipYear", "IP Year", "Year", "YYYY"), 10);
+            if (!"DISCHARGE".equals(recordType) || autoAddYear) {
+                String digitsOnly = ipVal.replaceAll("\\D", "");
+                if (!digitsOnly.isEmpty()) {
+                    try {
+                        long ipNum = Long.parseLong(digitsOnly);
+                        rec.setIpYear(ipNum > 20000 ? "2025" : "2026");
+                    } catch (NumberFormatException ignored) {
+                        rec.setIpYear(excelYear);
+                    }
+                } else {
+                    rec.setIpYear(excelYear);
                 }
+            } else {
+                // Discharge Records default: preserve Excel IP & Year without automatic year addition
+                rec.setIpYear("");
             }
             rec.setPatientName(truncate(strVal(row, "Patient Name", "PatientN", "Patient", "patient_name", "patientName", "Patient's Name", "Pt Name", "Name of Patient", "name", "Name"), 255));
             rec.setWardName(truncate(strVal(row, "WARD NAME", "ward_name", "wardName", "Ward Name", "ward", "Ward"), 160));
