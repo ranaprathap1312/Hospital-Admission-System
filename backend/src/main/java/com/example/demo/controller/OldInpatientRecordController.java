@@ -143,7 +143,17 @@ public class OldInpatientRecordController {
             rec.setSourceFileName(fileName);
             rec.setUploadedAt(now);
 
-            rec.setIpNumber(truncate(strVal(row, "IP NO", "inpatient_number", "ipNumber", "ipNo", "ip_no", "IP Number", "IP No", "IP.No", "Reg No"), 120));
+            String ipVal = truncate(strVal(row, "IP NO", "inpatient_number", "ipNumber", "ipNo", "ip_no", "IP Number", "IP No", "IP.No", "Reg No"), 120);
+            rec.setIpNumber(ipVal);
+            String digitsOnly = ipVal.replaceAll("\\D", "");
+            if (!digitsOnly.isEmpty()) {
+                try {
+                    long ipNum = Long.parseLong(digitsOnly);
+                    rec.setIpYear(ipNum > 20000 ? "2025" : "2026");
+                } catch (NumberFormatException ignored) {
+                    rec.setIpYear("");
+                }
+            }
             rec.setPatientName(truncate(strVal(row, "Patient Name", "PatientN", "Patient", "patient_name", "patientName", "Patient's Name", "Pt Name", "Name of Patient", "name", "Name"), 255));
             rec.setWardName(truncate(strVal(row, "WARD NAME", "ward_name", "wardName", "Ward Name", "ward", "Ward"), 160));
             rec.setDischargeStatus(truncate(strVal(row, "Discharge Type", "DISCHARGE", "discharge_status", "dischargeStatus", "Discharge Status"), 120));
@@ -190,6 +200,23 @@ public class OldInpatientRecordController {
                 "savedCount", saved.size(),
                 "failedCount", 0,
                 "recordType", recordType
+        ));
+    }
+
+    @DeleteMapping("/discharge-records")
+    @Transactional
+    public ResponseEntity<?> deleteAllDischargeRecords() {
+        long previousRecords = repository.countByRecordType("DISCHARGE");
+        repository.deleteAllByRecordType("DISCHARGE");
+        long remainingRecords = repository.countByRecordType("DISCHARGE");
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "module", "Discharge Records",
+                "previousRecords", previousRecords,
+                "deletedRecords", previousRecords,
+                "remainingRecords", remainingRecords,
+                "database", "PostgreSQL",
+                "status", "PERMANENT DELETION COMPLETED"
         ));
     }
 

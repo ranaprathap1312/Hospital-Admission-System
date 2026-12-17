@@ -21,6 +21,9 @@ public class OldInpatientRecord {
     @Column(name = "inpatient_number", length = 120)
     private String ipNumber;
 
+    @Column(name = "ip_year", length = 10)
+    private String ipYear;
+
     @Column(name = "patient_name", length = 255)
     private String patientName;
 
@@ -127,6 +130,9 @@ public class OldInpatientRecord {
 
     public String getIpNumber() { return ipNumber; }
     public void setIpNumber(String ipNumber) { this.ipNumber = ipNumber; }
+
+    public String getIpYear() { return ipYear; }
+    public void setIpYear(String ipYear) { this.ipYear = ipYear; }
 
     public String getPatientName() { return patientName; }
     public void setPatientName(String patientName) { this.patientName = patientName; }

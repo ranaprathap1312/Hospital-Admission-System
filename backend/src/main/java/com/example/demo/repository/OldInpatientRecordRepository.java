@@ -4,6 +4,7 @@ import com.example.demo.entity.OldInpatientRecord;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -13,6 +14,10 @@ public interface OldInpatientRecordRepository extends JpaRepository<OldInpatient
 
     long countByRecordType(String recordType);
 
+    @Modifying
+    @Query("DELETE FROM OldInpatientRecord r WHERE UPPER(r.recordType) = UPPER(:recordType)")
+    int deleteAllByRecordType(@Param("recordType") String recordType);
+
     Page<OldInpatientRecord> findByRecordTypeOrderByIdDesc(String recordType, Pageable pageable);
 
     Page<OldInpatientRecord> findAllByOrderByIdDesc(Pageable pageable);
@@ -21,6 +26,7 @@ public interface OldInpatientRecordRepository extends JpaRepository<OldInpatient
            "(TRIM(COALESCE(r.ipNumber, '')) <> '' OR TRIM(COALESCE(r.patientName, '')) <> '') AND " +
            "(:recordType IS NULL OR :recordType = '' OR :recordType = 'ALL' OR UPPER(r.recordType) = UPPER(:recordType)) AND " +
            "(:year IS NULL OR :year = '' OR " +
+           "COALESCE(r.ipYear, '') = :year OR " +
            "LOWER(COALESCE(r.admissionDate, '')) LIKE LOWER(CONCAT('%', :year, '%')) OR " +
            "LOWER(COALESCE(r.admissionDate, '')) LIKE LOWER(CONCAT('%-', SUBSTRING(:year, 3, 2))) OR " +
            "LOWER(COALESCE(r.dischargeDate, '')) LIKE LOWER(CONCAT('%', :year, '%')) OR " +

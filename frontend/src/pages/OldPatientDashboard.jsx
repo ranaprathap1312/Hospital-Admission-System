@@ -100,6 +100,18 @@ const formatDisplayDateDDMMYYYY = (val) => {
   return s;
 };
 
+const classifyIpYear = (ipVal, r) => {
+  if (r?.ipYear && /^\d{4}$/.test(String(r.ipYear).trim())) return String(r.ipYear).trim();
+  const digits = String(ipVal || '').replace(/\D/g, '');
+  if (digits) {
+    const n = Number(digits);
+    if (!Number.isNaN(n) && n > 0) {
+      return n > 20000 ? '2025' : '2026';
+    }
+  }
+  return extractYearFromDate(resolveAdmissionDate(r)) || extractYearFromDate(resolveDischargeDate(r));
+};
+
 const extractYearFromDate = (val) => {
   const formatted = formatDisplayDateDDMMYYYY(val);
   const m = /(\d{4})$/.exec(formatted);
@@ -241,6 +253,9 @@ const OldPatientDashboard = () => {
     status: 'IDLE', // 'IDLE' | 'UPLOADING' | 'SUCCESS' | 'PARTIAL'
   });
   const [uploadError, setUploadError] = useState('');
+  const [uploadStats, setUploadStats] = useState({ total: 0, count2025: 0, count2026: 0, duplicates: 0 });
+  const [deletingDischarge, setDeletingDischarge] = useState(false);
+  const [deleteConfirmModal, setDeleteConfirmModal] = useState(null);
 
   // Records listing & search state
   const [records, setRecords] = useState([]);
@@ -401,6 +416,31 @@ const OldPatientDashboard = () => {
         });
       }
       const cappedRows = rows.slice(0, 30000);
+      let c2025 = 0;
+      let c2026 = 0;
+      let dupCount = 0;
+      const seenKeys = new Set();
+      cappedRows.forEach((row) => {
+        const ipRaw = String(row['IP NO'] || row['ipNumber'] || row['IP Number'] || '').trim();
+        const digits = ipRaw.replace(/\D/g, '');
+        let yr = '';
+        if (digits) {
+          const n = Number(digits);
+          if (n > 20000) {
+            yr = '2025';
+            c2025 += 1;
+          } else if (n > 0) {
+            yr = '2026';
+            c2026 += 1;
+          }
+        }
+        if (ipRaw) {
+          const key = `${yr}-${ipRaw}`;
+          if (seenKeys.has(key)) dupCount += 1;
+          else seenKeys.add(key);
+        }
+      });
+      setUploadStats({ total: cappedRows.length, count2025: c2025, count2026: c2026, duplicates: dupCount });
       setParsedRows(cappedRows);
       setUploadProgress({
         percent: 0,
@@ -467,6 +507,32 @@ const OldPatientDashboard = () => {
 
     setUploading(false);
     fetchSummary();
+  };
+
+  const handleDeleteAllDischargeRecords = async () => {
+    if (deletingDischarge) return;
+    if (!window.confirm('Are you sure you want to permanently delete all Discharge Records from PostgreSQL? Master Records and other modules will NOT be affected.')) {
+      return;
+    }
+    setDeletingDischarge(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/old-inpatients/discharge-records`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setDeleteConfirmModal(data);
+        setPage(0);
+        fetchSummary();
+        fetchRecords('DISCHARGE', searchYear, searchIpNo, searchQuery, 0);
+      } else {
+        alert(data.message || 'Failed to delete Discharge Records.');
+      }
+    } catch {
+      alert('Network error while deleting Discharge Records.');
+    } finally {
+      setDeletingDischarge(false);
+    }
   };
 
   const handleExportExcel = () => {
@@ -570,6 +636,16 @@ const OldPatientDashboard = () => {
           >
             <Printer size={14} /> Print
           </button>
+          {isDischargeTab && (
+            <button
+              type="button"
+              disabled={deletingDischarge}
+              onClick={handleDeleteAllDischargeRecords}
+              style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '0.45rem', padding: '0.45rem 0.9rem', fontSize: '0.8rem', fontWeight: 800, cursor: deletingDischarge ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+            >
+              {deletingDischarge ? 'Deleting...' : 'Delete All Discharge Records'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -624,8 +700,8 @@ const OldPatientDashboard = () => {
               records.map((r, i) => {
                 const admDate = resolveAdmissionDate(r);
                 const disDate = resolveDischargeDate(r);
-                const recYear = extractYearFromDate(admDate) || extractYearFromDate(disDate);
                 const ipVal = resolveField(r, r.ipNumber, ['IP NO', 'inpatient_number', 'ipNumber']);
+                const recYear = classifyIpYear(ipVal, r);
                 const ipWithYear = recYear && ipVal !== '—' && !ipVal.includes(recYear) ? `${recYear} - ${ipVal}` : ipVal;
                 const statusInfo = resolveSingleStatusAndNumbers(r);
                 const disType = resolveField(r, r.dischargeStatus, ['Discharge Type', 'DISCHARGE', 'discharge_status']);
@@ -866,8 +942,19 @@ const OldPatientDashboard = () => {
                         <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#15803d', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
                           <CheckCircle2 size={14} /> File Selected Successfully
                         </div>
-                        <div style={{ display: 'inline-block', marginTop: '4px', backgroundColor: '#fee2e2', border: '1px solid #fca5a5', borderRadius: '0.4rem', padding: '2px 10px', fontSize: '0.8rem', fontWeight: 800, color: '#b91c1c' }}>
-                          Total Rows in File : {parsedRows.length.toLocaleString()}
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', marginTop: '6px' }}>
+                          <span style={{ backgroundColor: '#fee2e2', border: '1px solid #fca5a5', borderRadius: '0.4rem', padding: '2px 10px', fontSize: '0.8rem', fontWeight: 800, color: '#b91c1c' }}>
+                            Total Rows in File : {parsedRows.length.toLocaleString()}
+                          </span>
+                          <span style={{ backgroundColor: '#fef3c7', border: '1px solid #fcd34d', borderRadius: '0.4rem', padding: '2px 10px', fontSize: '0.8rem', fontWeight: 800, color: '#92400e' }}>
+                            2025 (&gt;20,000) : {uploadStats.count2025.toLocaleString()}
+                          </span>
+                          <span style={{ backgroundColor: '#dbeafe', border: '1px solid #93c5fd', borderRadius: '0.4rem', padding: '2px 10px', fontSize: '0.8rem', fontWeight: 800, color: '#1e3a8a' }}>
+                            2026 (&le;20,000) : {uploadStats.count2026.toLocaleString()}
+                          </span>
+                          <span style={{ backgroundColor: uploadStats.duplicates > 0 ? '#fef2f2' : '#dcfce7', border: `1px solid ${uploadStats.duplicates > 0 ? '#fca5a5' : '#86efac'}`, borderRadius: '0.4rem', padding: '2px 10px', fontSize: '0.8rem', fontWeight: 800, color: uploadStats.duplicates > 0 ? '#b91c1c' : '#166534' }}>
+                            Duplicate Year+IP : {uploadStats.duplicates.toLocaleString()}
+                          </span>
                         </div>
                       </>
                     )}
@@ -1011,6 +1098,34 @@ const OldPatientDashboard = () => {
           )}
         </main>
       </div>
+
+      {/* Permanent Deletion Confirmation Modal */}
+      {deleteConfirmModal && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15,23,42,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', width: '92%', maxWidth: '460px', border: '2px solid #16a34a', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.35)' }}>
+            <div style={{ backgroundColor: '#15803d', color: '#ffffff', padding: '0.9rem 1.25rem', fontWeight: 900, fontSize: '1.05rem', textAlign: 'center' }}>
+              {deleteConfirmModal.status || 'PERMANENT DELETION COMPLETED'}
+            </div>
+            <div style={{ padding: '1.15rem 1.35rem', fontSize: '0.88rem', color: '#0f172a', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              <div><strong>Module:</strong> {deleteConfirmModal.module}</div>
+              <div><strong>Previous Records:</strong> {Number(deleteConfirmModal.previousRecords || 0).toLocaleString()}</div>
+              <div><strong>Deleted Records:</strong> {Number(deleteConfirmModal.deletedRecords || 0).toLocaleString()}</div>
+              <div><strong>Remaining Records:</strong> {Number(deleteConfirmModal.remainingRecords || 0).toLocaleString()}</div>
+              <div><strong>Database:</strong> {deleteConfirmModal.database || 'PostgreSQL'}</div>
+              <div><strong>Status:</strong> <span style={{ color: '#15803d', fontWeight: 900 }}>{deleteConfirmModal.status}</span></div>
+              <div style={{ textAlign: 'center', marginTop: '0.75rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmModal(null)}
+                  style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '0.45rem', padding: '0.5rem 1.5rem', fontWeight: 800, cursor: 'pointer' }}
+                >
+                  OK
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Record Detail Modal (High Contrast Table Format — No Raw JSON) */}
       {viewRecord && (() => {
