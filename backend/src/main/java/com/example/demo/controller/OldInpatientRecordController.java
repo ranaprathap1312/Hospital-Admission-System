@@ -80,14 +80,28 @@ public class OldInpatientRecordController {
     @GetMapping
     public ResponseEntity<?> listRecords(
             @RequestParam(defaultValue = "ALL") String recordType,
+            @RequestParam(defaultValue = "") String year,
+            @RequestParam(defaultValue = "") String ipNumber,
             @RequestParam(defaultValue = "") String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
         int safeSize = Math.min(Math.max(size, 1), 500);
         int safePage = Math.max(page, 0);
+        String cleanYear = year == null ? "" : year.trim();
+        String cleanIp = ipNumber == null ? "" : ipNumber.trim();
+        String cleanSearch = search == null ? "" : search.trim();
+        // Support combined YYYY-IPNO in search box (e.g., 2026-11801)
+        if (cleanYear.isEmpty() && cleanIp.isEmpty() && cleanSearch.matches("^\\d{4}[-/]\\d+$")) {
+            String[] parts = cleanSearch.split("[-/]");
+            cleanYear = parts[0];
+            cleanIp = parts[1];
+            cleanSearch = "";
+        }
         Page<OldInpatientRecord> result = repository.searchRecords(
                 recordType == null ? "ALL" : recordType.trim(),
-                search == null ? "" : search.trim(),
+                cleanYear,
+                cleanIp,
+                cleanSearch,
                 PageRequest.of(safePage, safeSize)
         );
         return ResponseEntity.ok(Map.of(

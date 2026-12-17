@@ -19,6 +19,14 @@ public interface OldInpatientRecordRepository extends JpaRepository<OldInpatient
 
     @Query("SELECT r FROM OldInpatientRecord r WHERE " +
            "(:recordType IS NULL OR :recordType = '' OR :recordType = 'ALL' OR UPPER(r.recordType) = UPPER(:recordType)) AND " +
+           "(:year IS NULL OR :year = '' OR " +
+           "LOWER(COALESCE(r.admissionDate, '')) LIKE LOWER(CONCAT('%', :year, '%')) OR " +
+           "LOWER(COALESCE(r.admissionDate, '')) LIKE LOWER(CONCAT('%-', SUBSTRING(:year, 3, 2))) OR " +
+           "LOWER(COALESCE(r.dischargeDate, '')) LIKE LOWER(CONCAT('%', :year, '%')) OR " +
+           "LOWER(COALESCE(r.rawRowJson, '')) LIKE LOWER(CONCAT('%', :year, '%'))) AND " +
+           "(:ipNo IS NULL OR :ipNo = '' OR " +
+           "LOWER(COALESCE(r.ipNumber, '')) LIKE LOWER(CONCAT('%', :ipNo, '%')) OR " +
+           "LOWER(COALESCE(r.rawRowJson, '')) LIKE LOWER(CONCAT('%', :ipNo, '%'))) AND " +
            "(:q IS NULL OR :q = '' OR " +
            "LOWER(COALESCE(r.ipNumber, '')) LIKE LOWER(CONCAT('%', :q, '%')) OR " +
            "LOWER(COALESCE(r.patientName, '')) LIKE LOWER(CONCAT('%', :q, '%')) OR " +
@@ -28,5 +36,10 @@ public interface OldInpatientRecordRepository extends JpaRepository<OldInpatient
            "LOWER(COALESCE(r.address, '')) LIKE LOWER(CONCAT('%', :q, '%')) OR " +
            "LOWER(COALESCE(r.rawRowJson, '')) LIKE LOWER(CONCAT('%', :q, '%'))) " +
            "ORDER BY r.id DESC")
-    Page<OldInpatientRecord> searchRecords(@Param("recordType") String recordType, @Param("q") String q, Pageable pageable);
+    Page<OldInpatientRecord> searchRecords(
+            @Param("recordType") String recordType,
+            @Param("year") String year,
+            @Param("ipNo") String ipNo,
+            @Param("q") String q,
+            Pageable pageable);
 }
