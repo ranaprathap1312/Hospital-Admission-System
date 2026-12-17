@@ -293,6 +293,15 @@ public class DischargeAccessController {
         return ResponseEntity.ok(STANDARD_WARD_LIST);
     }
 
+    @GetMapping("/lookup/{ipInput}")
+    public ResponseEntity<?> lookupIpForQuickDischarge(@PathVariable String ipInput) {
+        try {
+            return ResponseEntity.ok(patientService.lookupIpForQuickDischarge(ipInput));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("status", "ERROR", "error", e.getMessage()));
+        }
+    }
+
     @PostMapping("/confirm")
     public ResponseEntity<?> confirmDischarge(@RequestBody Map<String, String> payload) {
         String patientId = payload.get("patientId");
@@ -326,20 +335,41 @@ public class DischargeAccessController {
             // Resolve patient whether passed with prefix or without prefix
             String cleanPId = patientId != null ? patientId.trim() : "";
             String numPart = cleanPId.contains("-") ? cleanPId.substring(cleanPId.lastIndexOf("-") + 1).trim() : cleanPId;
+            boolean allowTempPromotion = "true".equalsIgnoreCase(String.valueOf(payload.getOrDefault("allowTempActivePromotion", "false")));
 
-            // STRICT BACKEND VALIDATION: Block discharge for Temporary Active Patients
+            // Stage 2: If in Temporary Active Patients, promote to Active Patients first when allowed, else block
             if (patientService.isTemporaryActivePatient(cleanPId)) {
-                return ResponseEntity.status(403).body(Map.of(
-                    "errorCode", "TEMPORARY_ACTIVE_DISCHARGE_BLOCKED",
-                    "error", "This patient belongs to Temporary Active Patients and cannot be discharged through this module.",
-                    "tamilMessage", "இந்த நோயாளர் Temporary Active Patients பட்டியலில் உள்ளதால், இந்த Module மூலம் Discharge செய்ய அனுமதி இல்லை."
-                ));
+                if (allowTempPromotion) {
+                    cleanPId = patientService.promoteTemporaryActiveToActive(cleanPId);
+                    numPart = cleanPId.contains("-") ? cleanPId.substring(cleanPId.lastIndexOf("-") + 1).trim() : cleanPId;
+                } else {
+                    return ResponseEntity.status(403).body(Map.of(
+                        "errorCode", "TEMPORARY_ACTIVE_DISCHARGE_BLOCKED",
+                        "error", "This patient belongs to Temporary Active Patients and cannot be discharged through this module.",
+                        "tamilMessage", "இந்த நோயாளர் Temporary Active Patients பட்டியலில் உள்ளதால், இந்த Module மூலம் Discharge செய்ய அனுமதி இல்லை."
+                    ));
+                }
             }
 
             // Check if patient exists in active_patients (either format)
             String activePatientSql = "SELECT patient_id FROM active_patients WHERE patient_id = ? OR patient_id = ? OR patient_id LIKE ? LIMIT 1";
             java.util.List<String> activeIds = jdbcTemplate.queryForList(activePatientSql, String.class, cleanPId, numPart, "%-" + numPart);
             String targetPatientId = !activeIds.isEmpty() ? activeIds.get(0) : cleanPId;
+
+            // Duplicate Discharge Guard: if not in active_patients and already discharged, block duplicate creation
+            if (activeIds.isEmpty()) {
+                java.util.Optional<com.example.demo.entity.DischargeEntry> existingDis = patientService.findDischargeEntryRobustly(cleanPId);
+                if (existingDis.isPresent()) {
+                    String existingNum = existingDis.get().getDischargeNumber() != null ? existingDis.get().getDischargeNumber() : "";
+                    if (!existingNum.endsWith("-Re admitted")) {
+                        return ResponseEntity.status(409).body(Map.of(
+                            "errorCode", "ALREADY_DISCHARGED",
+                            "dischargeNumber", existingNum,
+                            "error", "Patient is already discharged (" + existingNum + "). Duplicate discharge is not allowed."
+                        ));
+                    }
+                }
+            }
 
             try {
                 String docDate = payload.get("documentCompletedDate");
@@ -381,8 +411,8 @@ public class DischargeAccessController {
             String dischargeNumber = null;
             try {
                 java.util.List<Map<String, Object>> entries = jdbcTemplate.queryForList(
-                    "SELECT id, discharge_number FROM discharge_entry WHERE custom_patient_id = ? ORDER BY id DESC LIMIT 1",
-                    patientId
+                    "SELECT id, discharge_number FROM discharge_entry WHERE custom_patient_id = ? OR custom_patient_id = ? ORDER BY id DESC LIMIT 1",
+                    targetPatientId, patientId
                 );
                 if (!entries.isEmpty()) {
                     Map<String, Object> row = entries.get(0);

@@ -3787,7 +3787,224 @@ public class PatientService {
             );
         } catch (Exception e) {
             System.err.println("Error querying ward_transfer_history: " + e.getMessage());
-            return java.util.Collections.emptyList();
+        return java.util.Collections.emptyList();
         }
+    }
+
+    private java.util.Map<String, Object> buildQuickPatientMap(Patient p, String overrideWard) {
+        java.util.Map<String, Object> map = new java.util.LinkedHashMap<>();
+        map.put("id", p.getId());
+        map.put("patientId", p.getPatientId());
+        map.put("ipNumber", p.getPatientId());
+        map.put("patientName", p.getPatientName() != null ? p.getPatientName() : "");
+        map.put("age", p.getAge());
+        map.put("gender", p.getGender() != null ? p.getGender() : "");
+        map.put("caseType", p.getCaseType() != null && !p.getCaseType().trim().isEmpty() ? p.getCaseType().trim() : "NON MLC");
+        map.put("motherName", p.getMotherName() != null ? p.getMotherName() : "");
+        map.put("address", p.getAddress() != null ? p.getAddress() : "");
+        map.put("admissionDate", p.getAdmissionDate() != null ? p.getAdmissionDate().toString() : "");
+        map.put("admissionTime", p.getAdmissionTime() != null ? p.getAdmissionTime().toString() : "");
+        map.put("wardName", (overrideWard != null && !overrideWard.trim().isEmpty()) ? overrideWard.trim() : (p.getWardName() != null ? p.getWardName() : ""));
+        map.put("arNo", p.getArNo() != null ? p.getArNo() : "");
+        map.put("mobileNo", p.getMobileNo() != null ? p.getMobileNo() : "");
+        map.put("opNo", p.getOpNo() != null ? p.getOpNo() : "");
+        map.put("status", p.getStatus() != null ? p.getStatus() : "ADMITTED");
+        return map;
+    }
+
+    private java.util.Optional<Patient> findPatientInActiveRobustly(String ipInput) {
+        if (ipInput == null || ipInput.trim().isEmpty()) return java.util.Optional.empty();
+        String clean = ipInput.trim();
+        String numPart = clean.contains("-") ? clean.substring(clean.lastIndexOf("-") + 1).trim() : clean;
+        String yearPrefixed = java.time.Year.now().getValue() + "-" + numPart;
+
+        java.util.Optional<Patient> opt = patientRepository.findByPatientId(clean);
+        if (opt.isPresent()) return opt;
+
+        opt = patientRepository.findByPatientId(yearPrefixed);
+        if (opt.isPresent()) return opt;
+
+        if (!numPart.equals(clean)) {
+            opt = patientRepository.findByPatientId(numPart);
+            if (opt.isPresent()) return opt;
+        }
+
+        try {
+            java.util.List<String> matchedIds = jdbcTemplate.queryForList(
+                "SELECT patient_id FROM active_patients WHERE UPPER(patient_id) = UPPER(?) OR UPPER(patient_id) = UPPER(?) OR patient_id LIKE ? ORDER BY id DESC LIMIT 1",
+                String.class, clean, yearPrefixed, "%-" + numPart
+            );
+            if (!matchedIds.isEmpty()) {
+                return patientRepository.findByPatientId(matchedIds.get(0));
+            }
+        } catch (Exception ignored) {}
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * 4-Stage IP Lookup for Simplified Quick Discharge:
+     * 1. Active Patient Table (excluding TEMPORARY_ACTIVE)
+     * 2. Temporary Active Patient Table
+     * 3. Already Discharged Table (discharge_entry)
+     * 4. Record Not Found
+     */
+    public java.util.Map<String, Object> lookupIpForQuickDischarge(String ipInput) {
+        ensureWardTransferHistoryTable();
+        String clean = ipInput != null ? ipInput.trim() : "";
+        if (clean.isEmpty()) {
+            return java.util.Map.of("status", "NOT_FOUND", "message", "IP Number is required.");
+        }
+        String numPart = clean.contains("-") ? clean.substring(clean.lastIndexOf("-") + 1).trim() : clean;
+        String yearPrefixed = java.time.Year.now().getValue() + "-" + numPart;
+
+        // Stage 1: Active Patient Table (regular ADMITTED, not TEMPORARY_ACTIVE)
+        java.util.Optional<Patient> activeOpt = findPatientInActiveRobustly(clean);
+        if (activeOpt.isPresent()) {
+            Patient p = activeOpt.get();
+            String st = p.getStatus() != null ? p.getStatus().trim().toUpperCase() : "ADMITTED";
+            boolean inTempTable = isTemporaryActivePatient(p.getPatientId());
+            if (!"TEMPORARY_ACTIVE".equals(st) && !"DISCHARGED".equals(st) && !"COMPLETED".equals(st) && !inTempTable) {
+                java.util.Map<String, Object> resp = new java.util.LinkedHashMap<>();
+                resp.put("status", "ACTIVE");
+                resp.put("tableSource", "ACTIVE");
+                resp.put("patient", buildQuickPatientMap(p, null));
+                return resp;
+            }
+        }
+
+        // Stage 2: Temporary Active Patient Table
+        try {
+            java.util.List<java.util.Map<String, Object>> tempRows = jdbcTemplate.queryForList(
+                "SELECT patient_id, patient_name, previous_ward_name, case_type, age, gender, admission_date, admission_time " +
+                "FROM temporary_active_patients WHERE UPPER(patient_id) = UPPER(?) OR UPPER(patient_id) = UPPER(?) OR patient_id LIKE ? ORDER BY id DESC LIMIT 1",
+                clean, yearPrefixed, "%-" + numPart
+            );
+            if (!tempRows.isEmpty()) {
+                java.util.Map<String, Object> tRow = tempRows.get(0);
+                String tPid = String.valueOf(tRow.get("patient_id"));
+                String prevWard = tRow.get("previous_ward_name") != null ? String.valueOf(tRow.get("previous_ward_name")) : "";
+
+                java.util.Map<String, Object> pMap;
+                if (activeOpt.isPresent()) {
+                    pMap = buildQuickPatientMap(activeOpt.get(), prevWard);
+                } else {
+                    java.util.Optional<MasterAdmission> mOpt = findMasterAdmissionRobustly(tPid);
+                    pMap = new java.util.LinkedHashMap<>();
+                    pMap.put("patientId", tPid);
+                    pMap.put("ipNumber", tPid);
+                    pMap.put("patientName", tRow.get("patient_name") != null ? String.valueOf(tRow.get("patient_name")) : (mOpt.map(MasterAdmission::getPatientName).orElse("")));
+                    pMap.put("age", tRow.get("age") != null ? tRow.get("age") : mOpt.map(MasterAdmission::getAge).orElse(null));
+                    pMap.put("gender", tRow.get("gender") != null ? String.valueOf(tRow.get("gender")) : mOpt.map(MasterAdmission::getGender).orElse(""));
+                    pMap.put("caseType", tRow.get("case_type") != null ? String.valueOf(tRow.get("case_type")) : mOpt.map(MasterAdmission::getCaseType).orElse("NON MLC"));
+                    pMap.put("motherName", mOpt.map(MasterAdmission::getMotherName).orElse(""));
+                    pMap.put("address", mOpt.map(MasterAdmission::getAddress).orElse(""));
+                    pMap.put("admissionDate", tRow.get("admission_date") != null ? String.valueOf(tRow.get("admission_date")) : mOpt.map(m -> m.getAdmissionDate() != null ? m.getAdmissionDate().toString() : "").orElse(""));
+                    pMap.put("wardName", !prevWard.isEmpty() ? prevWard : mOpt.map(MasterAdmission::getWardName).orElse(""));
+                }
+                pMap.put("tableSource", "TEMPORARY_ACTIVE");
+                java.util.Map<String, Object> resp = new java.util.LinkedHashMap<>();
+                resp.put("status", "TEMPORARY_ACTIVE");
+                resp.put("tableSource", "TEMPORARY_ACTIVE");
+                resp.put("patient", pMap);
+                return resp;
+            }
+        } catch (Exception e) {
+            System.err.println("Error checking temporary_active_patients in lookup: " + e.getMessage());
+        }
+
+        // Stage 3: Already Discharged Table (discharge_entry)
+        java.util.Optional<DischargeEntry> disOpt = findDischargeEntryRobustly(clean);
+        if (disOpt.isPresent()) {
+            DischargeEntry entry = disOpt.get();
+            String disNum = entry.getDischargeNumber() != null ? entry.getDischargeNumber() : "";
+            if (!disNum.endsWith("-Re admitted")) {
+                java.util.Map<String, Object> resp = new java.util.LinkedHashMap<>();
+                resp.put("status", "ALREADY_DISCHARGED");
+                resp.put("tableSource", "DISCHARGE_ENTRY");
+                resp.put("dischargeNumber", disNum.isEmpty() ? ("DIS-" + entry.getId()) : disNum);
+                resp.put("patientId", entry.getCustomPatientId());
+                resp.put("patientName", entry.getPatientName() != null ? entry.getPatientName() : "");
+                resp.put("dischargeWard", entry.getDischargeWard() != null ? entry.getDischargeWard() : "");
+                resp.put("dischargeType", entry.getDischargeType() != null ? entry.getDischargeType() : "");
+                resp.put("dischargeDate", entry.getDischargeDate() != null ? entry.getDischargeDate().toString() : "");
+                return resp;
+            }
+        }
+
+        // Stage 4: Record Not Found
+        java.util.Map<String, Object> notFound = new java.util.LinkedHashMap<>();
+        notFound.put("status", "NOT_FOUND");
+        notFound.put("message", "IP Number Not Found");
+        return notFound;
+    }
+
+    /**
+     * Stage 2 Promotion: Moves a Temporary Active Patient back into Active Patient Table
+     * using their previous_ward_name before running standard discharge.
+     */
+    @Transactional
+    public String promoteTemporaryActiveToActive(String patientId) {
+        ensureWardTransferHistoryTable();
+        String clean = patientId != null ? patientId.trim() : "";
+        String numPart = clean.contains("-") ? clean.substring(clean.lastIndexOf("-") + 1).trim() : clean;
+        String yearPrefixed = java.time.Year.now().getValue() + "-" + numPart;
+
+        java.util.List<java.util.Map<String, Object>> tempRows = jdbcTemplate.queryForList(
+            "SELECT patient_id, previous_ward_name FROM temporary_active_patients " +
+            "WHERE UPPER(patient_id) = UPPER(?) OR UPPER(patient_id) = UPPER(?) OR patient_id LIKE ? ORDER BY id DESC LIMIT 1",
+            clean, yearPrefixed, "%-" + numPart
+        );
+        String exactId = !tempRows.isEmpty() ? String.valueOf(tempRows.get(0).get("patient_id")) : clean;
+        String prevWard = (!tempRows.isEmpty() && tempRows.get(0).get("previous_ward_name") != null)
+            ? String.valueOf(tempRows.get(0).get("previous_ward_name")).trim()
+            : "";
+
+        if (prevWard.isEmpty()) {
+            prevWard = findMasterAdmissionRobustly(exactId).map(MasterAdmission::getWardName).orElse("General");
+        }
+
+        java.util.Optional<Patient> activeOpt = findPatientInActiveRobustly(exactId);
+        if (activeOpt.isPresent()) {
+            Patient p = activeOpt.get();
+            exactId = p.getPatientId();
+            p.setWardName(prevWard);
+            p.setStatus("ADMITTED");
+            patientRepository.save(p);
+        } else {
+            java.util.Optional<MasterAdmission> mOpt = findMasterAdmissionRobustly(exactId);
+            if (mOpt.isPresent()) {
+                MasterAdmission m = mOpt.get();
+                exactId = m.getPatientId();
+                Patient p = new Patient();
+                p.setPatientId(m.getPatientId());
+                p.setPatientName(m.getPatientName());
+                p.setAge(m.getAge());
+                p.setGender(m.getGender());
+                p.setCaseType(m.getCaseType());
+                p.setArNo(m.getArNo());
+                p.setAadharNo(m.getAadharNo());
+                p.setMobileNo(m.getMobileNo());
+                p.setWardName(prevWard);
+                p.setAdmissionDate(m.getAdmissionDate());
+                p.setAdmissionTime(m.getAdmissionTime());
+                p.setOccupation(m.getOccupation());
+                p.setIncome(m.getIncome());
+                p.setMotherName(m.getMotherName());
+                p.setAddress(m.getAddress());
+                p.setOpNo(m.getOpNo());
+                p.setStatus("ADMITTED");
+                patientRepository.save(p);
+            }
+        }
+
+        jdbcTemplate.update(
+            "UPDATE master_admission_table_of_patients SET ward_name = ?, status = 'ADMITTED' WHERE UPPER(patient_id) = UPPER(?)",
+            prevWard, exactId
+        );
+        jdbcTemplate.update(
+            "DELETE FROM temporary_active_patients WHERE UPPER(patient_id) = UPPER(?) OR UPPER(patient_id) = UPPER(?) OR patient_id LIKE ?",
+            exactId, yearPrefixed, "%-" + numPart
+        );
+        return exactId;
     }
 }
