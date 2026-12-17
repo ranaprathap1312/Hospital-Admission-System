@@ -129,19 +129,36 @@ public class OldInpatientRecordController {
             rec.setSourceFileName(fileName);
             rec.setUploadedAt(now);
 
-            rec.setIpNumber(truncate(strVal(row, "ipNumber", "ipNo", "ip_no", "IP Number", "IP No", "IP.No", "Reg No"), 120));
-            rec.setPatientName(truncate(strVal(row, "patientName", "Patient Name", "Patient's Name", "Pt Name", "Name of Patient", "name", "Name"), 255));
-            rec.setAge(truncate(strVal(row, "age", "Age"), 50));
-            rec.setGender(truncate(strVal(row, "gender", "sex", "Gender", "Sex"), 40));
-            rec.setRelationName(truncate(strVal(row, "relationName", "fatherName", "husbandName", "Relation", "S/O", "W/O"), 255));
-            rec.setMobileNumber(truncate(strVal(row, "mobileNumber", "mobile", "phone", "Mobile No", "Phone"), 80));
-            rec.setWardName(truncate(strVal(row, "wardName", "Ward Name", "ward", "Ward"), 160));
-            rec.setAdmissionDate(truncate(strVal(row, "admissionDate", "Admission Date", "Date of Admission", "DOA", "Admitted Date", "doa"), 100));
-            rec.setDischargeDate(truncate(strVal(row, "dischargeDate", "Discharge Date", "Date of Discharge", "DOD", "Discharged Date", "dod"), 100));
+            rec.setIpNumber(truncate(strVal(row, "IP NO", "inpatient_number", "ipNumber", "ipNo", "ip_no", "IP Number", "IP No", "IP.No", "Reg No"), 120));
+            rec.setPatientName(truncate(strVal(row, "PatientN", "Patient", "patient_name", "patientName", "Patient Name", "Patient's Name", "Pt Name", "Name of Patient", "name", "Name"), 255));
+            rec.setWardName(truncate(strVal(row, "WARD NAME", "ward_name", "wardName", "Ward Name", "ward", "Ward"), 160));
+            rec.setDischargeStatus(truncate(strVal(row, "DISCHARGE", "discharge_status", "dischargeStatus", "Discharge Status"), 120));
+            rec.setMedicoLegalStatus(truncate(strVal(row, "MLC/NMLC", "NON MLC", "MLC", "medico_legal_status", "medicoLegalStatus"), 120));
+            rec.setDischargeDate(truncate(strVal(row, "DISCHARGE_1", "discharge_date", "dischargeDate", "Discharge Date", "Date of Discharge", "DOD", "Discharged Date", "dod"), 100));
+            rec.setCaseSheetStatus(truncate(strVal(row, "CASE SHEET", "case_sheet_status", "caseSheetStatus", "Case Sheet Status"), 120));
+            rec.setDeathStatus(truncate(strVal(row, "Death", "death_status", "deathStatus", "Death Status"), 120));
+            rec.setInpatientId(truncate(strVal(row, "IPID1", "inpatient_id", "inpatientId", "Inpatient ID"), 120));
+            rec.setOpNumber(truncate(strVal(row, "OPno", "outpatient_number", "opNumber", "opNo", "OP No"), 120));
+            rec.setAdmissionDate(truncate(strVal(row, "AdmnDt", "admission_date", "admissionDate", "Admission Date", "Date of Admission", "DOA", "Admitted Date", "doa"), 100));
+            rec.setAdmissionTime(truncate(strVal(row, "AdmnTm", "admission_time", "admissionTime", "Admission Time"), 80));
+            rec.setMedicoLegalNumber(truncate(strVal(row, "MLC_1", "medico_legal_number", "medicoLegalNumber", "MLC No", "MLC"), 120));
+            rec.setAccidentRegisterNumber(truncate(strVal(row, "ARno", "accident_register_number", "accidentRegisterNumber", "AR No"), 120));
+            rec.setMotherName(truncate(strVal(row, "MotherN", "mother_name", "motherName", "Mother's Name", "Mother Name"), 255));
+            rec.setAge(truncate(strVal(row, "Age", "age", "Patient Age"), 50));
+            rec.setGender(truncate(strVal(row, "Gender", "gender", "sex", "Sex"), 40));
+            rec.setOccupation(truncate(strVal(row, "Occupation", "occupation"), 160));
+            rec.setAnnualIncome(truncate(strVal(row, "Income", "annual_income", "annualIncome", "Annual Family Income"), 100));
+            rec.setRelationName(truncate(strVal(row, "CoP", "care_of", "relationName", "fatherName", "husbandName", "Relation", "S/O", "W/O"), 255));
+            rec.setStreetName(truncate(strVal(row, "Street", "street_name", "streetName", "Street Name"), 255));
+            rec.setVillageName(truncate(strVal(row, "Village", "village_name", "villageName", "Village Name"), 255));
+            rec.setTalukName(truncate(strVal(row, "Taluk", "taluk_name", "talukName", "Taluk Name"), 160));
+            rec.setDistrictName(truncate(strVal(row, "District", "district_name", "districtName", "District Name"), 160));
+            rec.setResidentialWardName(truncate(strVal(row, "WardName", "residential_ward_name", "residentialWardName", "Residential Ward Name"), 160));
+            rec.setMobileNumber(truncate(strVal(row, "mobileNo", "mobile_number", "mobileNumber", "mobile", "phone", "Mobile No", "Phone"), 80));
+            rec.setAadhaarNumber(truncate(strVal(row, "AatharNo", "aadhaar_number", "aadhaarNumber", "Aadhaar Number", "Aadhar No"), 80));
             rec.setDiagnosis(truncate(strVal(row, "diagnosis", "clinicalDiagnosis", "Diagnosis", "Provisional Diagnosis"), 500));
-            rec.setAddress(truncate(strVal(row, "address", "village", "Address"), 500));
-            rec.setCaseType(truncate(strVal(row, "caseType", "Case Type"), 120));
-            rec.setOpNumber(truncate(strVal(row, "opNumber", "opNo", "OP No"), 120));
+            rec.setAddress(truncate(strVal(row, "address", "Address"), 500));
+            rec.setCaseType(truncate(strVal(row, "MLC/NMLC", "caseType", "Case Type"), 120));
             rec.setRemarks(truncate(strVal(row, "remarks", "condition", "Remarks"), 500));
 
             try {

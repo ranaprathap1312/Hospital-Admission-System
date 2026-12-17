@@ -47,20 +47,23 @@ const extractFromRawJson = (rawJson, preferredKeys = [], fallback = '') => {
 };
 
 const resolvePatientName = (r) => {
-  const fromRaw = extractFromRawJson(r?.rawRowJson, ['patientName', 'Patient Name', "Patient's Name", 'Pt Name', 'Name of Patient', 'Name']);
+  const fromRaw = extractFromRawJson(r?.rawRowJson, ['PatientN', 'Patient', 'patient_name', 'patientName', 'Patient Name', "Patient's Name", 'Pt Name', 'Name of Patient', 'Name']);
   if (fromRaw) return fromRaw;
   if (r?.patientName && r.patientName !== r?.wardName) return r.patientName;
   return r?.patientName || '—';
 };
 
 const resolveAdmissionDate = (r) =>
-  r?.admissionDate || extractFromRawJson(r?.rawRowJson, ['admissionDate', 'Admission Date', 'Date of Admission', 'DOA', 'Admitted Date']) || '—';
+  r?.admissionDate || extractFromRawJson(r?.rawRowJson, ['AdmnDt', 'admission_date', 'admissionDate', 'Admission Date', 'Date of Admission', 'DOA', 'Admitted Date']) || '—';
 
 const resolveDischargeDate = (r) =>
-  r?.dischargeDate || extractFromRawJson(r?.rawRowJson, ['dischargeDate', 'Discharge Date', 'Date of Discharge', 'DOD', 'Discharged Date']) || '—';
+  r?.dischargeDate || extractFromRawJson(r?.rawRowJson, ['DISCHARGE_1', 'discharge_date', 'dischargeDate', 'Discharge Date', 'Date of Discharge', 'DOD', 'Discharged Date']) || '—';
 
 const resolveDiagnosis = (r) =>
   r?.diagnosis || extractFromRawJson(r?.rawRowJson, ['diagnosis', 'Diagnosis', 'Clinical Diagnosis', 'Provisional Diagnosis']) || '—';
+
+const resolveField = (r, directVal, keys) =>
+  directVal || extractFromRawJson(r?.rawRowJson, keys) || '—';
 
 const OldPatientDashboard = () => {
   const navigate = useNavigate();
@@ -702,13 +705,29 @@ const OldPatientDashboard = () => {
               </button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', fontSize: '0.84rem' }}>
-              <div><strong>IP Number:</strong> {viewRecord.ipNumber || '—'}</div>
+              <div><strong>Inpatient Number (IP NO):</strong> {resolveField(viewRecord, viewRecord.ipNumber, ['IP NO', 'inpatient_number', 'ipNumber'])}</div>
+              <div><strong>Inpatient ID (IPID1):</strong> {resolveField(viewRecord, viewRecord.inpatientId, ['IPID1', 'inpatient_id'])}</div>
+              <div><strong>Outpatient Number (OPno):</strong> {resolveField(viewRecord, viewRecord.opNumber, ['OPno', 'outpatient_number', 'opNumber'])}</div>
               <div><strong>Patient Name:</strong> {resolvePatientName(viewRecord)}</div>
+              <div><strong>Mother&apos;s Name (MotherN):</strong> {resolveField(viewRecord, viewRecord.motherName, ['MotherN', 'mother_name'])}</div>
+              <div><strong>Care of (CoP):</strong> {resolveField(viewRecord, viewRecord.relationName, ['CoP', 'care_of', 'relationName'])}</div>
               <div><strong>Age / Gender:</strong> {[viewRecord.age, viewRecord.gender].filter(Boolean).join(' / ') || '—'}</div>
-              <div><strong>Mobile No:</strong> {viewRecord.mobileNumber || '—'}</div>
-              <div><strong>Ward Name:</strong> {viewRecord.wardName || '—'}</div>
-              <div><strong>Admission Date:</strong> {resolveAdmissionDate(viewRecord)}</div>
+              <div><strong>Mobile Number (mobileNo):</strong> {resolveField(viewRecord, viewRecord.mobileNumber, ['mobileNo', 'mobile_number', 'mobileNumber'])}</div>
+              <div><strong>Aadhaar Number (AatharNo):</strong> {resolveField(viewRecord, viewRecord.aadhaarNumber, ['AatharNo', 'aadhaar_number', 'aadhaarNumber'])}</div>
+              <div><strong>Ward Name (WARD NAME):</strong> {resolveField(viewRecord, viewRecord.wardName, ['WARD NAME', 'ward_name', 'wardName'])}</div>
+              <div><strong>Admission Date (AdmnDt):</strong> {resolveAdmissionDate(viewRecord)}</div>
+              <div><strong>Admission Time (AdmnTm):</strong> {resolveField(viewRecord, viewRecord.admissionTime, ['AdmnTm', 'admission_time'])}</div>
+              <div><strong>Discharge Status (DISCHARGE):</strong> {resolveField(viewRecord, viewRecord.dischargeStatus, ['DISCHARGE', 'discharge_status'])}</div>
               <div><strong>Discharge Date:</strong> {resolveDischargeDate(viewRecord)}</div>
+              <div><strong>MLC / NMLC Status:</strong> {resolveField(viewRecord, viewRecord.medicoLegalStatus, ['MLC/NMLC', 'NON MLC', 'MLC', 'medico_legal_status'])}</div>
+              <div><strong>MLC Number:</strong> {resolveField(viewRecord, viewRecord.medicoLegalNumber, ['MLC_1', 'medico_legal_number'])}</div>
+              <div><strong>Accident Register No (ARno):</strong> {resolveField(viewRecord, viewRecord.accidentRegisterNumber, ['ARno', 'accident_register_number'])}</div>
+              <div><strong>Case Sheet Status:</strong> {resolveField(viewRecord, viewRecord.caseSheetStatus, ['CASE SHEET', 'case_sheet_status'])}</div>
+              <div><strong>Death Status:</strong> {resolveField(viewRecord, viewRecord.deathStatus, ['Death', 'death_status'])}</div>
+              <div><strong>Occupation / Income:</strong> {[resolveField(viewRecord, viewRecord.occupation, ['Occupation', 'occupation']), resolveField(viewRecord, viewRecord.annualIncome, ['Income', 'annual_income'])].join(' / ')}</div>
+              <div><strong>Street / Village:</strong> {[resolveField(viewRecord, viewRecord.streetName, ['Street', 'street_name']), resolveField(viewRecord, viewRecord.villageName, ['Village', 'village_name'])].join(', ')}</div>
+              <div><strong>Taluk / District:</strong> {[resolveField(viewRecord, viewRecord.talukName, ['Taluk', 'taluk_name']), resolveField(viewRecord, viewRecord.districtName, ['District', 'district_name'])].join(', ')}</div>
+              <div><strong>Residential Ward (WardName):</strong> {resolveField(viewRecord, viewRecord.residentialWardName, ['WardName', 'residential_ward_name'])}</div>
               <div><strong>Source File:</strong> {viewRecord.sourceFileName || '—'}</div>
             </div>
             {viewRecord.rawRowJson && (
