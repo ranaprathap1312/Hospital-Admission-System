@@ -294,9 +294,11 @@ public class DischargeAccessController {
     }
 
     @GetMapping("/lookup/{ipInput}")
-    public ResponseEntity<?> lookupIpForQuickDischarge(@PathVariable String ipInput) {
+    public ResponseEntity<?> lookupIpForQuickDischarge(
+            @PathVariable String ipInput,
+            @RequestParam(value = "year", required = false) String year) {
         try {
-            return ResponseEntity.ok(patientService.lookupIpForQuickDischarge(ipInput));
+            return ResponseEntity.ok(patientService.lookupIpForQuickDischarge(ipInput, year));
         } catch (Exception e) {
             return ResponseEntity.status(500).body(Map.of("status", "ERROR", "error", e.getMessage()));
         }

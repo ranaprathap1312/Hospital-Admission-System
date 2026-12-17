@@ -3812,16 +3812,19 @@ public class PatientService {
         return map;
     }
 
-    private java.util.Optional<Patient> findPatientInActiveRobustly(String ipInput) {
+    private java.util.Optional<Patient> findPatientInActiveRobustly(String ipInput, String yearParam) {
         if (ipInput == null || ipInput.trim().isEmpty()) return java.util.Optional.empty();
         String clean = ipInput.trim();
         String numPart = clean.contains("-") ? clean.substring(clean.lastIndexOf("-") + 1).trim() : clean;
-        String yearPrefixed = java.time.Year.now().getValue() + "-" + numPart;
+        String effectiveYear = (yearParam != null && yearParam.trim().matches("\\d{4}"))
+                ? yearParam.trim()
+                : String.valueOf(java.time.Year.now().getValue());
+        String yearPrefixed = effectiveYear + "-" + numPart;
 
-        java.util.Optional<Patient> opt = patientRepository.findByPatientId(clean);
+        java.util.Optional<Patient> opt = patientRepository.findByPatientId(yearPrefixed);
         if (opt.isPresent()) return opt;
 
-        opt = patientRepository.findByPatientId(yearPrefixed);
+        opt = patientRepository.findByPatientId(clean);
         if (opt.isPresent()) return opt;
 
         if (!numPart.equals(clean)) {
@@ -3832,7 +3835,7 @@ public class PatientService {
         try {
             java.util.List<String> matchedIds = jdbcTemplate.queryForList(
                 "SELECT patient_id FROM active_patients WHERE UPPER(patient_id) = UPPER(?) OR UPPER(patient_id) = UPPER(?) OR patient_id LIKE ? ORDER BY id DESC LIMIT 1",
-                String.class, clean, yearPrefixed, "%-" + numPart
+                String.class, yearPrefixed, clean, "%-" + numPart
             );
             if (!matchedIds.isEmpty()) {
                 return patientRepository.findByPatientId(matchedIds.get(0));
@@ -3849,16 +3852,23 @@ public class PatientService {
      * 4. Record Not Found
      */
     public java.util.Map<String, Object> lookupIpForQuickDischarge(String ipInput) {
+        return lookupIpForQuickDischarge(ipInput, null);
+    }
+
+    public java.util.Map<String, Object> lookupIpForQuickDischarge(String ipInput, String yearParam) {
         ensureWardTransferHistoryTable();
         String clean = ipInput != null ? ipInput.trim() : "";
         if (clean.isEmpty()) {
             return java.util.Map.of("status", "NOT_FOUND", "message", "IP Number is required.");
         }
         String numPart = clean.contains("-") ? clean.substring(clean.lastIndexOf("-") + 1).trim() : clean;
-        String yearPrefixed = java.time.Year.now().getValue() + "-" + numPart;
+        String effectiveYear = (yearParam != null && yearParam.trim().matches("\\d{4}"))
+                ? yearParam.trim()
+                : String.valueOf(java.time.Year.now().getValue());
+        String yearPrefixed = effectiveYear + "-" + numPart;
 
         // Stage 1: Active Patient Table (regular ADMITTED, not TEMPORARY_ACTIVE)
-        java.util.Optional<Patient> activeOpt = findPatientInActiveRobustly(clean);
+        java.util.Optional<Patient> activeOpt = findPatientInActiveRobustly(clean, effectiveYear);
         if (activeOpt.isPresent()) {
             Patient p = activeOpt.get();
             String st = p.getStatus() != null ? p.getStatus().trim().toUpperCase() : "ADMITTED";
@@ -3913,7 +3923,10 @@ public class PatientService {
         }
 
         // Stage 3: Already Discharged Table (discharge_entry)
-        java.util.Optional<DischargeEntry> disOpt = findDischargeEntryRobustly(clean);
+        java.util.Optional<DischargeEntry> disOpt = findDischargeEntryRobustly(yearPrefixed);
+        if (disOpt.isEmpty()) {
+            disOpt = findDischargeEntryRobustly(clean);
+        }
         if (disOpt.isPresent()) {
             DischargeEntry entry = disOpt.get();
             String disNum = entry.getDischargeNumber() != null ? entry.getDischargeNumber() : "";
@@ -3963,7 +3976,7 @@ public class PatientService {
             prevWard = findMasterAdmissionRobustly(exactId).map(MasterAdmission::getWardName).orElse("General");
         }
 
-        java.util.Optional<Patient> activeOpt = findPatientInActiveRobustly(exactId);
+        java.util.Optional<Patient> activeOpt = findPatientInActiveRobustly(exactId, null);
         if (activeOpt.isPresent()) {
             Patient p = activeOpt.get();
             exactId = p.getPatientId();

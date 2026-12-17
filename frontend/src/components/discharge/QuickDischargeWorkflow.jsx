@@ -4,17 +4,16 @@ import { Calendar, Clock, Search, CheckCircle2, AlertTriangle, Save, X, Settings
 const QUICK_DISCHARGE_TYPES = [
   { key: 'N', value: 'Normal Discharge', en: 'Normal', fullEn: 'Normal Discharge', ta: 'சாதாரணம்', fullTa: 'சாதாரண டிஸ்சார்ஜ்', bg: '#dcfce7', border: '#22c55e', text: '#15803d' },
   { key: 'D', value: 'Death', en: 'Death', fullEn: 'Death', ta: 'இறப்பு', fullTa: 'இறப்பு', bg: '#fee2e2', border: '#ef4444', text: '#b91c1c' },
-  { key: 'R', value: 'Refer Higher Institution', en: 'Transfer', fullEn: 'Refer / Transfer', ta: 'மாற்றம்', fullTa: 'மேல்நிலை மருத்துவமனைக்கு மாற்றம்', bg: '#fef3c7', border: '#f59e0b', text: '#b45309' },
+  { key: 'R', value: 'Refer Higher Institution', en: 'Refer / Transfer', fullEn: 'Refer / Transfer', ta: 'மாற்றம்', fullTa: 'மேல்நிலை மருத்துவமனைக்கு மாற்றம்', bg: '#fef3c7', border: '#f59e0b', text: '#b45309' },
   { key: 'A', value: 'Abscond', en: 'Abscondent', fullEn: 'Abscondent', ta: 'சிகிச்சை இன்றி வெளியேறல்', fullTa: 'சிகிச்சை இன்றி வெளியேறல்', bg: '#f3e8ff', border: '#a855f7', text: '#7e22ce' }
 ];
 
 const DISCHARGE_SERIES_INFO = [
-  { caseType: 'MLC Case / MLC வழக்கு', prefix: 'M', format: 'MLC-####', bg: '#fff1f2' },
+  { caseType: 'MLC Case / MLC வழக்கு', prefix: 'MLC', format: 'MLC-####', bg: '#fff1f2' },
   { caseType: 'Maternity Case / மகப்பேறு வழக்கு', prefix: 'MT', format: 'MT-####', bg: '#fdf2f8' },
   { caseType: 'Insurance Case / காப்பீடு வழக்கு', prefix: 'IN', format: 'IN-####', bg: '#eff6ff' },
-  { caseType: 'Others (Non-MLC) / பிற (Non-MLC)', prefix: 'OT', format: 'OT-####', bg: '#f8fafc' },
-  { caseType: 'Death / இறப்பு', prefix: 'D', format: 'D-####', bg: '#fef2f2' },
-  { caseType: 'Normal Discharge / சாதாரணம்', prefix: 'GGN', format: 'GGN-####', bg: '#f0fdf4' }
+  { caseType: 'Death Case / இறப்பு வழக்கு', prefix: 'D', format: 'D-####', bg: '#fef2f2' },
+  { caseType: 'Others (Non-MLC) / பிற வழக்கு', prefix: 'GGN', format: 'GGN-####', bg: '#f0fdf4' }
 ];
 
 function getTodayIso() {
@@ -52,16 +51,17 @@ function getDestTable(patient, dischargeTypeVal) {
 }
 
 export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDischargeSaved }) {
-  // One-time Discharge Date & Time setting (persists across 50-100+ consecutive patients)
+  // One-time Discharge Date, Time & Year setting (persists across 50-100+ consecutive patients)
   const [dischargeDateIso, setDischargeDateIso] = useState(() => getTodayIso());
   const [dischargeTime24, setDischargeTime24] = useState(() => getCurrentTime24());
-  const [isEditingDateTime, setIsEditingDateTime] = useState(false);
+  const [ipYear, setIpYear] = useState(() => String(new Date().getFullYear()));
+  const [isEditingSettings, setIsEditingSettings] = useState(false);
 
   // IP Number & 4-stage lookup state
   const [ipInput, setIpInput] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [patient, setPatient] = useState(null);
-  const [lookupError, setLookupError] = useState(null); // { type: 'ALREADY_DISCHARGED' | 'NOT_FOUND' | 'ERROR', title, detail, dischargeNumber }
+  const [lookupError, setLookupError] = useState(null);
 
   // Single-key Discharge Type & Save state
   const [selectedTypeObj, setSelectedTypeObj] = useState(null);
@@ -81,7 +81,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
     return () => clearTimeout(t);
   }, []);
 
-  // Reset for next patient (keeps Date & Time intact!)
+  // Reset for next patient (keeps Date, Time & Year intact!)
   const handleNextPatient = useCallback(() => {
     setSuccessInfo(null);
     setPatient(null);
@@ -108,13 +108,13 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
     }, 40);
   }, []);
 
-  // 4-Stage IP Lookup
+  // 4-Stage IP Lookup (passes Year for prefix resolution)
   const handleLookupIp = useCallback(async () => {
     const cleanDigits = String(ipInput || '').replace(/\D/g, '');
     if (!cleanDigits) {
       setLookupError({
         type: 'ERROR',
-        title: 'Please enter IP Number / தயவுசெய்து IP எண்ணை உள்ளிடவும்'
+        title: 'தயவுசெய்து IP எண்ணை உள்ளிடவும் / Please enter IP Number'
       });
       return;
     }
@@ -125,37 +125,37 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
     setSelectedTypeObj(null);
 
     try {
-      const res = await fetch(`${apiBaseUrl}/api/discharge/lookup/${encodeURIComponent(cleanDigits)}`);
+      const yearQuery = ipYear && /^\d{4}$/.test(ipYear) ? `?year=${encodeURIComponent(ipYear)}` : '';
+      const res = await fetch(`${apiBaseUrl}/api/discharge/lookup/${encodeURIComponent(cleanDigits)}${yearQuery}`);
       const data = await res.json();
 
       if (data.status === 'ACTIVE' || data.status === 'TEMPORARY_ACTIVE') {
         setPatient({ ...data.patient, tableSource: data.tableSource });
-        // Blur IP input so single-key N/D/R/A works immediately without typing into IP box
         if (ipInputRef.current) ipInputRef.current.blur();
       } else if (data.status === 'ALREADY_DISCHARGED') {
         setLookupError({
           type: 'ALREADY_DISCHARGED',
-          title: 'Already Discharged / ஏற்கனவே டிஸ்சார்ஜ் செய்யப்பட்டது',
+          title: 'ஏற்கனவே டிஸ்சார்ஜ் செய்யப்பட்டது / Already Discharged',
           dischargeNumber: data.dischargeNumber,
           detail: `${data.patientName || ''} (${data.patientId || cleanDigits}) — ${data.dischargeWard || ''} | ${data.dischargeType || ''}`
         });
       } else {
         setLookupError({
           type: 'NOT_FOUND',
-          title: 'IP Number Not Found / IP எண் கிடைக்கவில்லை',
-          detail: `IP: ${cleanDigits}`
+          title: 'IP எண் கிடைக்கவில்லை / IP Number Not Found',
+          detail: `IP: ${ipYear ? `${ipYear}-` : ''}${cleanDigits}`
         });
       }
     } catch (err) {
       setLookupError({
         type: 'ERROR',
-        title: 'Search failed. Check server connection. / தேடலில் பிழை ஏற்பட்டது.',
+        title: 'தேடலில் பிழை ஏற்பட்டது / Search failed. Check server connection.',
         detail: err?.message || ''
       });
     } finally {
       setIsSearching(false);
     }
-  }, [ipInput, apiBaseUrl]);
+  }, [ipInput, ipYear, apiBaseUrl]);
 
   // Select Discharge Type & jump cursor directly to SAVE button
   const handleSelectType = useCallback((typeObj) => {
@@ -171,7 +171,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
   const handleSaveDischarge = useCallback(async () => {
     if (!patient || !selectedTypeObj || isSaving) return;
     if (!dischargeDateIso || !dischargeTime24) {
-      setSaveError('Please set Discharge Date & Time first. / முதலில் தேதி மற்றும் நேரத்தை அமைக்கவும்.');
+      setSaveError('முதலில் தேதி மற்றும் நேரத்தை அமைக்கவும் / Please set Discharge Date & Time first.');
       return;
     }
 
@@ -214,7 +214,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
       if (res.status === 409 && data?.errorCode === 'ALREADY_DISCHARGED') {
         setLookupError({
           type: 'ALREADY_DISCHARGED',
-          title: 'Already Discharged / ஏற்கனவே டிஸ்சார்ஜ் செய்யப்பட்டது',
+          title: 'ஏற்கனவே டிஸ்சார்ஜ் செய்யப்பட்டது / Already Discharged',
           dischargeNumber: data.dischargeNumber,
           detail: `${patient.patientName || ''} (${patient.patientId})`
         });
@@ -224,7 +224,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
       }
 
       if (!res.ok) {
-        setSaveError(data?.error || 'Failed to save discharge. / சேமிப்பதில் பிழை ஏற்பட்டது.');
+        setSaveError(data?.error || 'சேமிப்பதில் பிழை ஏற்பட்டது / Failed to save discharge.');
         return;
       }
 
@@ -235,13 +235,14 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
         ipNumber: patient.patientId || patient.ipNumber,
         wardName: patient.wardName,
         caseType: patient.caseType || 'NON MLC',
-        dischargeType: `${selectedTypeObj.key} - ${selectedTypeObj.fullEn} (${selectedTypeObj.fullTa})`,
+        dischargeType: selectedTypeObj.en,
+        dischargeTypeFull: `${selectedTypeObj.key} - ${selectedTypeObj.fullEn} (${selectedTypeObj.fullTa})`,
         dateTime: `${formatIsoToSlash(dischargeDateIso)} ${dischargeTime24}`
       });
 
       if (onDischargeSaved) onDischargeSaved();
     } catch (err) {
-      setSaveError(err?.message || 'Network error while saving. / சேமிப்பதில் பிழை.');
+      setSaveError(err?.message || 'சேமிப்பதில் பிழை / Network error while saving.');
     } finally {
       setIsSaving(false);
     }
@@ -297,46 +298,48 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
         flexWrap: 'wrap',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: '0.85rem',
+        gap: '0.75rem',
         boxShadow: '0 4px 12px rgba(15, 45, 92, 0.08)'
       }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '1rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Calendar size={22} color="#1d4ed8" />
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.9rem' }}>
+          {/* Discharge Date */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <Calendar size={20} color="#1d4ed8" />
             <div>
-              <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f2d5c' }}>
-                Discharge Date / டிஸ்சார்ஜ் தேதி <span style={{ color: '#dc2626' }}>*</span>
+              <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#0f2d5c' }}>
+                டிஸ்சார்ஜ் தேதி / Discharge Date <span style={{ color: '#dc2626' }}>*</span>
               </div>
-              {isEditingDateTime ? (
+              {isEditingSettings ? (
                 <input
                   type="date"
                   value={dischargeDateIso}
                   onChange={(e) => setDischargeDateIso(e.target.value)}
-                  style={{ padding: '0.32rem 0.6rem', borderRadius: '7px', border: '2px solid #2563eb', fontWeight: 800, fontSize: '0.95rem' }}
+                  style={{ padding: '0.3rem 0.55rem', borderRadius: '7px', border: '2px solid #2563eb', fontWeight: 800, fontSize: '0.92rem' }}
                 />
               ) : (
-                <div style={{ padding: '0.32rem 0.8rem', borderRadius: '7px', border: '1.5px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: 900, fontSize: '1rem', color: '#0f172a' }}>
+                <div style={{ padding: '0.3rem 0.75rem', borderRadius: '7px', border: '1.5px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: 900, fontSize: '0.98rem', color: '#0f172a' }}>
                   {formatIsoToSlash(dischargeDateIso)}
                 </div>
               )}
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Clock size={22} color="#1d4ed8" />
+          {/* Discharge Time */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <Clock size={20} color="#1d4ed8" />
             <div>
-              <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f2d5c' }}>
-                Discharge Time / டிஸ்சார்ஜ் நேரம் <span style={{ color: '#dc2626' }}>*</span>
+              <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#0f2d5c' }}>
+                டிஸ்சார்ஜ் நேரம் / Discharge Time <span style={{ color: '#dc2626' }}>*</span>
               </div>
-              {isEditingDateTime ? (
+              {isEditingSettings ? (
                 <input
                   type="time"
                   value={dischargeTime24}
                   onChange={(e) => setDischargeTime24(e.target.value)}
-                  style={{ padding: '0.32rem 0.6rem', borderRadius: '7px', border: '2px solid #2563eb', fontWeight: 800, fontSize: '0.95rem' }}
+                  style={{ padding: '0.3rem 0.55rem', borderRadius: '7px', border: '2px solid #2563eb', fontWeight: 800, fontSize: '0.92rem' }}
                 />
               ) : (
-                <div style={{ padding: '0.32rem 0.8rem', borderRadius: '7px', border: '1.5px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: 900, fontSize: '1rem', color: '#0f172a' }}>
+                <div style={{ padding: '0.3rem 0.75rem', borderRadius: '7px', border: '1.5px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: 900, fontSize: '0.98rem', color: '#0f172a' }}>
                   {dischargeTime24}
                 </div>
               )}
@@ -344,14 +347,14 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem' }}>
-          <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '10px', padding: '0.45rem 0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.7rem' }}>
+          <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '10px', padding: '0.42rem 0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <CheckCircle2 size={20} color="#16a34a" />
             <div>
-              <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#166534' }}>
-                Current Discharge Setting / தற்போதைய டிஸ்சார்ஜ் அமைப்பு
+              <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#166534' }}>
+                தற்போதைய அமைப்பு / Current Setting
               </div>
-              <div style={{ fontSize: '0.86rem', fontWeight: 900, color: '#b91c1c' }}>
+              <div style={{ fontSize: '0.84rem', fontWeight: 900, color: '#b91c1c' }}>
                 Date : {formatIsoToSlash(dischargeDateIso)} &nbsp;|&nbsp; Time : {dischargeTime24}
               </div>
             </div>
@@ -360,19 +363,19 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
           <button
             type="button"
             onClick={() => {
-              setIsEditingDateTime((prev) => !prev);
-              if (isEditingDateTime && ipInputRef.current) {
+              setIsEditingSettings((prev) => !prev);
+              if (isEditingSettings && ipInputRef.current) {
                 setTimeout(() => ipInputRef.current?.focus(), 40);
               }
             }}
             style={{
-              background: isEditingDateTime ? 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)' : 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)',
+              background: isEditingSettings ? 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)' : 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)',
               color: '#ffffff',
               border: 'none',
               borderRadius: '10px',
-              padding: '0.55rem 0.95rem',
+              padding: '0.52rem 0.9rem',
               fontWeight: 800,
-              fontSize: '0.85rem',
+              fontSize: '0.82rem',
               cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
@@ -381,58 +384,106 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
             }}
           >
             <Settings size={17} />
-            <span>{isEditingDateTime ? 'Save Date/Time / அமைப்பை சேமி' : 'Change Date/Time / தேதி / நேரம் மாற்று'}</span>
+            <span>{isEditingSettings ? 'அமைப்பை சேமி / Save Date / Time' : 'தேதி / நேரம் மாற்றும் / Change Date / Time'}</span>
           </button>
         </div>
       </div>
 
-      {/* MAIN GRID: Left Entry & Details | Right Workflow & System Flow */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 310px', gap: '0.85rem', alignItems: 'start' }}>
+      {/* MAIN GRID: Left Entry & Details | Right Workflow & Key Points */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 315px', gap: '0.85rem', alignItems: 'start' }}>
         {/* LEFT COLUMN */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-          {/* ROW 1: (1) IP Number Input + (2) Single-Key Discharge Type */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.15fr', gap: '0.85rem' }}>
-            {/* (1) IP NUMBER INPUT */}
-            <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '12px', padding: '0.85rem 1rem', boxShadow: '0 3px 10px rgba(15, 45, 92, 0.06)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.55rem' }}>
-                <span style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 900, fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>1</span>
-                <span style={{ fontWeight: 900, fontSize: '0.96rem', color: '#0f2d5c' }}>
-                  IP Number / IP எண் <span style={{ color: '#dc2626' }}>*</span>
+          {/* ROW 1: (1) Unified Year + IP Number Input | (2) Single-Key Discharge Type */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 1.2fr', gap: '0.75rem' }}>
+            {/* (1) UNIFIED IP NUMBER INPUT (Separate Year Box + Separate IP Box shown as IP : 2026 - 37874) */}
+            <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '12px', padding: '0.75rem 0.95rem', boxShadow: '0 3px 10px rgba(15, 45, 92, 0.06)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.5rem' }}>
+                <span style={{ width: '22px', height: '22px', borderRadius: '50%', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 900, fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>1</span>
+                <span style={{ fontWeight: 900, fontSize: '0.94rem', color: '#0f2d5c' }}>
+                  IP எண் / IP Number <span style={{ color: '#dc2626' }}>*</span>
                 </span>
               </div>
 
               <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'stretch' }}>
-                <input
-                  ref={ipInputRef}
-                  type="text"
-                  inputMode="numeric"
-                  value={ipInput}
-                  onChange={(e) => {
-                    const digitsOnly = e.target.value.replace(/\D/g, '');
-                    setIpInput(digitsOnly);
-                    if (lookupError) setLookupError(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleLookupIp();
-                    }
-                  }}
-                  placeholder="Enter IP Number..."
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    padding: '0.6rem 0.85rem',
-                    borderRadius: '9px',
-                    border: '2px solid #2563eb',
-                    fontSize: '1.35rem',
-                    fontWeight: 900,
-                    fontFamily: 'monospace',
-                    color: '#0f172a',
-                    outline: 'none',
-                    letterSpacing: '1px'
-                  }}
-                />
+                <div style={{
+                  flex: 1,
+                  minWidth: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  padding: '0.32rem 0.55rem',
+                  borderRadius: '11px',
+                  border: '2px solid #ef4444',
+                  backgroundColor: '#ffffff',
+                  boxShadow: '0 2px 8px rgba(239, 68, 68, 0.12)'
+                }}>
+                  <span style={{ fontWeight: 900, fontSize: '1.18rem', color: '#0f172a', whiteSpace: 'nowrap', userSelect: 'none' }}>
+                    IP :
+                  </span>
+                  <input
+                    type="text"
+                    aria-label="IP Year"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={ipYear}
+                    onChange={(e) => setIpYear(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (ipInputRef.current) ipInputRef.current.focus();
+                      }
+                    }}
+                    style={{
+                      width: '74px',
+                      padding: '0.35rem 0.35rem',
+                      borderRadius: '8px',
+                      border: '1.5px solid #93c5fd',
+                      backgroundColor: '#fef9c3',
+                      fontSize: '1.28rem',
+                      fontWeight: 900,
+                      fontFamily: 'monospace',
+                      color: '#1d4ed8',
+                      textAlign: 'center',
+                      outline: 'none'
+                    }}
+                  />
+                  <span style={{ fontWeight: 900, fontSize: '1.4rem', color: '#dc2626', userSelect: 'none' }}>
+                    -
+                  </span>
+                  <input
+                    ref={ipInputRef}
+                    type="text"
+                    aria-label="IP Number"
+                    inputMode="numeric"
+                    value={ipInput}
+                    onChange={(e) => {
+                      const digitsOnly = e.target.value.replace(/\D/g, '');
+                      setIpInput(digitsOnly);
+                      if (lookupError) setLookupError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleLookupIp();
+                      }
+                    }}
+                    placeholder="37874"
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      padding: '0.35rem 0.5rem',
+                      borderRadius: '8px',
+                      border: '1.5px solid #93c5fd',
+                      backgroundColor: '#ffffff',
+                      fontSize: '1.28rem',
+                      fontWeight: 900,
+                      fontFamily: 'monospace',
+                      color: '#0f172a',
+                      outline: 'none',
+                      letterSpacing: '0.5px'
+                    }}
+                  />
+                </div>
                 <button
                   type="button"
                   disabled={isSearching}
@@ -441,14 +492,14 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
                     background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
                     color: '#ffffff',
                     border: 'none',
-                    borderRadius: '9px',
-                    padding: '0 1rem',
+                    borderRadius: '10px',
+                    padding: '0 0.95rem',
                     fontWeight: 900,
-                    fontSize: '0.95rem',
+                    fontSize: '0.94rem',
                     cursor: isSearching ? 'wait' : 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '0.4rem',
+                    gap: '0.35rem',
                     whiteSpace: 'nowrap'
                   }}
                 >
@@ -456,21 +507,21 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
                   <span>{isSearching ? '...' : 'Enter ↵'}</span>
                 </button>
               </div>
-              <div style={{ marginTop: '0.4rem', fontSize: '0.75rem', fontWeight: 700, color: '#475569' }}>
-                Enter Full IP Number and press Enter / முழுமையான IP எண்ணை உள்ளிட்டு Enter அழுத்தவும்
+              <div style={{ marginTop: '0.38rem', fontSize: '0.7rem', fontWeight: 700, color: '#475569' }}>
+                ஆண்டு (2026) + IP எண் உள்ளிட்டு Enter அழுத்தவும்.
               </div>
             </div>
 
             {/* (2) DISCHARGE TYPE — SINGLE KEY */}
-            <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '12px', padding: '0.85rem 1rem', boxShadow: '0 3px 10px rgba(15, 45, 92, 0.06)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.55rem' }}>
-                <span style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 900, fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>2</span>
-                <span style={{ fontWeight: 900, fontSize: '0.96rem', color: '#0f2d5c' }}>
-                  Discharge Type / டிஸ்சார்ஜ் வகை <span style={{ color: '#dc2626' }}>*</span> <span style={{ fontSize: '0.82rem', color: '#475569' }}>(Single Key)</span>
+            <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '12px', padding: '0.75rem 0.9rem', boxShadow: '0 3px 10px rgba(15, 45, 92, 0.06)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.5rem' }}>
+                <span style={{ width: '22px', height: '22px', borderRadius: '50%', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 900, fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>2</span>
+                <span style={{ fontWeight: 900, fontSize: '0.9rem', color: '#0f2d5c' }}>
+                  டிஸ்சார்ஜ் வகை / Discharge Type <span style={{ fontSize: '0.78rem', color: '#475569' }}>(Single Key)</span>
                 </span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.42rem' }}>
                 {QUICK_DISCHARGE_TYPES.map((dt) => {
                   const isSel = selectedTypeObj?.key === dt.key;
                   return (
@@ -482,8 +533,8 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
                       style={{
                         backgroundColor: dt.bg,
                         border: isSel ? `3px solid ${dt.text}` : `1.5px solid ${dt.border}`,
-                        borderRadius: '10px',
-                        padding: '0.45rem 0.35rem',
+                        borderRadius: '9px',
+                        padding: '0.4rem 0.25rem',
                         cursor: patient ? 'pointer' : 'not-allowed',
                         opacity: patient ? 1 : 0.6,
                         textAlign: 'center',
@@ -492,9 +543,9 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
                         transition: 'all 0.12s ease'
                       }}
                     >
-                      <div style={{ fontSize: '1.35rem', fontWeight: 900, color: dt.text, lineHeight: 1.1 }}>{dt.key}</div>
-                      <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>{dt.en}</div>
-                      <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#334155', lineHeight: 1.2 }}>({dt.ta})</div>
+                      <div style={{ fontSize: '1.25rem', fontWeight: 900, color: dt.text, lineHeight: 1.1 }}>{dt.key}</div>
+                      <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>{dt.en}</div>
+                      <div style={{ fontSize: '0.64rem', fontWeight: 700, color: '#334155', lineHeight: 1.2 }}>({dt.ta})</div>
                     </button>
                   );
                 })}
@@ -508,7 +559,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
               backgroundColor: lookupError.type === 'ALREADY_DISCHARGED' ? '#fffbeb' : '#fef2f2',
               border: `2px solid ${lookupError.type === 'ALREADY_DISCHARGED' ? '#f59e0b' : '#ef4444'}`,
               borderRadius: '12px',
-              padding: '0.9rem 1.1rem',
+              padding: '0.85rem 1.05rem',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -517,11 +568,11 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <ShieldAlert size={28} color={lookupError.type === 'ALREADY_DISCHARGED' ? '#d97706' : '#dc2626'} />
                 <div>
-                  <div style={{ fontSize: '1.05rem', fontWeight: 900, color: lookupError.type === 'ALREADY_DISCHARGED' ? '#92400e' : '#b91c1c' }}>
+                  <div style={{ fontSize: '1.02rem', fontWeight: 900, color: lookupError.type === 'ALREADY_DISCHARGED' ? '#92400e' : '#b91c1c' }}>
                     {lookupError.title}
                   </div>
                   {lookupError.detail && (
-                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#334155', marginTop: '2px' }}>
+                    <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#334155', marginTop: '2px' }}>
                       {lookupError.detail}
                     </div>
                   )}
@@ -537,56 +588,56 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
 
           {/* PATIENT DETAILS CARD */}
           <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 4px 12px rgba(15, 45, 92, 0.08)' }}>
-            <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.55rem 1rem', fontWeight: 900, fontSize: '0.98rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span>👤 Patient Details / நோயாளர் விவரம்</span>
+            <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.52rem 1rem', fontWeight: 900, fontSize: '0.96rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span>👤 நோயாளி விவரங்கள் / Patient Details</span>
               {patient?.tableSource === 'TEMPORARY_ACTIVE' && (
-                <span style={{ backgroundColor: '#fde047', color: '#92400e', padding: '2px 10px', borderRadius: '999px', fontSize: '0.76rem', fontWeight: 900 }}>
+                <span style={{ backgroundColor: '#fde047', color: '#92400e', padding: '2px 10px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 900 }}>
                   Temporary Active → Auto-Promote on Save
                 </span>
               )}
             </div>
 
             {!patient ? (
-              <div style={{ padding: '1.8rem 1rem', textAlign: 'center', color: '#64748b', fontWeight: 700, fontSize: '0.95rem' }}>
-                IP Number உள்ளிட்டு Enter அழுத்தவும் — நோயாளர் விவரங்கள் தானாகத் தோன்றும்.
+              <div style={{ padding: '1.6rem 1rem', textAlign: 'center', color: '#64748b', fontWeight: 700, fontSize: '0.92rem' }}>
+                IP எண் உள்ளிட்டு Enter அழுத்தவும் — நோயாளர் விவரங்கள் திரையில் தோன்றும்.
               </div>
             ) : (
-              <div style={{ padding: '0.9rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div style={{ padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 145px', gap: '0.85rem', alignItems: 'center' }}>
                   {/* Col 1 */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', rowGap: '0.35rem', fontSize: '0.88rem' }}>
-                    <span style={{ color: '#475569', fontWeight: 700 }}>IP Number / IP எண் :</span>
-                    <span style={{ fontWeight: 900, color: '#0f172a', fontFamily: 'monospace', fontSize: '0.98rem' }}>{patient.patientId || patient.ipNumber}</span>
+                  <div style={{ display: 'grid', gridTemplateColumns: '155px 1fr', rowGap: '0.32rem', fontSize: '0.85rem' }}>
+                    <span style={{ color: '#475569', fontWeight: 700 }}>IP எண் / IP No :</span>
+                    <span style={{ fontWeight: 900, color: '#0f172a', fontFamily: 'monospace', fontSize: '0.96rem' }}>{patient.patientId || patient.ipNumber}</span>
 
-                    <span style={{ color: '#475569', fontWeight: 700 }}>Patient Name / பெயர் :</span>
+                    <span style={{ color: '#475569', fontWeight: 700 }}>நோயாளி பெயர் / Name :</span>
                     <span style={{ fontWeight: 900, color: '#0f172a' }}>{patient.patientName || '—'}</span>
 
-                    <span style={{ color: '#475569', fontWeight: 700 }}>Age & Sex / வயது & பாலினம் :</span>
+                    <span style={{ color: '#475569', fontWeight: 700 }}>வயது / பாலினம் / Age / Sex :</span>
                     <span style={{ fontWeight: 800, color: '#0f172a' }}>
                       {patient.age ? `${patient.age} Years` : '—'} / {patient.gender || '—'}
                     </span>
 
-                    <span style={{ color: '#475569', fontWeight: 700 }}>Case Type / வழக்கு வகை :</span>
+                    <span style={{ color: '#475569', fontWeight: 700 }}>வகை / Case Type :</span>
                     <span style={{ fontWeight: 900, color: String(patient.caseType || '').toUpperCase() === 'MLC' ? '#dc2626' : '#15803d' }}>
                       {patient.caseType || 'NON MLC'}
                     </span>
 
-                    <span style={{ color: '#475569', fontWeight: 700 }}>Admission Date / அனுமதி :</span>
+                    <span style={{ color: '#475569', fontWeight: 700 }}>அனுமதி தேதி / Adm Date :</span>
                     <span style={{ fontWeight: 800, color: '#0f172a' }}>{patient.admissionDate || '—'}</span>
                   </div>
 
                   {/* Col 2 */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', rowGap: '0.35rem', fontSize: '0.88rem' }}>
-                    <span style={{ color: '#475569', fontWeight: 700 }}>Father's Name / தந்தை :</span>
+                  <div style={{ display: 'grid', gridTemplateColumns: '155px 1fr', rowGap: '0.32rem', fontSize: '0.85rem' }}>
+                    <span style={{ color: '#475569', fontWeight: 700 }}>தந்தை பெயர் / Father's Name :</span>
                     <span style={{ fontWeight: 800, color: '#0f172a' }}>{patient.fatherName || '—'}</span>
 
-                    <span style={{ color: '#475569', fontWeight: 700 }}>Mother's Name / தாய் :</span>
+                    <span style={{ color: '#475569', fontWeight: 700 }}>தாய் பெயர் / Mother's Name :</span>
                     <span style={{ fontWeight: 800, color: '#0f172a' }}>{patient.motherName || '—'}</span>
 
-                    <span style={{ color: '#475569', fontWeight: 700 }}>Relative Name / உறவினர் :</span>
+                    <span style={{ color: '#475569', fontWeight: 700 }}>உறவினர் பெயர் / Relative :</span>
                     <span style={{ fontWeight: 800, color: '#0f172a' }}>{patient.relativeName || patient.motherName || '—'}</span>
 
-                    <span style={{ color: '#475569', fontWeight: 700 }}>Address / முகவரி :</span>
+                    <span style={{ color: '#475569', fontWeight: 700 }}>முகவரி / Address :</span>
                     <span style={{ fontWeight: 800, color: '#0f172a' }}>{patient.address || '—'}</span>
                   </div>
 
@@ -599,7 +650,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
                     boxShadow: '0 4px 12px rgba(37, 99, 235, 0.2)'
                   }}>
                     <div style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.3rem 0.5rem', fontSize: '0.82rem', fontWeight: 900 }}>
-                      WARD / வார்டு
+                      வார்டு / WARD
                     </div>
                     <div style={{ backgroundColor: '#fde047', color: '#0f2d5c', padding: '0.65rem 0.4rem', fontSize: '2.1rem', fontWeight: 900, lineHeight: 1.1 }}>
                       {patient.wardName || '—'}
@@ -610,7 +661,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
                 {/* SELECTED DISCHARGE TYPE + SAVE & CLEAR */}
                 <div style={{
                   borderTop: '1.5px solid #e2e8f0',
-                  paddingTop: '0.75rem',
+                  paddingTop: '0.7rem',
                   display: 'flex',
                   flexWrap: 'wrap',
                   alignItems: 'center',
@@ -618,21 +669,21 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
                   gap: '0.75rem'
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: '0.84rem', fontWeight: 800, color: '#334155' }}>
-                      Discharge Type Selected / தேர்ந்தெடுக்கப்பட்ட வகை :
+                    <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#334155' }}>
+                      தேர்ந்தெடுக்கப்பட்ட டிஸ்சார்ஜ் வகை / Selected Discharge Type :
                     </span>
                     {selectedTypeObj ? (
-                      <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1.5px solid #22c55e', borderRadius: '8px', padding: '0.32rem 0.75rem', fontWeight: 900, fontSize: '0.88rem' }}>
-                        {selectedTypeObj.key} - {selectedTypeObj.fullEn} ({selectedTypeObj.fullTa}) ✓
+                      <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1.5px solid #22c55e', borderRadius: '8px', padding: '0.3rem 0.72rem', fontWeight: 900, fontSize: '0.86rem' }}>
+                        {selectedTypeObj.key} - {selectedTypeObj.en} ({selectedTypeObj.ta}) ✓
                       </span>
                     ) : (
-                      <span style={{ backgroundColor: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.32rem 0.75rem', fontWeight: 800, fontSize: '0.85rem' }}>
+                      <span style={{ backgroundColor: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.3rem 0.72rem', fontWeight: 800, fontSize: '0.84rem' }}>
                         Press N / D / R / A
                       </span>
                     )}
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
                     <button
                       ref={saveBtnRef}
                       type="button"
@@ -643,18 +694,18 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
                         color: '#ffffff',
                         border: '2px solid #15803d',
                         borderRadius: '10px',
-                        padding: '0.55rem 1.25rem',
+                        padding: '0.52rem 1.2rem',
                         fontWeight: 900,
-                        fontSize: '0.96rem',
+                        fontSize: '0.94rem',
                         cursor: selectedTypeObj && !isSaving ? 'pointer' : 'not-allowed',
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '0.45rem',
+                        gap: '0.42rem',
                         boxShadow: selectedTypeObj ? '0 4px 12px rgba(22, 163, 74, 0.35)' : 'none'
                       }}
                     >
                       <Save size={18} />
-                      <span>{isSaving ? 'Saving... / சேமிக்கிறது...' : 'Save (Enter) / சேமி (Enter)'}</span>
+                      <span>{isSaving ? 'சேமிக்கிறது... / Saving...' : 'சேமி (Enter) / Save (Enter)'}</span>
                     </button>
 
                     <button
@@ -665,17 +716,17 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
                         color: '#334155',
                         border: '1.5px solid #cbd5e1',
                         borderRadius: '10px',
-                        padding: '0.55rem 0.9rem',
+                        padding: '0.52rem 0.85rem',
                         fontWeight: 800,
-                        fontSize: '0.88rem',
+                        fontSize: '0.86rem',
                         cursor: 'pointer',
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '0.35rem'
+                        gap: '0.32rem'
                       }}
                     >
                       <X size={16} />
-                      <span>Clear / அழி</span>
+                      <span>அழி / Clear</span>
                     </button>
                   </div>
                 </div>
@@ -692,14 +743,14 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
           {/* DISCHARGE NUMBER SERIES REFERENCE TABLE */}
           <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '12px', overflow: 'hidden' }}>
             <div style={{ backgroundColor: '#0284c7', color: '#ffffff', padding: '0.45rem 0.9rem', fontWeight: 900, fontSize: '0.88rem' }}>
-              Discharge Number Series / டிஸ்சார்ஜ் எண் தொடர் (Backend Preserved)
+              டிஸ்சார்ஜ் எண் தொடர்கள் / Discharge Number Series
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
               <thead>
                 <tr style={{ backgroundColor: '#eff6ff', color: '#0f2d5c' }}>
-                  <th style={{ padding: '0.4rem 0.75rem', textAlign: 'left', borderBottom: '1px solid #bfdbfe' }}>Case Type / வழக்கு வகை</th>
-                  <th style={{ padding: '0.4rem 0.75rem', textAlign: 'center', borderBottom: '1px solid #bfdbfe' }}>Prefix / முன்னெழுத்து</th>
-                  <th style={{ padding: '0.4rem 0.75rem', textAlign: 'left', borderBottom: '1px solid #bfdbfe' }}>Number Format / எண் வடிவம்</th>
+                  <th style={{ padding: '0.4rem 0.75rem', textAlign: 'left', borderBottom: '1px solid #bfdbfe' }}>வகை / Case Type</th>
+                  <th style={{ padding: '0.4rem 0.75rem', textAlign: 'center', borderBottom: '1px solid #bfdbfe' }}>Prefix</th>
+                  <th style={{ padding: '0.4rem 0.75rem', textAlign: 'left', borderBottom: '1px solid #bfdbfe' }}>எண் வடிவம் / Number Format</th>
                 </tr>
               </thead>
               <tbody>
@@ -715,44 +766,40 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Workflow + System Flow */}
+        {/* RIGHT COLUMN: Workflow + Key Points */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
           {/* Workflow */}
           <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '12px', overflow: 'hidden' }}>
             <div style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.5rem 0.85rem', fontWeight: 900, fontSize: '0.92rem' }}>
-              ⚙️ Workflow / செயல்முறை
+              ⇄ செயல்முறை / Workflow
             </div>
-            <div style={{ padding: '0.75rem 0.85rem', display: 'flex', flexDirection: 'column', gap: '0.55rem', fontSize: '0.78rem', fontWeight: 700, color: '#0f172a' }}>
+            <div style={{ padding: '0.75rem 0.85rem', display: 'flex', flexDirection: 'column', gap: '0.52rem', fontSize: '0.77rem', fontWeight: 700, color: '#0f172a' }}>
               {[
-                ['1', 'தேதி & நேரம் ஒருமுறை அமைக்கவும்', 'Set Date & Time — One Time'],
-                ['2', 'IP எண்ணை உள்ளிட்டு Enter அழுத்தவும்', 'Enter IP Number and Press Enter'],
-                ['3', 'நோயாளர் விவரங்கள் தானாகக் காண்பிக்கப்படும்', 'Patient Details & Ward Displayed'],
-                ['4', 'N / D / R / A — முதல் எழுத்தை உள்ளிடவும்', 'Single Key Discharge Type Selection'],
-                ['5', 'Save பட்டனில் Enter அழுத்தவும்', 'Press Enter to Save'],
-                ['6', 'டிஸ்சார்ஜ் எண் உடனடியாகக் காண்பிக்கப்படும்', 'Discharge Number Displayed'],
-                ['7', 'Enter அழுத்தி அடுத்த IP-க்கு செல்லவும்', 'Press Enter for Next IP']
-              ].map(([num, ta, en]) => (
+                ['1', 'IP எண்ணை உள்ளிட்டு Enter அழுத்தவும்.'],
+                ['2', 'டிஸ்சார்ஜ் வகையை தேர்வு செய்யவும் (N / D / R / A).'],
+                ['3', 'Save (Enter) அழுத்தி பதிவு செய்யவும்.'],
+                ['4', 'வெற்றி செய்தி மற்றும் டிஸ்சார்ஜ் எண் காண்பிக்கப்படும்.'],
+                ['5', 'Enter அழுத்தியதும் அடுத்த IP எண்ணை உள்ளிடலாம்.']
+              ].map(([num, ta]) => (
                 <div key={num} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
                   <span style={{ width: '20px', height: '20px', borderRadius: '50%', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 900, fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{num}</span>
-                  <div>
-                    <div>{ta}</div>
-                    <div style={{ color: '#475569', fontSize: '0.71rem' }}>({en})</div>
-                  </div>
+                  <div>{ta}</div>
                 </div>
               ))}
             </div>
           </div>
 
-          {/* System Flow */}
+          {/* Key Points */}
           <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '12px', overflow: 'hidden' }}>
-            <div style={{ backgroundColor: '#0284c7', color: '#ffffff', padding: '0.5rem 0.85rem', fontWeight: 900, fontSize: '0.92rem' }}>
-              🗄️ System Flow / அமைப்பு ஓட்டம்
+            <div style={{ backgroundColor: '#be123c', color: '#ffffff', padding: '0.5rem 0.85rem', fontWeight: 900, fontSize: '0.9rem' }}>
+              🎯 முக்கிய குறிப்புகள் / Key Points
             </div>
-            <div style={{ padding: '0.75rem 0.85rem', display: 'flex', flexDirection: 'column', gap: '0.55rem', fontSize: '0.77rem', fontWeight: 700, color: '#0f172a' }}>
-              <div>✓ முதலில் <strong>Active Patient Table</strong>-ல் தேடவும்</div>
-              <div>✓ இல்லை என்றால் <strong>Temporary Active</strong>-ல் தேடவும் (கண்டறியப்பட்டால் Active-க்கு மாற்றவும்)</div>
-              <div>✓ இல்லை என்றால் <strong>Discharge Table</strong>-ல் தேடவும் (இருந்தால்: "Already Discharged" எனக் காட்டவும்)</div>
-              <div>✓ எந்த Table-யிலும் இல்லை என்றால் <strong>"IP Number Not Found"</strong> எனக் காட்டவும்</div>
+            <div style={{ padding: '0.75rem 0.85rem', display: 'flex', flexDirection: 'column', gap: '0.48rem', fontSize: '0.76rem', fontWeight: 700, color: '#0f172a' }}>
+              <div>✓ <strong>IP எண் இரண்டு பகுதிகள்</strong> (ஆண்டு + எண்) ஆனாலும், ஒரே வடிவில் (IP : {ipYear || '2026'} - 37874) தோன்றும்.</div>
+              <div>✓ டிஸ்சார்ஜ் எண் மாற்றப்படாது.</div>
+              <div>✓ <strong>N</strong> = Normal, <strong>D</strong> = Death, <strong>R</strong> = Refer, <strong>A</strong> = Abscondent.</div>
+              <div>✓ <strong>தேதி மற்றும் நேரம்</strong> ஒருமுறை அமைத்தால் தொடர்ந்து பயன்படுத்தலாம்.</div>
+              <div>✓ தொடர்ந்து பல நோயாளிகளுக்காக விரைவு பதிவு செய்யலாம்.</div>
             </div>
           </div>
         </div>
@@ -771,11 +818,11 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
             border: '4px solid #16a34a',
             boxShadow: '0 25px 60px rgba(0, 0, 0, 0.38)'
           }}>
-            <div style={{ fontSize: '1.38rem', fontWeight: 900, color: '#15803d' }}>
-              Discharge Saved Successfully
-            </div>
-            <div style={{ fontSize: '1rem', fontWeight: 800, color: '#166534', marginBottom: '1rem' }}>
+            <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#15803d' }}>
               டிஸ்சார்ஜ் பதிவு வெற்றிகரமாக சேமிக்கப்பட்டது
+            </div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#0f172a', marginBottom: '0.95rem' }}>
+              Discharge Saved Successfully
             </div>
 
             <div style={{
@@ -785,30 +832,26 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
               padding: '0.85rem 1rem',
               marginBottom: '1rem'
             }}>
-              <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#0f172a' }}>
-                Discharge No / டிஸ்சார்ஜ் எண் :
+              <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#0f172a' }}>
+                டிஸ்சார்ஜ் எண் / Discharge No
               </div>
-              <div style={{ fontSize: '2.3rem', fontWeight: 900, color: '#b91c1c', fontFamily: 'monospace', letterSpacing: '1px', lineHeight: 1.15 }}>
+              <div style={{ fontSize: '2.45rem', fontWeight: 900, color: '#dc2626', fontFamily: 'monospace', letterSpacing: '1px', lineHeight: 1.15 }}>
                 {successInfo.dischargeNumber}
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '0.65rem', marginBottom: '1rem', fontSize: '0.92rem', fontWeight: 800, color: '#0f172a' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: '0.65rem', marginBottom: '0.85rem', fontSize: '0.94rem', fontWeight: 800, color: '#0f172a' }}>
               <span>IP : <strong>{successInfo.ipNumber}</strong></span>
               <span>|</span>
-              <span>Patient : <strong>{successInfo.patientName}</strong></span>
-            </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: '0.75rem', marginBottom: '1.15rem', fontSize: '0.9rem', fontWeight: 800 }}>
-              <span>Type : <strong style={{ color: '#1d4ed8' }}>{successInfo.dischargeType}</strong></span>
+              <span>வகை : <strong style={{ color: '#1d4ed8' }}>{successInfo.dischargeType}</strong></span>
               <span>|</span>
-              <span style={{ backgroundColor: '#fde047', color: '#0f2d5c', border: '2px solid #2563eb', borderRadius: '8px', padding: '0.2rem 0.75rem', fontSize: '1.1rem', fontWeight: 900 }}>
-                Ward : {successInfo.wardName}
+              <span style={{ backgroundColor: '#fde047', color: '#0f2d5c', border: '2px solid #2563eb', borderRadius: '8px', padding: '0.18rem 0.65rem', fontSize: '1.08rem', fontWeight: 900 }}>
+                வார்டு : {successInfo.wardName}
               </span>
             </div>
 
-            <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#475569', marginBottom: '1.1rem' }}>
-              Date & Time : <strong>{successInfo.dateTime}</strong>
+            <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#334155', marginBottom: '1.1rem' }}>
+              Patient : <strong>{successInfo.patientName}</strong> &nbsp;|&nbsp; {successInfo.dateTime}
             </div>
 
             <button
@@ -828,7 +871,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
                 boxShadow: '0 6px 16px rgba(22, 163, 74, 0.38)'
               }}
             >
-              ✓ Enter – Next IP / Enter – அடுத்த IP
+              ✓ Enter – அடுத்த IP / Enter – Next IP
             </button>
           </div>
         </div>
