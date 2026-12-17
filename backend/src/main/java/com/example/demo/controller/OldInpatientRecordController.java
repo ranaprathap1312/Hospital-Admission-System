@@ -144,19 +144,19 @@ public class OldInpatientRecordController {
             rec.setUploadedAt(now);
 
             rec.setIpNumber(truncate(strVal(row, "IP NO", "inpatient_number", "ipNumber", "ipNo", "ip_no", "IP Number", "IP No", "IP.No", "Reg No"), 120));
-            rec.setPatientName(truncate(strVal(row, "PatientN", "Patient", "patient_name", "patientName", "Patient Name", "Patient's Name", "Pt Name", "Name of Patient", "name", "Name"), 255));
+            rec.setPatientName(truncate(strVal(row, "Patient Name", "PatientN", "Patient", "patient_name", "patientName", "Patient's Name", "Pt Name", "Name of Patient", "name", "Name"), 255));
             rec.setWardName(truncate(strVal(row, "WARD NAME", "ward_name", "wardName", "Ward Name", "ward", "Ward"), 160));
-            rec.setDischargeStatus(truncate(strVal(row, "DISCHARGE", "discharge_status", "dischargeStatus", "Discharge Status"), 120));
+            rec.setDischargeStatus(truncate(strVal(row, "Discharge Type", "DISCHARGE", "discharge_status", "dischargeStatus", "Discharge Status"), 120));
             rec.setMedicoLegalStatus(truncate(strVal(row, "MLC/NMLC", "NON MLC", "MLC", "medico_legal_status", "medicoLegalStatus"), 120));
-            rec.setDischargeDate(truncate(strVal(row, "DISCHARGE_1", "discharge_date", "dischargeDate", "Discharge Date", "Date of Discharge", "DOD", "Discharged Date", "dod"), 100));
-            rec.setCaseSheetStatus(truncate(strVal(row, "CASE SHEET", "case_sheet_status", "caseSheetStatus", "Case Sheet Status"), 120));
-            rec.setDeathStatus(truncate(strVal(row, "Death", "death_status", "deathStatus", "Death Status"), 120));
+            rec.setDischargeDate(truncate(strVal(row, "Discharge Date", "DISCHARGE_1", "discharge_date", "dischargeDate", "Date of Discharge", "DOD", "Discharged Date", "dod"), 100));
+            rec.setCaseSheetStatus(truncate(strVal(row, "Case Sheet Received Date", "CASE SHEET", "case_sheet_status", "caseSheetStatus", "Case Sheet Status"), 120));
+            rec.setDeathStatus(truncate(strVal(row, "Death Number", "Death", "death_status", "deathStatus", "Death Status"), 120));
             rec.setInpatientId(truncate(strVal(row, "IPID1", "inpatient_id", "inpatientId", "Inpatient ID"), 120));
             rec.setOpNumber(truncate(strVal(row, "OPno", "outpatient_number", "opNumber", "opNo", "OP No"), 120));
             rec.setAdmissionDate(truncate(strVal(row, "AdmnDt", "admission_date", "admissionDate", "Admission Date", "Date of Admission", "DOA", "Admitted Date", "doa"), 100));
             rec.setAdmissionTime(truncate(strVal(row, "AdmnTm", "admission_time", "admissionTime", "Admission Time"), 80));
-            rec.setMedicoLegalNumber(truncate(strVal(row, "MLC_1", "medico_legal_number", "medicoLegalNumber", "MLC No", "MLC"), 120));
-            rec.setAccidentRegisterNumber(truncate(strVal(row, "ARno", "accident_register_number", "accidentRegisterNumber", "AR No"), 120));
+            rec.setMedicoLegalNumber(truncate(strVal(row, "MLC Number", "MLC_1", "medico_legal_number", "medicoLegalNumber", "MLC No", "MLC"), 120));
+            rec.setAccidentRegisterNumber(truncate(strVal(row, "NON-MLC Number", "ARno", "accident_register_number", "accidentRegisterNumber", "AR No"), 120));
             rec.setMotherName(truncate(strVal(row, "MotherN", "mother_name", "motherName", "Mother's Name", "Mother Name"), 255));
             rec.setAge(truncate(strVal(row, "Age", "age", "Patient Age"), 50));
             rec.setGender(truncate(strVal(row, "Gender", "gender", "sex", "Sex"), 40));

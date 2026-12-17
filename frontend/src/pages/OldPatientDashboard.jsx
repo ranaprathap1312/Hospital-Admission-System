@@ -130,8 +130,52 @@ const resolveAdmissionDate = (r) => {
 };
 
 const resolveDischargeDate = (r) => {
-  const raw = r?.dischargeDate || extractFromRawJson(r?.rawRowJson, ['DISCHARGE_1', 'Discharge Date', 'discharge_date', 'dischargeDate', 'Date of Discharge', 'DOD', 'Discharged Date']);
+  const direct = r?.dischargeDate || extractFromRawJson(r?.rawRowJson, ['Discharge Date', 'DISCHARGE_1', 'discharge_date', 'dischargeDate', 'Date of Discharge', 'DOD', 'Discharged Date']);
+  if (direct && String(direct).trim()) return formatDisplayDateDDMMYYYY(direct);
+  const dd = extractFromRawJson(r?.rawRowJson, ['DD']);
+  const mm = extractFromRawJson(r?.rawRowJson, ['MM']);
+  const yyyy = extractFromRawJson(r?.rawRowJson, ['YYYY']);
+  if (dd && mm && yyyy) {
+    return `${String(dd).trim().padStart(2, '0')}/${String(mm).trim().padStart(2, '0')}/${String(yyyy).trim()}`;
+  }
+  return '—';
+};
+
+const resolveCaseSheetReceivedDate = (r) => {
+  const raw = r?.caseSheetStatus || extractFromRawJson(r?.rawRowJson, ['Case Sheet Received Date', 'Reced On', 'CASE SHEET', 'case_sheet_status']);
   return formatDisplayDateDDMMYYYY(raw);
+};
+
+const resolveSingleStatusAndNumbers = (r) => {
+  const statusRaw = resolveField(r, r?.medicoLegalStatus, ['MLC/NMLC', 'NMLC', 'medico_legal_status']);
+  const disType = resolveField(r, r?.dischargeStatus, ['Discharge Type', 'DISCHARGE', 'discharge_status']);
+  const deathRaw = resolveField(r, r?.deathStatus, ['Death Number', 'Death', 'death_status']);
+  const mlcRaw = resolveField(r, r?.medicoLegalNumber, ['MLC Number', 'MLC_1', 'MLC', 'medico_legal_number']);
+  const nonMlcRaw = resolveField(r, null, ['NON-MLC Number', 'NON MLC', 'NON MLC_1']);
+
+  const toPositiveNum = (v) => {
+    const n = Number(String(v || '').replace(/[^\d.-]/g, ''));
+    return !Number.isNaN(n) && n > 0 ? String(Math.round(n)) : '—';
+  };
+
+  const upperStatus = String(statusRaw || '').toUpperCase();
+  const upperDisType = String(disType || '').toUpperCase();
+
+  let finalStatus = '—';
+  if (upperDisType.includes('DEATH') || upperStatus.includes('DEATH')) {
+    finalStatus = 'DEATH';
+  } else if (upperStatus.includes('NON') || upperStatus.includes('NMLC')) {
+    finalStatus = 'NON-MLC';
+  } else if (upperStatus.includes('MLC')) {
+    finalStatus = 'MLC';
+  }
+
+  return {
+    finalStatus,
+    deathNumber: finalStatus === 'DEATH' ? toPositiveNum(deathRaw) : '—',
+    mlcNumber: finalStatus === 'MLC' ? toPositiveNum(mlcRaw) : '—',
+    nonMlcNumber: finalStatus === 'NON-MLC' ? toPositiveNum(nonMlcRaw) : '—',
+  };
 };
 
 const resolveDiagnosis = (r) =>
@@ -141,10 +185,25 @@ const resolveMlcBadge = (statusStr) => {
   const s = String(statusStr || '').trim();
   if (!s || s === '—') return <span style={{ color: '#64748b' }}>—</span>;
   const upper = s.toUpperCase();
+  if (upper === 'DEATH' || upper.includes('DEATH')) {
+    return (
+      <span style={{
+        padding: '2px 9px',
+        borderRadius: '999px',
+        fontSize: '0.73rem',
+        fontWeight: 900,
+        backgroundColor: '#7f1d1d',
+        color: '#ffffff',
+        whiteSpace: 'nowrap',
+      }}>
+        DEATH
+      </span>
+    );
+  }
   const isNonMlc = upper.includes('NON') || upper.includes('NMLC');
   return (
     <span style={{
-      padding: '2px 8px',
+      padding: '2px 9px',
       borderRadius: '999px',
       fontSize: '0.73rem',
       fontWeight: 800,
@@ -153,7 +212,7 @@ const resolveMlcBadge = (statusStr) => {
       border: `1px solid ${isNonMlc ? '#86efac' : '#fca5a5'}`,
       whiteSpace: 'nowrap',
     }}>
-      {s}
+      {isNonMlc ? 'NON-MLC' : 'MLC'}
     </span>
   );
 };
@@ -262,30 +321,71 @@ const OldPatientDashboard = () => {
       const wb = XLSX.read(buffer, { type: 'array', cellDates: false });
       const firstSheetName = wb.SheetNames[0];
       const sheet = wb.Sheets[firstSheetName];
-      const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: true });
-      const rows = rawRows.map((row) => {
-        const cleaned = {};
-        Object.entries(row).forEach(([k, v]) => {
-          if (typeof v === 'number') {
-            const lk = k.toLowerCase();
-            if ((lk.includes('dt') || lk.includes('date')) && v > 20000 && v < 80000) {
-              cleaned[k] = formatDisplayDateDDMMYYYY(v);
-            } else if ((lk.includes('tm') || lk.includes('time')) && v >= 0 && v < 1) {
-              const totalMins = Math.round(v * 24 * 60);
-              const hh = String(Math.floor(totalMins / 60) % 24).padStart(2, '0');
-              const mm = String(totalMins % 60).padStart(2, '0');
-              cleaned[k] = `${hh}:${mm}`;
-            } else if (Math.abs(v) >= 1e7) {
-              cleaned[k] = v.toFixed(0);
-            } else {
-              cleaned[k] = String(v);
-            }
-          } else {
-            cleaned[k] = String(v ?? '').trim();
-          }
+      const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: true });
+      const row0 = Array.isArray(matrix[0]) ? matrix[0].map((c) => String(c ?? '').trim()) : [];
+      const row1 = Array.isArray(matrix[1]) ? matrix[1].map((c) => String(c ?? '').trim()) : [];
+      const isTwoRowDischargeHeader =
+        row1.some((c) => /^dd$/i.test(c)) &&
+        row1.some((c) => /^mm$/i.test(c)) &&
+        row1.some((c) => /^yyyy$/i.test(c));
+
+      let rows = [];
+      if (isTwoRowDischargeHeader) {
+        const ddIdx = row1.findIndex((c) => /^dd$/i.test(c));
+        const mmIdx = row1.findIndex((c) => /^mm$/i.test(c));
+        const yyyyIdx = row1.findIndex((c) => /^yyyy$/i.test(c));
+        const recedIdx = row1.findIndex((c) => /reced/i.test(c));
+        const typeIdx = row1.findIndex((c) => /^type$/i.test(c));
+        const nmlcIdx = row1.findIndex((c) => /^nmlc$/i.test(c));
+
+        rows = matrix.slice(2).filter((r) => Array.isArray(r) && r.some((cell) => String(cell ?? '').trim() !== '')).map((r) => {
+          const dd = String(r[ddIdx] ?? '').trim().padStart(2, '0');
+          const mm = String(r[mmIdx] ?? '').trim().padStart(2, '0');
+          const yyyy = String(r[yyyyIdx] ?? '').trim();
+          const joinedDisDate = dd && mm && yyyy ? `${dd}/${mm}/${yyyy}` : '';
+          const recedVal = recedIdx >= 0 ? formatDisplayDateDDMMYYYY(r[recedIdx]) : '';
+          return {
+            'IP NO': String(r[0] ?? '').trim(),
+            'Patient Name': String(r[1] ?? '').trim(),
+            'WARD NAME': String(r[2] ?? '').trim(),
+            'Discharge Type': String(r[typeIdx >= 0 ? typeIdx : 3] ?? '').trim(),
+            'MLC/NMLC': String(r[nmlcIdx >= 0 ? nmlcIdx : 4] ?? '').trim(),
+            'DD': String(r[ddIdx] ?? '').trim(),
+            'MM': String(r[mmIdx] ?? '').trim(),
+            'YYYY': yyyy,
+            'Discharge Date': joinedDisDate,
+            'Case Sheet Received Date': recedVal === '—' ? '' : recedVal,
+            'Death Number': String(r[9] ?? '').trim(),
+            'MLC Number': String(r[10] ?? '').trim(),
+            'NON-MLC Number': String(r[11] ?? '').trim(),
+          };
         });
-        return cleaned;
-      });
+      } else {
+        const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: true });
+        rows = rawRows.map((row) => {
+          const cleaned = {};
+          Object.entries(row).forEach(([k, v]) => {
+            if (typeof v === 'number') {
+              const lk = k.toLowerCase();
+              if ((lk.includes('dt') || lk.includes('date')) && v > 20000 && v < 80000) {
+                cleaned[k] = formatDisplayDateDDMMYYYY(v);
+              } else if ((lk.includes('tm') || lk.includes('time')) && v >= 0 && v < 1) {
+                const totalMins = Math.round(v * 24 * 60);
+                const hh = String(Math.floor(totalMins / 60) % 24).padStart(2, '0');
+                const mm = String(totalMins % 60).padStart(2, '0');
+                cleaned[k] = `${hh}:${mm}`;
+              } else if (Math.abs(v) >= 1e7) {
+                cleaned[k] = v.toFixed(0);
+              } else {
+                cleaned[k] = String(v);
+              }
+            } else {
+              cleaned[k] = String(v ?? '').trim();
+            }
+          });
+          return cleaned;
+        });
+      }
       const cappedRows = rows.slice(0, 30000);
       setParsedRows(cappedRows);
       setUploadProgress({
@@ -467,19 +567,15 @@ const OldPatientDashboard = () => {
                 <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Sl.No</th>
                 <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>IP Number</th>
                 <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Patient Name</th>
-                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Age / Gender</th>
                 <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Ward Name</th>
-                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Admission Date</th>
-                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Discharge Date</th>
-                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Discharge Number</th>
-                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>MLC / NON-MLC Status</th>
-                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>MLC Number</th>
-                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Discharge Diagnosis</th>
-                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Aadhaar Number</th>
-                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Village / Native Place</th>
-                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Taluk / District</th>
-                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Occupation</th>
                 <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Discharge Type</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Case Sheet Type</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>MLC / NON-MLC Status</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Discharge Date</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Case Sheet Received Date</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Death Number</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>MLC Number</th>
+                <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>NON-MLC Number</th>
                 <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>View</th>
               </tr>
             ) : (
@@ -500,49 +596,42 @@ const OldPatientDashboard = () => {
           <tbody>
             {loadingRecords ? (
               <tr>
-                <td colSpan={isDischargeTab ? 17 : 10} style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                <td colSpan={isDischargeTab ? 13 : 10} style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
                   Loading Old Inpatient Records...
                 </td>
               </tr>
             ) : records.length === 0 ? (
               <tr>
-                <td colSpan={isDischargeTab ? 17 : 10} style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                <td colSpan={isDischargeTab ? 13 : 10} style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
                   No records found. Upload an Excel file from the &quot;Upload Excel&quot; section.
                 </td>
               </tr>
             ) : (
               records.map((r, i) => {
                 const admDate = resolveAdmissionDate(r);
-                const admYear = extractYearFromDate(admDate);
+                const disDate = resolveDischargeDate(r);
+                const recYear = extractYearFromDate(admDate) || extractYearFromDate(disDate);
                 const ipVal = resolveField(r, r.ipNumber, ['IP NO', 'inpatient_number', 'ipNumber']);
-                const ipWithYear = admYear && ipVal !== '—' && !ipVal.includes(admYear) ? `${admYear}-${ipVal}` : ipVal;
-                const mlcStat = resolveField(r, r.medicoLegalStatus, ['MLC/NMLC', 'NON MLC', 'MLC', 'medico_legal_status']);
-                const mlcNum = resolveField(r, r.medicoLegalNumber, ['MLC_1', 'MLC No', 'medico_legal_number']);
-                const disNo = resolveField(r, r.dischargeStatus, ['Discharge Number', 'DISCHARGE', 'discharge_status']);
+                const ipWithYear = recYear && ipVal !== '—' && !ipVal.includes(recYear) ? `${recYear} - ${ipVal}` : ipVal;
+                const statusInfo = resolveSingleStatusAndNumbers(r);
                 const disType = resolveField(r, r.dischargeStatus, ['Discharge Type', 'DISCHARGE', 'discharge_status']);
-                const village = resolveField(r, r.villageName, ['Village', 'village_name']);
-                const taluk = resolveField(r, r.talukName, ['Taluk', 'taluk_name']);
-                const dist = resolveField(r, r.districtName, ['District', 'district_name']);
-                const talukDist = [taluk, dist].filter((v) => v && v !== '—').join(', ') || '—';
+                const caseSheetType = resolveField(r, r.caseType, ['Case Sheet Type', 'CASE SHEET', 'case_sheet_status']);
+                const recedDate = resolveCaseSheetReceivedDate(r);
 
                 return isDischargeTab ? (
                   <tr key={r.id || i} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
                     <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 700 }}>{page * 50 + i + 1}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#0f3b7a', whiteSpace: 'nowrap' }}>{ipWithYear}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{resolvePatientName(r)}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>{[cleanDisplayValue(r.age), cleanDisplayValue(r.gender)].filter((v) => v !== '—').join(' / ') || '—'}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{resolveField(r, r.wardName, ['WARD NAME', 'ward_name', 'wardName'])}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>{admDate}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>{resolveDischargeDate(r)}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{disNo}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>{resolveMlcBadge(mlcStat)}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{mlcNum}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{resolveDiagnosis(r)}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{resolveField(r, r.aadhaarNumber, ['AatharNo', 'aadhaar_number', 'aadhaarNumber'])}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{village}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{talukDist}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{resolveField(r, r.occupation, ['Occupation', 'occupation'])}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{disType}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 900, color: '#0f3b7a', whiteSpace: 'nowrap' }}>{ipWithYear}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#0f172a' }}>{resolvePatientName(r)}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{resolveField(r, r.wardName, ['WARD NAME', 'ward_name', 'wardName'])}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{disType}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{caseSheetType}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>{resolveMlcBadge(statusInfo.finalStatus)}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#1d4ed8', whiteSpace: 'nowrap' }}>{disDate}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#15803d', whiteSpace: 'nowrap' }}>{recedDate}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 900, color: '#7f1d1d' }}>{statusInfo.deathNumber}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 900, color: '#b91c1c' }}>{statusInfo.mlcNumber}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 900, color: '#15803d' }}>{statusInfo.nonMlcNumber}</td>
                     <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>
                       <button
                         type="button"
@@ -556,13 +645,13 @@ const OldPatientDashboard = () => {
                 ) : (
                   <tr key={r.id || i} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
                     <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 700 }}>{page * 50 + i + 1}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#0f3b7a', whiteSpace: 'nowrap' }}>{ipWithYear}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{resolvePatientName(r)}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 900, color: '#0f3b7a', whiteSpace: 'nowrap' }}>{ipWithYear}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 800, color: '#0f172a' }}>{resolvePatientName(r)}</td>
                     <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>{[cleanDisplayValue(r.age), cleanDisplayValue(r.gender)].filter((v) => v !== '—').join(' / ') || '—'}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{resolveField(r, r.wardName, ['WARD NAME', 'ward_name', 'wardName'])}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>{admDate}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>{resolveDischargeDate(r)}</td>
-                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>{resolveMlcBadge(mlcStat)}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 700 }}>{resolveField(r, r.wardName, ['WARD NAME', 'ward_name', 'wardName'])}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 700, color: '#1d4ed8', whiteSpace: 'nowrap' }}>{admDate}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', fontWeight: 700, color: '#15803d', whiteSpace: 'nowrap' }}>{disDate}</td>
+                    <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>{resolveMlcBadge(statusInfo.finalStatus)}</td>
                     <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1' }}>{resolveDiagnosis(r)}</td>
                     <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>
                       <button
@@ -912,22 +1001,26 @@ const OldPatientDashboard = () => {
       {/* Record Detail Modal (High Contrast Table Format — No Raw JSON) */}
       {viewRecord && (() => {
         const admDate = resolveAdmissionDate(viewRecord);
-        const admYear = extractYearFromDate(admDate);
+        const disDate = resolveDischargeDate(viewRecord);
+        const recYear = extractYearFromDate(admDate) || extractYearFromDate(disDate);
         const ipRaw = resolveField(viewRecord, viewRecord.ipNumber, ['IP NO', 'inpatient_number', 'ipNumber']);
-        const ipFull = admYear && ipRaw !== '—' && !ipRaw.includes(admYear) ? `${admYear}-${ipRaw}` : ipRaw;
-        const mlcStat = resolveField(viewRecord, viewRecord.medicoLegalStatus, ['MLC/NMLC', 'NON MLC', 'MLC', 'medico_legal_status']);
+        const ipFull = recYear && ipRaw !== '—' && !ipRaw.includes(recYear) ? `${recYear} - ${ipRaw}` : ipRaw;
+        const statusInfo = resolveSingleStatusAndNumbers(viewRecord);
         const detailRows = [
           ['IP Number (Year - IP NO)', ipFull, true],
           ['Patient Name', resolvePatientName(viewRecord), true],
           ['Age / Gender', [cleanDisplayValue(viewRecord.age), cleanDisplayValue(viewRecord.gender)].filter((v) => v !== '—').join(' / ') || '—', true],
           ['Ward Name', resolveField(viewRecord, viewRecord.wardName, ['WARD NAME', 'ward_name', 'wardName']), true],
           ['Admission Date', admDate, true],
-          ['Discharge Date', resolveDischargeDate(viewRecord), true],
+          ['Discharge Date', disDate, true],
+          ['Case Sheet Received Date', resolveCaseSheetReceivedDate(viewRecord), true],
           ['Aadhaar Number', resolveField(viewRecord, viewRecord.aadhaarNumber, ['AatharNo', 'aadhaar_number', 'aadhaarNumber']), true],
           ['Village Name / Native Place', resolveField(viewRecord, viewRecord.villageName, ['Village', 'village_name']), true],
-          ['MLC / NON-MLC Status', resolveMlcBadge(mlcStat), true],
-          ['MLC Number', resolveField(viewRecord, viewRecord.medicoLegalNumber, ['MLC_1', 'MLC No', 'medico_legal_number']), true],
-          ['Discharge Number', resolveField(viewRecord, viewRecord.dischargeStatus, ['Discharge Number', 'DISCHARGE', 'discharge_status']), true],
+          ['MLC / NON-MLC / DEATH Status', resolveMlcBadge(statusInfo.finalStatus), true],
+          ['Death Number', statusInfo.deathNumber, true],
+          ['MLC Number', statusInfo.mlcNumber, true],
+          ['NON-MLC Number', statusInfo.nonMlcNumber, true],
+          ['Discharge Type', resolveField(viewRecord, viewRecord.dischargeStatus, ['Discharge Type', 'DISCHARGE', 'discharge_status']), false],
           ['Discharge Diagnosis', resolveDiagnosis(viewRecord), false],
           ['Mobile Number', resolveField(viewRecord, viewRecord.mobileNumber, ['mobileNo', 'mobile_number', 'mobileNumber']), false],
           ["Mother's Name / Care of", [resolveField(viewRecord, viewRecord.motherName, ['MotherN', 'mother_name']), resolveField(viewRecord, viewRecord.relationName, ['CoP', 'care_of', 'relationName'])].filter((v) => v !== '—').join(' / ') || '—', false],
