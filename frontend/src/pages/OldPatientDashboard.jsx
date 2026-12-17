@@ -701,10 +701,10 @@ const OldPatientDashboard = () => {
                 const disDate = resolveDischargeDate(r);
                 const ipVal = resolveField(r, r.ipNumber, ['IP NO', 'inpatient_number', 'ipNumber']);
                 const isDischargeRow = isDischargeTab || String(r.recordType || '').toUpperCase() === 'DISCHARGE';
-                const recYear = isDischargeRow
-                  ? (r.ipYear && /^\d{4}$/.test(String(r.ipYear).trim()) ? String(r.ipYear).trim() : '')
-                  : classifyIpYear(ipVal, r);
-                const ipWithYear = recYear && ipVal !== '—' && !ipVal.includes(recYear) ? `${recYear} - ${ipVal}` : ipVal;
+                const recYear = isDischargeRow ? '' : classifyIpYear(ipVal, r);
+                const ipWithYear = isDischargeRow
+                  ? ipVal
+                  : (recYear && ipVal !== '—' && !ipVal.includes(recYear) ? `${recYear} - ${ipVal}` : ipVal);
                 const statusInfo = resolveSingleStatusAndNumbers(r);
                 const disType = resolveField(r, r.dischargeStatus, ['Discharge Type', 'DISCHARGE', 'discharge_status']);
                 const caseSheetType = resolveField(r, r.caseType, ['Case Sheet Type', 'CASE SHEET', 'case_sheet_status']);
@@ -1170,9 +1170,11 @@ const OldPatientDashboard = () => {
         const ipRaw = resolveField(viewRecord, viewRecord.ipNumber, ['IP NO', 'inpatient_number', 'ipNumber']);
         const isDischargeRow = String(viewRecord.recordType || '').toUpperCase() === 'DISCHARGE';
         const recYear = isDischargeRow
-          ? (viewRecord.ipYear && /^\d{4}$/.test(String(viewRecord.ipYear).trim()) ? String(viewRecord.ipYear).trim() : '')
+          ? ''
           : (extractYearFromDate(admDate) || extractYearFromDate(disDate));
-        const ipFull = recYear && ipRaw !== '—' && !ipRaw.includes(recYear) ? `${recYear} - ${ipRaw}` : ipRaw;
+        const ipFull = isDischargeRow
+          ? ipRaw
+          : (recYear && ipRaw !== '—' && !ipRaw.includes(recYear) ? `${recYear} - ${ipRaw}` : ipRaw);
         const statusInfo = resolveSingleStatusAndNumbers(viewRecord);
         const detailRows = [
           ['IP Number (Year - IP NO)', ipFull, true],

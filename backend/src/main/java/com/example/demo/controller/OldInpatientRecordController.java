@@ -147,7 +147,7 @@ public class OldInpatientRecordController {
             String ipVal = truncate(strVal(row, "IP NO", "inpatient_number", "ipNumber", "ipNo", "ip_no", "IP Number", "IP No", "IP.No", "Reg No"), 120);
             rec.setIpNumber(ipVal);
             String excelYear = truncate(strVal(row, "ipYear", "IP Year", "Year", "YYYY"), 10);
-            if (!"DISCHARGE".equals(recordType) || autoAddYear) {
+            if (!"DISCHARGE".equals(recordType)) {
                 String digitsOnly = ipVal.replaceAll("\\D", "");
                 if (!digitsOnly.isEmpty()) {
                     try {
@@ -160,7 +160,7 @@ public class OldInpatientRecordController {
                     rec.setIpYear(excelYear);
                 }
             } else {
-                // Discharge Records default: preserve Excel IP & Year without automatic year addition
+                // Discharge Records: never auto-generate or add Year; preserve Excel IP/Year verbatim
                 rec.setIpYear("");
             }
             rec.setPatientName(truncate(strVal(row, "Patient Name", "PatientN", "Patient", "patient_name", "patientName", "Patient's Name", "Pt Name", "Name of Patient", "name", "Name"), 255));
