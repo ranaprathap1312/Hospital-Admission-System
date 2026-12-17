@@ -130,14 +130,17 @@ const resolveAdmissionDate = (r) => {
 };
 
 const resolveDischargeDate = (r) => {
-  const direct = r?.dischargeDate || extractFromRawJson(r?.rawRowJson, ['Discharge Date', 'DISCHARGE_1', 'discharge_date', 'dischargeDate', 'Date of Discharge', 'DOD', 'Discharged Date']);
-  if (direct && String(direct).trim()) return formatDisplayDateDDMMYYYY(direct);
-  const dd = extractFromRawJson(r?.rawRowJson, ['DD']);
-  const mm = extractFromRawJson(r?.rawRowJson, ['MM']);
-  const yyyy = extractFromRawJson(r?.rawRowJson, ['YYYY']);
-  if (dd && mm && yyyy) {
+  const direct = r?.dischargeDate || extractFromRawJson(r?.rawRowJson, ['Discharge Date', 'discharge_date', 'dischargeDate', 'Date of Discharge', 'DOD', 'Discharged Date']);
+  if (direct && String(direct).trim() && !/^\d{1,2}$/.test(String(direct).trim())) {
+    return formatDisplayDateDDMMYYYY(direct);
+  }
+  const dd = extractFromRawJson(r?.rawRowJson, ['DD', 'DISCHARGE_1']) || (/^\d{1,2}$/.test(String(r?.dischargeDate || '').trim()) ? r.dischargeDate : '');
+  const mm = extractFromRawJson(r?.rawRowJson, ['MM', '__EMPTY']);
+  const yyyy = extractFromRawJson(r?.rawRowJson, ['YYYY', '__EMPTY_1']);
+  if (dd && mm && yyyy && /^\d{1,2}$/.test(String(dd).trim()) && /^\d{1,2}$/.test(String(mm).trim()) && /^\d{4}$/.test(String(yyyy).trim())) {
     return `${String(dd).trim().padStart(2, '0')}/${String(mm).trim().padStart(2, '0')}/${String(yyyy).trim()}`;
   }
+  if (direct && String(direct).trim()) return formatDisplayDateDDMMYYYY(direct);
   return '—';
 };
 
@@ -338,7 +341,12 @@ const OldPatientDashboard = () => {
         const typeIdx = row1.findIndex((c) => /^type$/i.test(c));
         const nmlcIdx = row1.findIndex((c) => /^nmlc$/i.test(c));
 
-        rows = matrix.slice(2).filter((r) => Array.isArray(r) && r.some((cell) => String(cell ?? '').trim() !== '')).map((r) => {
+        rows = matrix.slice(2).filter((r) => {
+          if (!Array.isArray(r)) return false;
+          const ip = String(r[0] ?? '').trim();
+          const pt = String(r[1] ?? '').trim();
+          return ip !== '' || pt !== '';
+        }).map((r) => {
           const dd = String(r[ddIdx] ?? '').trim().padStart(2, '0');
           const mm = String(r[mmIdx] ?? '').trim().padStart(2, '0');
           const yyyy = String(r[yyyyIdx] ?? '').trim();
@@ -362,7 +370,13 @@ const OldPatientDashboard = () => {
         });
       } else {
         const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: true });
-        rows = rawRows.map((row) => {
+        rows = rawRows.filter((row) => {
+          if (!row || typeof row !== 'object') return false;
+          return Object.entries(row).some(([k, v]) => {
+            const val = String(v ?? '').trim();
+            return val !== '' && val !== '0' && val.toLowerCase() !== 'select' && !k.startsWith('__EMPTY');
+          });
+        }).map((row) => {
           const cleaned = {};
           Object.entries(row).forEach(([k, v]) => {
             if (typeof v === 'number') {

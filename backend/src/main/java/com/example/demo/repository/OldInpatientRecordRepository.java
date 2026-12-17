@@ -18,6 +18,7 @@ public interface OldInpatientRecordRepository extends JpaRepository<OldInpatient
     Page<OldInpatientRecord> findAllByOrderByIdDesc(Pageable pageable);
 
     @Query("SELECT r FROM OldInpatientRecord r WHERE " +
+           "(TRIM(COALESCE(r.ipNumber, '')) <> '' OR TRIM(COALESCE(r.patientName, '')) <> '') AND " +
            "(:recordType IS NULL OR :recordType = '' OR :recordType = 'ALL' OR UPPER(r.recordType) = UPPER(:recordType)) AND " +
            "(:year IS NULL OR :year = '' OR " +
            "LOWER(COALESCE(r.admissionDate, '')) LIKE LOWER(CONCAT('%', :year, '%')) OR " +
