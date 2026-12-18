@@ -4454,7 +4454,7 @@ export default function DischargeStandalonePage() {
                 </div>
                 <div>
                   <h2 style={{ margin: 0, fontSize: '1.18rem', fontWeight: 900, color: '#0f172a', lineHeight: 1.2 }}>
-                    Patient Discharge – Quick Entry / நோயாளர் டிஸ்சார்ஜ் – விரைவு பதிவு
+                    Patient Discharge – Quick Entry
                   </h2>
                 </div>
               </div>
