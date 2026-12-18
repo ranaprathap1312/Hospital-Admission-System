@@ -699,7 +699,101 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
         </div>
 
         <div style={{ padding: '0.9rem 1.05rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-          {/* Patient Fields + Big Yellow Ward */}
+          {/* ALREADY DISCHARGED PROMINENT ALERT CARD */}
+          {isDischargedRecord ? (
+            <div style={{
+              background: 'linear-gradient(180deg, #fef08a 0%, #fef9c3 65%, #fef08a 100%)',
+              border: '3px solid #ef4444',
+              borderRadius: '14px',
+              padding: '1rem 1.25rem',
+              textAlign: 'center',
+              boxShadow: '0 6px 18px rgba(239, 68, 68, 0.18)'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                <span style={{ fontSize: '2.1rem', lineHeight: 1 }}>🏥</span>
+                <span style={{ fontSize: '1.85rem', fontWeight: 900, color: '#b91c1c', letterSpacing: '0.3px' }}>
+                  Already Discharged
+                </span>
+              </div>
+
+              <div style={{
+                backgroundColor: '#f8fafc',
+                border: '1.5px solid #93c5fd',
+                borderRadius: '10px',
+                padding: '0.75rem 1rem',
+                maxWidth: '640px',
+                margin: '0 auto 0.75rem auto',
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '0.85rem',
+                textAlign: 'left',
+                fontSize: '0.92rem'
+              }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '125px 1fr', rowGap: '0.3rem' }}>
+                  <span style={{ color: '#334155', fontWeight: 800 }}>IP Number :</span>
+                  <span style={{ color: '#1d4ed8', fontWeight: 900, fontFamily: 'monospace' }}>{lookupError.patientId}</span>
+
+                  <span style={{ color: '#334155', fontWeight: 800 }}>Discharge No :</span>
+                  <span style={{ color: '#dc2626', fontWeight: 900, fontFamily: 'monospace' }}>{lookupError.dischargeNumber || '—'}</span>
+
+                  <span style={{ color: '#334155', fontWeight: 800 }}>Discharge Date :</span>
+                  <span style={{ color: '#1d4ed8', fontWeight: 900 }}>{formatIsoToSlash(lookupError.dischargeDate) || '—'}</span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '115px 1fr', rowGap: '0.3rem' }}>
+                  <span style={{ color: '#334155', fontWeight: 800 }}>Patient Name :</span>
+                  <span style={{ color: '#0f172a', fontWeight: 900 }}>{lookupError.patientName || '—'}</span>
+
+                  <span style={{ color: '#334155', fontWeight: 800 }}>Age / Sex :</span>
+                  <span style={{ color: '#0f172a', fontWeight: 800 }}>
+                    {lookupError.age ? `${lookupError.age} Years` : '—'} / {lookupError.gender || '—'}
+                  </span>
+
+                  <span style={{ color: '#334155', fontWeight: 800 }}>Ward :</span>
+                  <span style={{ color: '#1d4ed8', fontWeight: 900 }}>{lookupError.dischargeWard || '—'}</span>
+
+                  <span style={{ color: '#334155', fontWeight: 800 }}>MLC Status :</span>
+                  <span style={{ color: String(lookupError.caseType || '').toUpperCase() === 'MLC' ? '#dc2626' : '#15803d', fontWeight: 900 }}>
+                    {lookupError.caseType || 'Non-MLC'}
+                  </span>
+                </div>
+              </div>
+
+              <div style={{
+                backgroundColor: '#fce7f3',
+                border: '1px solid #f472b6',
+                borderRadius: '8px',
+                padding: '0.4rem 1rem',
+                maxWidth: '520px',
+                margin: '0 auto 0.85rem auto',
+                fontSize: '0.98rem',
+                fontWeight: 900,
+                color: '#1e3a8a'
+              }}>
+                This patient is already discharged.
+              </div>
+
+              <button
+                type="button"
+                onClick={handleClearCurrent}
+                style={{
+                  minWidth: '190px',
+                  padding: '0.52rem 2rem',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: 'linear-gradient(135deg, #22c55e 0%, #15803d 100%)',
+                  color: '#ffffff',
+                  fontSize: '1.1rem',
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 12px rgba(22, 163, 74, 0.35)'
+                }}
+              >
+                ✓ OK
+              </button>
+            </div>
+          ) : (
+          /* Patient Fields + Big Yellow Ward */
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 150px', gap: '1rem', alignItems: 'center' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', rowGap: '0.32rem', fontSize: '0.88rem' }}>
               <span style={{ color: '#475569', fontWeight: 700 }}>IP Number :</span>
@@ -738,10 +832,11 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
                 Ward
               </div>
               <div style={{ backgroundColor: '#fde047', color: '#0f172a', padding: '0.65rem 0.4rem', fontSize: '2.1rem', fontWeight: 900, lineHeight: 1.1 }}>
-                {isDischargedRecord ? (activeRecord.dischargeWard || '—') : (activeRecord?.wardName || '—')}
+                {activeRecord?.wardName || '—'}
               </div>
             </div>
           </div>
+          )}
 
           {/* ACTIVE PATIENT DISCHARGE SAVE BAR (when N/D/R/A selected) */}
           {patient && (
