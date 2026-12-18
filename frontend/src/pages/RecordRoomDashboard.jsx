@@ -1751,15 +1751,59 @@ const RecordRoomDashboard = () => {
                   {/* SCREEN 1: SEARCH SCREEN (Full Width — Shown ONLY when rrStep === 'SEARCH') */}
                   {rrStep === 'SEARCH' && (
                     <form onSubmit={handleRrSearch} style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #93c5fd', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 8px 22px rgba(0,0,0,0.16)', flex: 1 }}>
-                      <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.7rem 1.1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 900, fontSize: '1.02rem' }}>
+                      <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.7rem 1.1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem', fontWeight: 900, fontSize: '1.02rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                           <span style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#be123c', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.88rem', fontWeight: 900 }}>1</span>
                           <span>Search – Register Inventory</span>
                         </div>
-                        <span style={{ fontSize: '0.8rem', fontWeight: 800, backgroundColor: 'rgba(255,255,255,0.18)', padding: '0.22rem 0.7rem', borderRadius: '999px' }}>
-                          Total Records: {rrInventoryPendingEntries.length}
-                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => setShowBulkUploadPanel((prev) => !prev)}
+                            style={{
+                              background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+                              color: '#ffffff',
+                              border: '2px solid #fecaca',
+                              borderRadius: '8px',
+                              padding: '0.32rem 0.85rem',
+                              fontWeight: 900,
+                              fontSize: '0.84rem',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.4rem',
+                              boxShadow: '0 3px 10px rgba(220, 38, 38, 0.35)'
+                            }}
+                          >
+                            <Upload size={15} />
+                            <span>Bulk Upload in Excel</span>
+                          </button>
+                          <span style={{ fontSize: '0.8rem', fontWeight: 800, backgroundColor: 'rgba(255,255,255,0.18)', padding: '0.22rem 0.7rem', borderRadius: '999px' }}>
+                            Total Records: {rrInventoryPendingEntries.length}
+                          </span>
+                        </div>
                       </div>
+
+                      {showBulkUploadPanel && (
+                        <div style={{ padding: '0 1.25rem' }}>
+                          <BulkUploadRegisterPanel
+                            records={entries}
+                            currentLocationValues={rackEntry}
+                            apiBaseUrl={API_BASE_URL}
+                            showToast={showToast}
+                            onClose={() => setShowBulkUploadPanel(false)}
+                            onBulkUpdateSaved={async () => {
+                              try {
+                                const r = await fetch(`${API_BASE_URL}/api/record-room-inventory`);
+                                if (r.ok) {
+                                  const d = await r.json();
+                                  if (d && Array.isArray(d.records)) persistEntries(d.records);
+                                }
+                              } catch {}
+                            }}
+                          />
+                        </div>
+                      )}
 
                       <div style={{ padding: '1.35rem 1.25rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '1.25rem', flex: 1 }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.05rem' }}>
