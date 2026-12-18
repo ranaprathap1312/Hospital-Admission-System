@@ -142,7 +142,15 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
       const data = await res.json();
 
       if (data.status === 'ACTIVE' || data.status === 'TEMPORARY_ACTIVE') {
-        setPatient({ ...data.patient, tableSource: data.tableSource });
+        const pData = { ...data.patient, tableSource: data.tableSource };
+        setPatient(pData);
+        setEditMlcChecked(false);
+        setEditMlcValue(pData.caseType || 'NON MLC');
+        setEditWardChecked(false);
+        setEditWardValue(pData.wardName || '');
+        setEditDateChecked(false);
+        setEditNewDateIso(dischargeDateIso);
+        setEditDischargedMsg('');
         if (ipInputRef.current) ipInputRef.current.blur();
       } else if (data.status === 'ALREADY_DISCHARGED') {
         const curCase = data.caseType || 'NON MLC';
@@ -247,6 +255,62 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
       setIsUpdatingDischarged(false);
     }
   }, [lookupError, isUpdatingDischarged, editMlcChecked, editMlcValue, editWardChecked, editWardValue, editDateChecked, editNewDateIso, apiBaseUrl, onDischargeSaved]);
+
+  // Update Active Patient (Date / MLC Status / Ward)
+  const handleUpdateActivePatient = useCallback(async () => {
+    if (!patient || isUpdatingDischarged) return;
+    if (!editDateChecked && !editMlcChecked && !editWardChecked) return;
+    if (editDateChecked && !editNewDateIso) {
+      setEditDischargedMsg('புதிய டிஸ்சார்ஜ் தேதியைத் தேர்ந்தெடுக்கவும் / Please select New Discharge Date.');
+      return;
+    }
+
+    setIsUpdatingDischarged(true);
+    setEditDischargedMsg('');
+    try {
+      if (editMlcChecked || editWardChecked) {
+        const res = await fetch(`${apiBaseUrl}/api/discharge/update-active`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            patientId: patient.patientId || patient.ipNumber,
+            caseType: editMlcChecked ? editMlcValue : '',
+            wardName: editWardChecked ? editWardValue : ''
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setEditDischargedMsg(data?.error || 'Update failed / புதுப்பிப்பதில் பிழை.');
+          return;
+        }
+        setPatient((prev) => prev ? ({
+          ...prev,
+          caseType: data.caseType ?? prev.caseType,
+          wardName: data.wardName ?? prev.wardName
+        }) : prev);
+      }
+
+      if (editDateChecked) {
+        setDischargeDateIso(editNewDateIso);
+      }
+
+      const msgs = [];
+      if (editDateChecked) msgs.push('Date Updated Successfully');
+      if (editMlcChecked) msgs.push(editMlcValue === 'MLC' ? 'MLC Updated Successfully' : 'Non-MLC Updated Successfully');
+      if (editWardChecked) msgs.push('Ward Updated Successfully');
+
+      setEditMlcChecked(false);
+      setEditWardChecked(false);
+      setEditDateChecked(false);
+      setEditDischargedMsg('');
+      setUpdateSuccessModal(msgs.join(' • ') || 'Updated Successfully');
+      if (onDischargeSaved) onDischargeSaved();
+    } catch (err) {
+      setEditDischargedMsg(err?.message || 'Network error / பிழை.');
+    } finally {
+      setIsUpdatingDischarged(false);
+    }
+  }, [patient, isUpdatingDischarged, editDateChecked, editNewDateIso, editMlcChecked, editMlcValue, editWardChecked, editWardValue, apiBaseUrl, onDischargeSaved]);
 
   // Select Discharge Type & jump cursor directly to SAVE button
   const handleSelectType = useCallback((typeObj) => {
@@ -864,7 +928,8 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
             </div>
           )}
 
-          {/* PATIENT DETAILS CARD */}
+          {/* PATIENT DETAILS CARD (Hidden when Already Discharged card is shown) */}
+          {lookupError?.type !== 'ALREADY_DISCHARGED' && (
           <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 4px 12px rgba(15, 45, 92, 0.08)' }}>
             <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.52rem 1rem', fontWeight: 900, fontSize: '0.96rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span>👤 நோயாளி விவரங்கள் / Patient Details</span>
@@ -1014,9 +1079,137 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
                     <AlertTriangle size={16} /> <span>{saveError}</span>
                   </div>
                 )}
+
+                {/* EDIT OPTIONS BOX FOR ACTIVE PATIENT */}
+                <div style={{
+                  border: '1.5px solid #fca5a5',
+                  backgroundColor: '#fffafa',
+                  borderRadius: '12px',
+                  padding: '0.75rem 0.95rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.65rem'
+                }}>
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: '145px 210px 1fr',
+                    gap: '0.8rem',
+                    alignItems: 'center'
+                  }}>
+                    <div>
+                      <div style={{ fontSize: '0.98rem', fontWeight: 900, color: '#b91c1c' }}>Edit Options</div>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#b91c1c' }}>(Select to Update)</div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.32rem 0.55rem', borderRadius: '8px', border: '1px solid #bfdbfe', backgroundColor: '#eff6ff', cursor: 'pointer', fontWeight: 800, fontSize: '0.82rem', color: '#0f172a' }}>
+                        <input type="checkbox" checked={editDateChecked} onChange={(e) => { setEditDateChecked(e.target.checked); setEditDischargedMsg(''); }} style={{ width: '16px', height: '16px', accentColor: '#16a34a' }} />
+                        <span>Edit Discharge Date</span>
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.32rem 0.55rem', borderRadius: '8px', border: '1px solid #bfdbfe', backgroundColor: '#eff6ff', cursor: 'pointer', fontWeight: 800, fontSize: '0.82rem', color: '#0f172a' }}>
+                        <input type="checkbox" checked={editMlcChecked} onChange={(e) => { setEditMlcChecked(e.target.checked); setEditDischargedMsg(''); }} style={{ width: '16px', height: '16px', accentColor: '#16a34a' }} />
+                        <span>Change MLC Status</span>
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.32rem 0.55rem', borderRadius: '8px', border: '1px solid #bfdbfe', backgroundColor: '#eff6ff', cursor: 'pointer', fontWeight: 800, fontSize: '0.82rem', color: '#0f172a' }}>
+                        <input type="checkbox" checked={editWardChecked} onChange={(e) => { setEditWardChecked(e.target.checked); setEditDischargedMsg(''); }} style={{ width: '16px', height: '16px', accentColor: '#16a34a' }} />
+                        <span>Change Ward Name</span>
+                      </label>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                      <div>
+                        <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#0f172a', marginBottom: '2px' }}>
+                          New Discharge Date <span style={{ color: '#dc2626' }}>*</span>
+                        </div>
+                        <input
+                          type="date"
+                          disabled={!editDateChecked}
+                          value={editNewDateIso}
+                          onChange={(e) => setEditNewDateIso(e.target.value)}
+                          style={{ padding: '0.26rem 0.5rem', borderRadius: '7px', border: editDateChecked ? '1.5px solid #2563eb' : '1px solid #cbd5e1', backgroundColor: editDateChecked ? '#ffffff' : '#e2e8f0', fontWeight: 800, fontSize: '0.86rem' }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '0.18rem 0' }}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', cursor: editMlcChecked ? 'pointer' : 'not-allowed', fontWeight: 800, fontSize: '0.86rem', opacity: editMlcChecked ? 1 : 0.6 }}>
+                          <input type="radio" name="activeEditMlcRadio" disabled={!editMlcChecked} checked={editMlcValue === 'MLC'} onChange={() => setEditMlcValue('MLC')} style={{ accentColor: '#2563eb' }} />
+                          <span>MLC</span>
+                        </label>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', cursor: editMlcChecked ? 'pointer' : 'not-allowed', fontWeight: 800, fontSize: '0.86rem', opacity: editMlcChecked ? 1 : 0.6 }}>
+                          <input type="radio" name="activeEditMlcRadio" disabled={!editMlcChecked} checked={editMlcValue !== 'MLC'} onChange={() => setEditMlcValue('NON MLC')} style={{ accentColor: '#2563eb' }} />
+                          <span>Non-MLC</span>
+                        </label>
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#0f172a', marginBottom: '2px' }}>
+                          New Ward <span style={{ color: '#dc2626' }}>*</span>
+                        </div>
+                        <select
+                          disabled={!editWardChecked}
+                          value={editWardValue}
+                          onChange={(e) => setEditWardValue(e.target.value)}
+                          style={{ padding: '0.28rem 0.55rem', borderRadius: '7px', border: editWardChecked ? '1.5px solid #2563eb' : '1px solid #cbd5e1', backgroundColor: editWardChecked ? '#ffffff' : '#e2e8f0', fontWeight: 800, fontSize: '0.86rem', minWidth: '180px' }}
+                        >
+                          {STANDARD_WARD_LIST.map((w) => (
+                            <option key={w} value={w}>{w}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  {(editDateChecked || editMlcChecked || editWardChecked) && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                      <button
+                        type="button"
+                        disabled={isUpdatingDischarged}
+                        onClick={handleUpdateActivePatient}
+                        style={{
+                          background: 'linear-gradient(135deg, #22c55e 0%, #15803d 100%)',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '9px',
+                          padding: '0.45rem 1.4rem',
+                          fontWeight: 900,
+                          fontSize: '0.9rem',
+                          cursor: isUpdatingDischarged ? 'wait' : 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.4rem'
+                        }}
+                      >
+                        <Save size={16} />
+                        <span>{isUpdatingDischarged ? 'Updating...' : 'Update / புதுப்பிக்க'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditDateChecked(false);
+                          setEditMlcChecked(false);
+                          setEditWardChecked(false);
+                          setEditDischargedMsg('');
+                        }}
+                        style={{
+                          backgroundColor: '#ffffff',
+                          color: '#0f172a',
+                          border: '1.5px solid #cbd5e1',
+                          borderRadius: '9px',
+                          padding: '0.45rem 1.1rem',
+                          fontWeight: 800,
+                          fontSize: '0.88rem',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        ✕ Cancel / ரத்து
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
+          )}
 
           {/* DISCHARGE NUMBER SERIES REFERENCE TABLE */}
           <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '12px', overflow: 'hidden' }}>

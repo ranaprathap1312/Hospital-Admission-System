@@ -322,6 +322,23 @@ public class DischargeAccessController {
         }
     }
 
+    @PutMapping("/update-active")
+    public ResponseEntity<?> updateActiveRecord(@RequestBody Map<String, String> payload) {
+        try {
+            String patientId = payload.get("patientId");
+            String caseType = payload.get("caseType");
+            String wardName = payload.get("wardName");
+            if (patientId == null || patientId.trim().isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Patient ID is required"));
+            }
+            return ResponseEntity.ok(
+                patientService.updateActivePatientFields(patientId, caseType, wardName)
+            );
+        } catch (Exception e) {
+            return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Update failed"));
+        }
+    }
+
     @PostMapping("/confirm")
     public ResponseEntity<?> confirmDischarge(@RequestBody Map<String, String> payload) {
         String patientId = payload.get("patientId");

@@ -4087,4 +4087,41 @@ public class PatientService {
         result.put("dischargeDate", updatedDate != null ? updatedDate.toString() : "");
         return result;
     }
+
+    @Transactional
+    public java.util.Map<String, Object> updateActivePatientFields(
+            String patientId, String newCaseType, String newWard) {
+        java.util.Optional<Patient> activeOpt = findPatientInActiveRobustly(patientId, null);
+        if (activeOpt.isEmpty()) {
+            throw new IllegalArgumentException("Active patient not found for IP: " + patientId);
+        }
+        Patient p = activeOpt.get();
+        String exactPid = p.getPatientId();
+
+        String updatedCaseType = (newCaseType != null && !newCaseType.trim().isEmpty())
+                ? newCaseType.trim().toUpperCase()
+                : (p.getCaseType() != null ? p.getCaseType() : "NON MLC");
+
+        String updatedWard = (newWard != null && !newWard.trim().isEmpty())
+                ? newWard.trim()
+                : (p.getWardName() != null ? p.getWardName() : "");
+
+        p.setCaseType(updatedCaseType);
+        p.setWardName(updatedWard);
+        patientRepository.save(p);
+
+        try {
+            jdbcTemplate.update(
+                "UPDATE master_admission_table_of_patients SET case_type = ?, ward_name = ? WHERE UPPER(patient_id) = UPPER(?)",
+                updatedCaseType, updatedWard, exactPid
+            );
+        } catch (Exception ignored) {}
+
+        java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("success", true);
+        result.put("patientId", exactPid);
+        result.put("caseType", updatedCaseType);
+        result.put("wardName", updatedWard);
+        return result;
+    }
 }
