@@ -4,7 +4,7 @@ import {
   LayoutDashboard, FileText, Archive, ClipboardList, Database,
   LogOut, Search, Trash2, Edit3, CheckCircle, AlertTriangle,
   FileSpreadsheet, FileDown, Users, Settings, RefreshCw, BookOpen,
-  Calendar, Building2, Briefcase, Layers, Save, RotateCcw, Printer, List, Plus, Eye, X
+  Calendar, Building2, Briefcase, Layers, Save, RotateCcw, Printer, List, Plus, Eye, X, Upload
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
@@ -12,6 +12,7 @@ import autoTable from 'jspdf-autotable';
 import tnLogo from '../../asserts/tn_logo.jpg';
 import CaseSheetReceivedPanel from '../components/recordroom/CaseSheetReceivedPanel';
 import CaseSheetIssueReturnPanel from '../components/recordroom/CaseSheetIssueReturnPanel';
+import BulkUploadRegisterPanel from '../components/recordroom/BulkUploadRegisterPanel';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -269,6 +270,7 @@ const RecordRoomDashboard = () => {
 
   // B – Record Room Receive & Rack Entry (Strict 3-Screen Sequential Workflow: SEARCH -> RESULTS -> INPUT)
   const [rrStep, setRrStep] = useState('SEARCH');
+  const [showBulkUploadPanel, setShowBulkUploadPanel] = useState(false);
   const [rrShowNoDataModal, setRrShowNoDataModal] = useState(false);
   const [rrShowSuccessModal, setRrShowSuccessModal] = useState(null);
   const [fetchAutoNoQuery, setFetchAutoNoQuery] = useState('');
@@ -1894,10 +1896,54 @@ const RecordRoomDashboard = () => {
                   {/* SCREEN 3: SELECTED REGISTER DETAILS & INPUT (Full Width — Shown ONLY when rrStep === 'INPUT') */}
                   {rrStep === 'INPUT' && fetchedRecord && (
                     <section style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #93c5fd', overflow: 'hidden', boxShadow: '0 8px 22px rgba(0,0,0,0.16)', flex: 1, display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.7rem 1.1rem', display: 'flex', alignItems: 'center', gap: '0.6rem', fontWeight: 900, fontSize: '1.02rem' }}>
-                        <span style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#be123c', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.88rem', fontWeight: 900 }}>3</span>
-                        <span>Register Details – Update Location &amp; Retention</span>
+                      <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.7rem 1.1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem', fontWeight: 900, fontSize: '1.02rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                          <span style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#be123c', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.88rem', fontWeight: 900 }}>3</span>
+                          <span>Register Details – Update Location &amp; Retention</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowBulkUploadPanel((prev) => !prev)}
+                          style={{
+                            background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+                            color: '#ffffff',
+                            border: '2px solid #fecaca',
+                            borderRadius: '8px',
+                            padding: '0.38rem 0.9rem',
+                            fontWeight: 900,
+                            fontSize: '0.88rem',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem',
+                            boxShadow: '0 3px 10px rgba(220, 38, 38, 0.35)'
+                          }}
+                        >
+                          <Upload size={16} />
+                          <span>Bulk Upload in Excel</span>
+                        </button>
                       </div>
+
+                      {showBulkUploadPanel && (
+                        <div style={{ padding: '0 1.25rem' }}>
+                          <BulkUploadRegisterPanel
+                            records={entries}
+                            currentLocationValues={rackEntry}
+                            apiBaseUrl={API_BASE_URL}
+                            showToast={showToast}
+                            onClose={() => setShowBulkUploadPanel(false)}
+                            onBulkUpdateSaved={async () => {
+                              try {
+                                const r = await fetch(`${API_BASE_URL}/api/record-room-inventory`);
+                                if (r.ok) {
+                                  const d = await r.json();
+                                  if (d && Array.isArray(d.records)) persistEntries(d.records);
+                                }
+                              } catch {}
+                            }}
+                          />
+                        </div>
+                      )}
 
                       <form onSubmit={handleSaveRackEntry} style={{ padding: '1.35rem 1.25rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '1.25rem', flex: 1 }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
