@@ -3434,7 +3434,7 @@ export default function DischargeStandalonePage() {
       {/* ─────────────────────────────────────────────────────────────
           2. MUTUALLY EXCLUSIVE MAIN CONTENT BODY
           ───────────────────────────────────────────────────────────── */}
-      <main className="gh-discharge-main" style={{ flex: 1, padding: '0.85rem 0.75rem 2rem 0.75rem', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', boxSizing: 'border-box', width: '100%' }}>
+      <main className="gh-discharge-main" style={{ flex: 1, padding: activeMode === 'DISCHARGE' && !isMobileView ? '0.35rem 0.5rem' : '0.85rem 0.75rem 2rem 0.75rem', display: 'flex', justifyContent: 'center', alignItems: activeMode === 'DISCHARGE' && !isMobileView ? 'stretch' : 'flex-start', boxSizing: 'border-box', width: '100%', overflowX: 'hidden' }}>
         
         {/* =============================================================
             VIEW A: WARD CHANGES WINDOW (Rendered ONLY when activeMode === 'WARD_CHANGE')
@@ -4412,53 +4412,39 @@ export default function DischargeStandalonePage() {
             ref={disCardTopRef}
             style={{
               width: '100%',
-              maxWidth: isMobileView ? '460px' : '1220px',
+              maxWidth: isMobileView ? '460px' : '100%',
+              flex: isMobileView ? undefined : 1,
               backgroundColor: '#f8fafc',
-              borderRadius: '18px',
+              borderRadius: isMobileView ? '18px' : '12px',
               border: '1.5px solid #cbd5e1',
-              boxShadow: '0 10px 28px rgba(15, 23, 42, 0.1)',
-              padding: isMobileView ? '0.85rem' : '1.25rem',
-              boxSizing: 'border-box'
+              boxShadow: '0 6px 20px rgba(15, 23, 42, 0.08)',
+              padding: isMobileView ? '0.85rem' : '0.55rem 0.75rem',
+              boxSizing: 'border-box',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between'
             }}
           >
-            {/* Top Banner: Patient Discharge – Quick Entry / நோயாளர் டிஸ்சார்ஜ் – விரைவு பதிவு */}
+            {/* Top Banner: Patient Discharge – Quick Entry */}
             <div
               style={{
-                background: 'linear-gradient(180deg, #dbeafe 0%, #bfdbfe 100%)',
-                border: '1.5px solid #93c5fd',
-                borderRadius: '14px',
-                padding: '0.75rem 1rem',
+                background: 'linear-gradient(90deg, #1e40af 0%, #2563eb 100%)',
+                borderRadius: '10px',
+                padding: '0.45rem 0.85rem',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                flexWrap: 'wrap',
                 gap: '0.75rem',
-                marginBottom: '0.95rem'
+                marginBottom: '0.55rem'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <div
-                  style={{
-                    width: '44px',
-                    height: '44px',
-                    borderRadius: '12px',
-                    backgroundColor: '#004aad',
-                    color: '#ffffff',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0
-                  }}
-                >
-                  <Bed size={24} />
-                </div>
-                <div>
-                  <h2 style={{ margin: 0, fontSize: '1.18rem', fontWeight: 900, color: '#0f172a', lineHeight: 1.2 }}>
-                    Patient Discharge – Quick Entry
-                  </h2>
-                </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <Bed size={22} color="#ffffff" />
+                <h2 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 900, color: '#ffffff', lineHeight: 1.2 }}>
+                  Patient Discharge – Quick Entry
+                </h2>
               </div>
-              <span style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.28rem 0.75rem', borderRadius: '999px', fontSize: '0.78rem', fontWeight: 800 }}>
+              <span style={{ backgroundColor: '#ffffff', color: '#1e40af', padding: '0.2rem 0.7rem', borderRadius: '999px', fontSize: '0.76rem', fontWeight: 900 }}>
                 Version 2.0
               </span>
             </div>
