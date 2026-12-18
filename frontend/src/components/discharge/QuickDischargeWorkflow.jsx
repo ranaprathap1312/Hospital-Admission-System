@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Calendar, Clock, Search, CheckCircle2, AlertTriangle, Save, X, Settings, ShieldAlert } from 'lucide-react';
+import { STANDARD_WARD_LIST } from '../../pages/DischargeLoginPage';
 
 const QUICK_DISCHARGE_TYPES = [
   { key: 'N', value: 'Normal Discharge', en: 'Normal', fullEn: 'Normal Discharge', ta: 'சாதாரணம்', fullTa: 'சாதாரண டிஸ்சார்ஜ்', bg: '#dcfce7', border: '#22c55e', text: '#15803d' },
@@ -69,6 +70,17 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
   const [saveError, setSaveError] = useState('');
   const [successInfo, setSuccessInfo] = useState(null);
 
+  // Edit Option state for Already Discharged records
+  const [editMlcChecked, setEditMlcChecked] = useState(false);
+  const [editMlcValue, setEditMlcValue] = useState('NON MLC');
+  const [editWardChecked, setEditWardChecked] = useState(false);
+  const [editWardValue, setEditWardValue] = useState('');
+  const [editDateChecked, setEditDateChecked] = useState(false);
+  const [editNewDateIso, setEditNewDateIso] = useState('');
+  const [isUpdatingDischarged, setIsUpdatingDischarged] = useState(false);
+  const [editDischargedMsg, setEditDischargedMsg] = useState('');
+  const [updateSuccessModal, setUpdateSuccessModal] = useState(null); // string title e.g. 'Date Updated Successfully'
+
   const ipInputRef = useRef(null);
   const saveBtnRef = useRef(null);
   const nextIpBtnRef = useRef(null);
@@ -133,12 +145,33 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
         setPatient({ ...data.patient, tableSource: data.tableSource });
         if (ipInputRef.current) ipInputRef.current.blur();
       } else if (data.status === 'ALREADY_DISCHARGED') {
+        const curCase = data.caseType || 'NON MLC';
+        const curWard = data.dischargeWard || '';
+        const curDate = data.dischargeDate || '';
         setLookupError({
           type: 'ALREADY_DISCHARGED',
-          title: 'ஏற்கனவே டிஸ்சார்ஜ் செய்யப்பட்டது / Already Discharged',
+          title: 'Already Discharged / ஏற்கனவே டிஸ்சார்ஜ் செய்யப்பட்டது',
           dischargeNumber: data.dischargeNumber,
-          detail: `${data.patientName || ''} (${data.patientId || cleanDigits}) — ${data.dischargeWard || ''} | ${data.dischargeType || ''}`
+          patientId: data.patientId || cleanDigits,
+          patientName: data.patientName || '',
+          age: data.age,
+          gender: data.gender || '',
+          motherName: data.motherName || '',
+          address: data.address || '',
+          admissionDate: data.admissionDate || '',
+          dischargeWard: curWard,
+          dischargeType: data.dischargeType || '',
+          caseType: curCase,
+          dischargeDate: curDate,
+          detail: `IP : ${data.patientId || cleanDigits}  |  Patient : ${data.patientName || ''}  |  Ward : ${curWard}  |  Type : ${data.dischargeType || ''}`
         });
+        setEditMlcChecked(false);
+        setEditMlcValue(curCase);
+        setEditWardChecked(false);
+        setEditWardValue(curWard);
+        setEditDateChecked(false);
+        setEditNewDateIso(curDate);
+        setEditDischargedMsg('');
       } else {
         setLookupError({
           type: 'NOT_FOUND',
@@ -156,6 +189,64 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
       setIsSearching(false);
     }
   }, [ipInput, ipYear, apiBaseUrl]);
+
+  // Update Already Discharged Record (MLC Status / Ward / Discharge Date)
+  const handleUpdateDischarged = useCallback(async () => {
+    if (!lookupError || lookupError.type !== 'ALREADY_DISCHARGED' || isUpdatingDischarged) return;
+    if (!editMlcChecked && !editWardChecked && !editDateChecked) return;
+    if (editDateChecked && !editNewDateIso) {
+      setEditDischargedMsg('புதிய டிஸ்சார்ஜ் தேதியைத் தேர்ந்தெடுக்கவும் / Please select New Discharge Date.');
+      return;
+    }
+
+    setIsUpdatingDischarged(true);
+    setEditDischargedMsg('');
+    try {
+      const res = await fetch(`${apiBaseUrl}/api/discharge/update-discharged`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          patientId: lookupError.patientId,
+          caseType: editMlcChecked ? editMlcValue : '',
+          dischargeWard: editWardChecked ? editWardValue : '',
+          dischargeDate: editDateChecked ? editNewDateIso : ''
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setEditDischargedMsg(data?.error || 'Update failed / புதுப்பிப்பதில் பிழை.');
+        return;
+      }
+
+      const nextWard = data.dischargeWard ?? lookupError.dischargeWard;
+      const nextCase = data.caseType ?? lookupError.caseType;
+      const nextDate = data.dischargeDate ?? lookupError.dischargeDate;
+
+      setLookupError((prev) => prev ? ({
+        ...prev,
+        dischargeWard: nextWard,
+        caseType: nextCase,
+        dischargeDate: nextDate,
+        detail: `IP : ${prev.patientId}  |  Patient : ${prev.patientName}  |  Ward : ${nextWard}  |  Type : ${prev.dischargeType}  |  Case : ${nextCase}`
+      }) : prev);
+
+      const msgs = [];
+      if (editDateChecked) msgs.push('Date Updated Successfully');
+      if (editMlcChecked) msgs.push(editMlcValue === 'MLC' ? 'MLC Updated Successfully' : 'Non-MLC Updated Successfully');
+      if (editWardChecked) msgs.push('Ward Updated Successfully');
+
+      setEditMlcChecked(false);
+      setEditWardChecked(false);
+      setEditDateChecked(false);
+      setEditDischargedMsg('');
+      setUpdateSuccessModal(msgs.join(' • ') || 'Updated Successfully');
+      if (onDischargeSaved) onDischargeSaved();
+    } catch (err) {
+      setEditDischargedMsg(err?.message || 'Network error / பிழை.');
+    } finally {
+      setIsUpdatingDischarged(false);
+    }
+  }, [lookupError, isUpdatingDischarged, editMlcChecked, editMlcValue, editWardChecked, editWardValue, editDateChecked, editNewDateIso, apiBaseUrl, onDischargeSaved]);
 
   // Select Discharge Type & jump cursor directly to SAVE button
   const handleSelectType = useCallback((typeObj) => {
@@ -261,6 +352,13 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
   // Global Keyboard Handler for Single-Key Selection (N/D/R/A) & Enter on Success Modal
   useEffect(() => {
     const onKeyDown = (e) => {
+      if (updateSuccessModal) {
+        if (e.key === 'Enter' || e.key === 'Escape') {
+          e.preventDefault();
+          setUpdateSuccessModal(null);
+        }
+        return;
+      }
       if (successInfo) {
         if (e.key === 'Enter' || e.key === 'Escape') {
           e.preventDefault();
@@ -553,36 +651,216 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
             </div>
           </div>
 
-          {/* LOOKUP ERROR BANNER (Already Discharged / Not Found) */}
-          {lookupError && (
+          {/* ALREADY DISCHARGED PATIENT DETAILS + EDIT OPTIONS CARD (OR NOT FOUND BANNER) */}
+          {lookupError && lookupError.type !== 'ALREADY_DISCHARGED' && (
             <div style={{
-              backgroundColor: lookupError.type === 'ALREADY_DISCHARGED' ? '#fffbeb' : '#fef2f2',
-              border: `2px solid ${lookupError.type === 'ALREADY_DISCHARGED' ? '#f59e0b' : '#ef4444'}`,
+              backgroundColor: '#fef2f2',
+              border: '2px solid #ef4444',
               borderRadius: '12px',
-              padding: '0.85rem 1.05rem',
+              padding: '0.8rem 1rem',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '1rem'
+              gap: '0.75rem'
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <ShieldAlert size={28} color={lookupError.type === 'ALREADY_DISCHARGED' ? '#d97706' : '#dc2626'} />
-                <div>
-                  <div style={{ fontSize: '1.02rem', fontWeight: 900, color: lookupError.type === 'ALREADY_DISCHARGED' ? '#92400e' : '#b91c1c' }}>
-                    {lookupError.title}
-                  </div>
-                  {lookupError.detail && (
-                    <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#334155', marginTop: '2px' }}>
-                      {lookupError.detail}
-                    </div>
+              <ShieldAlert size={28} color="#dc2626" />
+              <div>
+                <div style={{ fontSize: '1.02rem', fontWeight: 900, color: '#b91c1c' }}>{lookupError.title}</div>
+                {lookupError.detail && (
+                  <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#334155', marginTop: '2px' }}>{lookupError.detail}</div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {lookupError?.type === 'ALREADY_DISCHARGED' && (
+            <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 4px 12px rgba(15, 45, 92, 0.08)' }}>
+              {/* Header */}
+              <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%)', color: '#ffffff', padding: '0.52rem 1rem', fontWeight: 900, fontSize: '0.96rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <span>👤 Patient Details / நோயாளி விவரங்கள்</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <span style={{ backgroundColor: '#fee2e2', color: '#b91c1c', padding: '2px 10px', borderRadius: '999px', fontSize: '0.76rem', fontWeight: 900 }}>
+                    Already Discharged / ஏற்கனவே டிஸ்சார்ஜ்
+                  </span>
+                  {lookupError.dischargeNumber && (
+                    <span style={{ backgroundColor: '#fde047', color: '#b91c1c', padding: '2px 10px', borderRadius: '8px', fontSize: '0.85rem', fontWeight: 900, fontFamily: 'monospace' }}>
+                      {lookupError.dischargeNumber}
+                    </span>
                   )}
                 </div>
               </div>
-              {lookupError.dischargeNumber && (
-                <div style={{ backgroundColor: '#fde047', color: '#991b1b', border: '2px solid #dc2626', borderRadius: '8px', padding: '0.4rem 0.9rem', fontWeight: 900, fontSize: '1.1rem', whiteSpace: 'nowrap' }}>
-                  {lookupError.dischargeNumber}
+
+              {/* Patient Info + Big Yellow Ward */}
+              <div style={{ padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 145px', gap: '0.85rem', alignItems: 'center' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', rowGap: '0.3rem', fontSize: '0.86rem' }}>
+                    <span style={{ color: '#475569', fontWeight: 700 }}>IP Number :</span>
+                    <span style={{ fontWeight: 900, color: '#0f172a', fontFamily: 'monospace' }}>{lookupError.patientId}</span>
+
+                    <span style={{ color: '#475569', fontWeight: 700 }}>Patient Name :</span>
+                    <span style={{ fontWeight: 900, color: '#0f172a' }}>{lookupError.patientName || '—'}</span>
+
+                    <span style={{ color: '#475569', fontWeight: 700 }}>Age / Sex :</span>
+                    <span style={{ fontWeight: 800, color: '#0f172a' }}>
+                      {lookupError.age ? `${lookupError.age} Years` : '—'} / {lookupError.gender || '—'}
+                    </span>
+
+                    <span style={{ color: '#475569', fontWeight: 700 }}>Case Type :</span>
+                    <span style={{ fontWeight: 900, color: String(lookupError.caseType || '').toUpperCase() === 'MLC' ? '#dc2626' : '#15803d' }}>
+                      {lookupError.caseType || 'NON MLC'}
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', rowGap: '0.3rem', fontSize: '0.86rem' }}>
+                    <span style={{ color: '#475569', fontWeight: 700 }}>Father's Name :</span>
+                    <span style={{ fontWeight: 800, color: '#0f172a' }}>—</span>
+
+                    <span style={{ color: '#475569', fontWeight: 700 }}>Mother's Name :</span>
+                    <span style={{ fontWeight: 800, color: '#0f172a' }}>{lookupError.motherName || '—'}</span>
+
+                    <span style={{ color: '#475569', fontWeight: 700 }}>Relative :</span>
+                    <span style={{ fontWeight: 800, color: '#0f172a' }}>{lookupError.motherName || '—'}</span>
+
+                    <span style={{ color: '#475569', fontWeight: 700 }}>Address :</span>
+                    <span style={{ fontWeight: 800, color: '#0f172a' }}>{lookupError.address || '—'}</span>
+                  </div>
+
+                  <div style={{ border: '2.5px solid #2563eb', borderRadius: '12px', overflow: 'hidden', textAlign: 'center', boxShadow: '0 4px 12px rgba(37, 99, 235, 0.2)' }}>
+                    <div style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.28rem 0.5rem', fontSize: '0.82rem', fontWeight: 900 }}>
+                      Ward / வார்டு
+                    </div>
+                    <div style={{ backgroundColor: '#fde047', color: '#0f2d5c', padding: '0.6rem 0.4rem', fontSize: '2rem', fontWeight: 900, lineHeight: 1.1 }}>
+                      {lookupError.dischargeWard || '—'}
+                    </div>
+                  </div>
                 </div>
-              )}
+
+                {/* RED-BORDERED EDIT OPTIONS BOX */}
+                <div style={{
+                  border: '1.5px solid #fca5a5',
+                  backgroundColor: '#fffafa',
+                  borderRadius: '12px',
+                  padding: '0.8rem 1rem',
+                  display: 'grid',
+                  gridTemplateColumns: '150px 215px 1fr',
+                  gap: '0.85rem',
+                  alignItems: 'center'
+                }}>
+                  <div>
+                    <div style={{ fontSize: '1.02rem', fontWeight: 900, color: '#b91c1c' }}>Edit Options</div>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#b91c1c' }}>(Select to Update)</div>
+                  </div>
+
+                  {/* Checkboxes column */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.35rem 0.6rem', borderRadius: '8px', border: '1px solid #bfdbfe', backgroundColor: '#eff6ff', cursor: 'pointer', fontWeight: 800, fontSize: '0.84rem', color: '#0f172a' }}>
+                      <input type="checkbox" checked={editDateChecked} onChange={(e) => { setEditDateChecked(e.target.checked); setEditDischargedMsg(''); }} style={{ width: '17px', height: '17px', accentColor: '#16a34a' }} />
+                      <span>Edit Discharge Date</span>
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.35rem 0.6rem', borderRadius: '8px', border: '1px solid #bfdbfe', backgroundColor: '#eff6ff', cursor: 'pointer', fontWeight: 800, fontSize: '0.84rem', color: '#0f172a' }}>
+                      <input type="checkbox" checked={editMlcChecked} onChange={(e) => { setEditMlcChecked(e.target.checked); setEditDischargedMsg(''); }} style={{ width: '17px', height: '17px', accentColor: '#16a34a' }} />
+                      <span>Change MLC Status</span>
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.35rem 0.6rem', borderRadius: '8px', border: '1px solid #bfdbfe', backgroundColor: '#eff6ff', cursor: 'pointer', fontWeight: 800, fontSize: '0.84rem', color: '#0f172a' }}>
+                      <input type="checkbox" checked={editWardChecked} onChange={(e) => { setEditWardChecked(e.target.checked); setEditDischargedMsg(''); }} style={{ width: '17px', height: '17px', accentColor: '#16a34a' }} />
+                      <span>Change Ward Name</span>
+                    </label>
+                  </div>
+
+                  {/* Inputs column */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                    <div>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', marginBottom: '2px' }}>
+                        New Discharge Date <span style={{ color: '#dc2626' }}>*</span>
+                      </div>
+                      <input
+                        type="date"
+                        disabled={!editDateChecked}
+                        value={editNewDateIso}
+                        onChange={(e) => setEditNewDateIso(e.target.value)}
+                        style={{ padding: '0.28rem 0.55rem', borderRadius: '7px', border: editDateChecked ? '1.5px solid #2563eb' : '1px solid #cbd5e1', backgroundColor: editDateChecked ? '#ffffff' : '#e2e8f0', fontWeight: 800, fontSize: '0.88rem' }}
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '0.2rem 0' }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', cursor: editMlcChecked ? 'pointer' : 'not-allowed', fontWeight: 800, fontSize: '0.88rem', opacity: editMlcChecked ? 1 : 0.6 }}>
+                        <input type="radio" name="editMlcRadio" disabled={!editMlcChecked} checked={editMlcValue === 'MLC'} onChange={() => setEditMlcValue('MLC')} style={{ accentColor: '#2563eb' }} />
+                        <span>MLC</span>
+                      </label>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', cursor: editMlcChecked ? 'pointer' : 'not-allowed', fontWeight: 800, fontSize: '0.88rem', opacity: editMlcChecked ? 1 : 0.6 }}>
+                        <input type="radio" name="editMlcRadio" disabled={!editMlcChecked} checked={editMlcValue !== 'MLC'} onChange={() => setEditMlcValue('NON MLC')} style={{ accentColor: '#2563eb' }} />
+                        <span>Non-MLC</span>
+                      </label>
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', marginBottom: '2px' }}>
+                        New Ward <span style={{ color: '#dc2626' }}>*</span>
+                      </div>
+                      <select
+                        disabled={!editWardChecked}
+                        value={editWardValue}
+                        onChange={(e) => setEditWardValue(e.target.value)}
+                        style={{ padding: '0.3rem 0.6rem', borderRadius: '7px', border: editWardChecked ? '1.5px solid #2563eb' : '1px solid #cbd5e1', backgroundColor: editWardChecked ? '#ffffff' : '#e2e8f0', fontWeight: 800, fontSize: '0.88rem', minWidth: '185px' }}
+                      >
+                        {STANDARD_WARD_LIST.map((w) => (
+                          <option key={w} value={w}>{w}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Update & Cancel Buttons */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                  <button
+                    type="button"
+                    disabled={isUpdatingDischarged || (!editDateChecked && !editMlcChecked && !editWardChecked)}
+                    onClick={handleUpdateDischarged}
+                    style={{
+                      background: (editDateChecked || editMlcChecked || editWardChecked) ? 'linear-gradient(135deg, #22c55e 0%, #15803d 100%)' : '#94a3b8',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '10px',
+                      padding: '0.52rem 1.8rem',
+                      fontWeight: 900,
+                      fontSize: '0.95rem',
+                      cursor: (editDateChecked || editMlcChecked || editWardChecked) && !isUpdatingDischarged ? 'pointer' : 'not-allowed',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      boxShadow: (editDateChecked || editMlcChecked || editWardChecked) ? '0 4px 12px rgba(22, 163, 74, 0.35)' : 'none'
+                    }}
+                  >
+                    <Save size={17} />
+                    <span>{isUpdatingDischarged ? 'Updating...' : 'Update / புதுப்பிக்க'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleClearCurrent}
+                    style={{
+                      backgroundColor: '#f8fafc',
+                      color: '#0f172a',
+                      border: '1.5px solid #cbd5e1',
+                      borderRadius: '10px',
+                      padding: '0.52rem 1.5rem',
+                      fontWeight: 800,
+                      fontSize: '0.92rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem'
+                    }}
+                  >
+                    <X size={16} />
+                    <span>Cancel / ரத்து</span>
+                  </button>
+
+                  {editDischargedMsg && !editDischargedMsg.startsWith('✓') && (
+                    <span style={{ color: '#dc2626', fontWeight: 800, fontSize: '0.85rem' }}>{editDischargedMsg}</span>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -804,6 +1082,54 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
           </div>
         </div>
       </div>
+
+      {/* UPDATE SUCCESS POPUP MODAL (Date / MLC / Non-MLC / Ward Updated Successfully) */}
+      {updateSuccessModal && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 25500, padding: '1rem' }}>
+          <div style={{
+            position: 'relative',
+            backgroundColor: '#ffffff',
+            borderRadius: '16px',
+            maxWidth: '380px',
+            width: '100%',
+            padding: '1.5rem 1.4rem',
+            textAlign: 'center',
+            border: '3px solid #22c55e',
+            boxShadow: '0 20px 50px rgba(0, 0, 0, 0.3)'
+          }}>
+            <button
+              type="button"
+              onClick={() => setUpdateSuccessModal(null)}
+              style={{ position: 'absolute', top: '10px', right: '12px', background: 'none', border: 'none', cursor: 'pointer', color: '#334155', fontSize: '1.1rem', fontWeight: 900 }}
+            >
+              ✕
+            </button>
+            <div style={{ width: '56px', height: '56px', margin: '0 auto 0.85rem auto', borderRadius: '50%', backgroundColor: '#16a34a', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <CheckCircle2 size={34} />
+            </div>
+            <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#0f172a', marginBottom: '1rem' }}>
+              {updateSuccessModal}
+            </div>
+            <button
+              type="button"
+              onClick={() => setUpdateSuccessModal(null)}
+              style={{
+                minWidth: '140px',
+                padding: '0.5rem 2rem',
+                borderRadius: '10px',
+                border: 'none',
+                background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
+                color: '#ffffff',
+                fontSize: '1rem',
+                fontWeight: 900,
+                cursor: 'pointer'
+              }}
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* CENTER-SCREEN BIG BOLD SUCCESS MESSAGE MODAL */}
       {successInfo && (

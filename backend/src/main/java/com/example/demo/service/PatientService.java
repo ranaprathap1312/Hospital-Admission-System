@@ -3939,7 +3939,13 @@ public class PatientService {
                 resp.put("patientName", entry.getPatientName() != null ? entry.getPatientName() : "");
                 resp.put("dischargeWard", entry.getDischargeWard() != null ? entry.getDischargeWard() : "");
                 resp.put("dischargeType", entry.getDischargeType() != null ? entry.getDischargeType() : "");
+                resp.put("caseType", entry.getCaseType() != null ? entry.getCaseType() : "NON MLC");
                 resp.put("dischargeDate", entry.getDischargeDate() != null ? entry.getDischargeDate().toString() : "");
+                resp.put("age", entry.getAge());
+                resp.put("gender", entry.getGender() != null ? entry.getGender() : "");
+                resp.put("motherName", entry.getMotherName() != null ? entry.getMotherName() : "");
+                resp.put("address", entry.getAddress() != null ? entry.getAddress() : "");
+                resp.put("admissionDate", entry.getAdmissionDate() != null ? entry.getAdmissionDate().toString() : "");
                 return resp;
             }
         }
@@ -4019,5 +4025,66 @@ public class PatientService {
             exactId, yearPrefixed, "%-" + numPart
         );
         return exactId;
+    }
+
+    /**
+     * Edit Option for Already Discharged Patient:
+     * Updates MLC Status (case_type), Ward (discharge_ward), and/or Discharge Date (discharge_date)
+     * in discharge_entry, destination table, and master_admission_table_of_patients without altering discharge_number.
+     */
+    @Transactional
+    public java.util.Map<String, Object> updateDischargedRecord(
+            String patientId, String newCaseType, String newWard, String newDischargeDateStr) {
+        java.util.Optional<DischargeEntry> disOpt = findDischargeEntryRobustly(patientId);
+        if (disOpt.isEmpty()) {
+            throw new IllegalArgumentException("Discharged record not found for IP: " + patientId);
+        }
+        DischargeEntry entry = disOpt.get();
+        String exactPid = entry.getCustomPatientId();
+
+        String updatedCaseType = (newCaseType != null && !newCaseType.trim().isEmpty())
+                ? newCaseType.trim().toUpperCase()
+                : (entry.getCaseType() != null ? entry.getCaseType() : "NON MLC");
+
+        String updatedWard = (newWard != null && !newWard.trim().isEmpty())
+                ? newWard.trim()
+                : (entry.getDischargeWard() != null ? entry.getDischargeWard() : "");
+
+        java.time.LocalDate updatedDate = entry.getDischargeDate();
+        if (newDischargeDateStr != null && !newDischargeDateStr.trim().isEmpty()) {
+            updatedDate = java.time.LocalDate.parse(newDischargeDateStr.trim());
+        }
+
+        jdbcTemplate.update(
+            "UPDATE discharge_entry SET case_type = ?, discharge_ward = ?, discharge_date = ? WHERE id = ?",
+            updatedCaseType, updatedWard, updatedDate, entry.getId()
+        );
+
+        String destTable = entry.getDestinationTable();
+        if (destTable != null && destTable.matches(
+                "x[6-7]|mlc_discharge|death_discharge|maternity_block_discharge|insurance_block_discharge|general_side_discharge")) {
+            try {
+                jdbcTemplate.update(
+                    "UPDATE " + destTable + " SET case_type = ?, discharge_ward = ?, discharge_date = ? WHERE custom_patient_id = ?",
+                    updatedCaseType, updatedWard, updatedDate, exactPid
+                );
+            } catch (Exception ignored) {}
+        }
+
+        try {
+            jdbcTemplate.update(
+                "UPDATE master_admission_table_of_patients SET case_type = ?, ward_name = ? WHERE UPPER(patient_id) = UPPER(?)",
+                updatedCaseType, updatedWard, exactPid
+            );
+        } catch (Exception ignored) {}
+
+        java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("success", true);
+        result.put("patientId", exactPid);
+        result.put("dischargeNumber", entry.getDischargeNumber());
+        result.put("caseType", updatedCaseType);
+        result.put("dischargeWard", updatedWard);
+        result.put("dischargeDate", updatedDate != null ? updatedDate.toString() : "");
+        return result;
     }
 }

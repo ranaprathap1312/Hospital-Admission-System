@@ -304,6 +304,24 @@ public class DischargeAccessController {
         }
     }
 
+    @PutMapping("/update-discharged")
+    public ResponseEntity<?> updateDischargedRecord(@RequestBody Map<String, String> payload) {
+        try {
+            String patientId = payload.get("patientId");
+            String caseType = payload.get("caseType");
+            String dischargeWard = payload.get("dischargeWard");
+            String dischargeDate = payload.get("dischargeDate");
+            if (patientId == null || patientId.trim().isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Patient ID is required"));
+            }
+            return ResponseEntity.ok(
+                patientService.updateDischargedRecord(patientId, caseType, dischargeWard, dischargeDate)
+            );
+        } catch (Exception e) {
+            return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Update failed"));
+        }
+    }
+
     @PostMapping("/confirm")
     public ResponseEntity<?> confirmDischarge(@RequestBody Map<String, String> payload) {
         String patientId = payload.get("patientId");
