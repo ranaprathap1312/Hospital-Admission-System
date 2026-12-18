@@ -68,6 +68,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
   // Central 8cm x 4cm Confirmation Message Box state (only dismisses on ENTER / OK)
   // stage: 'TYPE_CONFIRM' | 'MLC_CONFIRM' | 'DISCHARGE_SUCCESS' | 'NEXT_READY' | 'UPDATE_SUCCESS'
   const [centerModal, setCenterModal] = useState(null);
+  const [alreadyDischargedModal, setAlreadyDischargedModal] = useState(false);
 
   // Edit Options state (for Already Discharged or Active adjustments)
   const [editDateChecked, setEditDateChecked] = useState(false);
@@ -85,6 +86,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
   const typeSectionRef = useRef(null);
   const mlcSectionRef = useRef(null);
   const saveBtnRef = useRef(null);
+  const alreadyDisNoBtnRef = useRef(null);
 
   // Focus IP Number input on mount
   useEffect(() => {
@@ -95,6 +97,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
   }, []);
 
   const resetForNextPatient = useCallback(() => {
+    setAlreadyDischargedModal(false);
     setPatient(null);
     setSelectedTypeObj(null);
     setSelectedMlcStatus(null);
@@ -181,6 +184,11 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
         setEditTargetTypeObj(null);
         setTransferPreview(null);
         setKbdStage('IP');
+        setAlreadyDischargedModal(true);
+        if (ipInputRef.current) ipInputRef.current.blur();
+        setTimeout(() => {
+          if (alreadyDisNoBtnRef.current) alreadyDisNoBtnRef.current.focus();
+        }, 30);
       } else {
         setLookupError({
           type: 'NOT_FOUND',
@@ -505,6 +513,15 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
   // Global Keyboard Handler for the 10-step ENTER-driven workflow
   useEffect(() => {
     const onKeyDown = (e) => {
+      // 0. If Already Discharged YES/NO modal is open, ENTER activates NO (Continue to Next IP) by default
+      if (alreadyDischargedModal) {
+        if (e.key === 'Enter' || e.key === 'Escape') {
+          e.preventDefault();
+          resetForNextPatient();
+        }
+        return;
+      }
+
       // 1. If a central 8cm x 4cm confirmation box is open, ONLY ENTER dismisses/advances it
       if (centerModal) {
         if (e.key === 'Enter') {
@@ -562,7 +579,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [centerModal, handleDismissCenterModal, patient, kbdStage, selectedTypeObj, selectedMlcStatus, handleSelectType, handleConfirmMlc, handleSaveDischarge]);
+  }, [alreadyDischargedModal, resetForNextPatient, centerModal, handleDismissCenterModal, patient, kbdStage, selectedTypeObj, selectedMlcStatus, handleSelectType, handleConfirmMlc, handleSaveDischarge]);
 
   const activeRecord = lookupError?.type === 'ALREADY_DISCHARGED' ? lookupError : patient;
   const isDischargedRecord = lookupError?.type === 'ALREADY_DISCHARGED';
@@ -1123,6 +1140,95 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
           </div>
         </div>
       </div>
+
+      {/* ALREADY DISCHARGED CONFIRMATION MESSAGE BOX (8cm x 4cm, YES = Mouse Edit, NO / ENTER = Next IP) */}
+      {alreadyDischargedModal && lookupError?.type === 'ALREADY_DISCHARGED' && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 26500, padding: '1rem' }}>
+          <div style={{
+            minWidth: '8cm',
+            minHeight: '4cm',
+            width: '430px',
+            maxWidth: '94vw',
+            backgroundColor: '#ffffff',
+            border: '3px solid #dc2626',
+            borderRadius: '14px',
+            overflow: 'hidden',
+            boxShadow: '0 24px 60px rgba(0, 0, 0, 0.45)',
+            textAlign: 'center'
+          }}>
+            <div style={{
+              background: 'linear-gradient(90deg, #b91c1c 0%, #dc2626 100%)',
+              color: '#ffffff',
+              padding: '0.7rem 1rem',
+              fontSize: '1.28rem',
+              fontWeight: 900,
+              letterSpacing: '0.4px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.5rem'
+            }}>
+              <AlertTriangle size={24} color="#fde047" />
+              <span>ALREADY DISCHARGED</span>
+            </div>
+
+            <div style={{ backgroundColor: '#fef9c3', padding: '0.95rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              <div style={{
+                backgroundColor: '#ffffff',
+                border: '1.5px solid #fca5a5',
+                borderRadius: '8px',
+                padding: '0.45rem 0.85rem',
+                fontSize: '1.15rem',
+                fontWeight: 900,
+                color: '#1e3a8a'
+              }}>
+                Discharge ID: <span style={{ color: '#dc2626', fontFamily: 'monospace' }}>{lookupError.dischargeNumber}</span>
+              </div>
+
+              <div style={{ borderTop: '1px solid #f87171', paddingTop: '0.55rem', fontSize: '1.05rem', fontWeight: 900, color: '#0f172a' }}>
+                Do you want to update this record?
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginTop: '0.2rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setAlreadyDischargedModal(false)}
+                  style={{
+                    background: 'linear-gradient(135deg, #22c55e 0%, #15803d 100%)',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '10px',
+                    padding: '0.6rem 0.75rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 4px 12px rgba(22, 163, 74, 0.35)'
+                  }}
+                >
+                  <div style={{ fontSize: '1.15rem', fontWeight: 900, lineHeight: 1.1 }}>✓ YES</div>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 700, marginTop: '2px' }}>Edit Record</div>
+                </button>
+
+                <button
+                  ref={alreadyDisNoBtnRef}
+                  type="button"
+                  onClick={resetForNextPatient}
+                  style={{
+                    background: 'linear-gradient(135deg, #ef4444 0%, #b91c1c 100%)',
+                    color: '#ffffff',
+                    border: '3px solid #fde047',
+                    borderRadius: '10px',
+                    padding: '0.6rem 0.75rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 4px 12px rgba(220, 38, 38, 0.38)'
+                  }}
+                >
+                  <div style={{ fontSize: '1.15rem', fontWeight: 900, lineHeight: 1.1 }}>✕ NO</div>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 700, marginTop: '2px' }}>Continue to Next IP (Enter)</div>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* CENTRAL 8cm x 4cm CONFIRMATION MESSAGE BOX (Stays until ENTER) */}
       {centerModal && (
