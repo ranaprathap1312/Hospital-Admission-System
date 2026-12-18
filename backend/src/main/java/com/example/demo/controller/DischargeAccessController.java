@@ -339,6 +339,32 @@ public class DischargeAccessController {
         }
     }
 
+    @GetMapping("/preview-transfer")
+    public ResponseEntity<?> previewDischargeTypeTransfer(
+            @RequestParam("patientId") String patientId,
+            @RequestParam("newDischargeType") String newDischargeType) {
+        try {
+            return ResponseEntity.ok(patientService.previewDischargeTypeTransfer(patientId, newDischargeType));
+        } catch (Exception e) {
+            return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Preview failed"));
+        }
+    }
+
+    @PostMapping("/transfer-type")
+    public ResponseEntity<?> transferDischargeType(@RequestBody Map<String, String> payload) {
+        try {
+            String patientId = payload.get("patientId");
+            String newDischargeType = payload.get("newDischargeType");
+            String updatedBy = payload.getOrDefault("updatedBy", "Discharge Officer");
+            if (patientId == null || patientId.trim().isEmpty() || newDischargeType == null || newDischargeType.trim().isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "patientId and newDischargeType are required"));
+            }
+            return ResponseEntity.ok(patientService.transferDischargeType(patientId, newDischargeType, updatedBy));
+        } catch (Exception e) {
+            return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Transfer failed"));
+        }
+    }
+
     @PostMapping("/confirm")
     public ResponseEntity<?> confirmDischarge(@RequestBody Map<String, String> payload) {
         String patientId = payload.get("patientId");

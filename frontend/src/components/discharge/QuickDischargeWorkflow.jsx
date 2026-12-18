@@ -75,6 +75,9 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
   const [editMlcChecked, setEditMlcChecked] = useState(false);
   const [editWardChecked, setEditWardChecked] = useState(false);
   const [editWardValue, setEditWardValue] = useState('');
+  const [editTypeChecked, setEditTypeChecked] = useState(false);
+  const [editTargetTypeObj, setEditTargetTypeObj] = useState(null);
+  const [transferPreview, setTransferPreview] = useState(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const [editErrorMsg, setEditErrorMsg] = useState('');
 
@@ -100,6 +103,9 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
     setEditDateChecked(false);
     setEditMlcChecked(false);
     setEditWardChecked(false);
+    setEditTypeChecked(false);
+    setEditTargetTypeObj(null);
+    setTransferPreview(null);
     setEditErrorMsg('');
     setIpInput('');
     setKbdStage('IP');
@@ -171,6 +177,9 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
         setEditMlcChecked(false);
         setEditWardChecked(false);
         setEditWardValue(curWard);
+        setEditTypeChecked(false);
+        setEditTargetTypeObj(null);
+        setTransferPreview(null);
         setKbdStage('IP');
       } else {
         setLookupError({
@@ -310,43 +319,94 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
     }
   }, [patient, selectedTypeObj, selectedMlcStatus, isSaving, dischargeDateIso, dischargeTime24, apiBaseUrl, currentUser, onDischargeSaved]);
 
-  // Update button handler (Edit Options)
+  // Preview Discharge Type Transfer (for Already Discharged patient)
+  const handleSelectEditTransferType = useCallback(async (typeObj) => {
+    if (!lookupError || lookupError.type !== 'ALREADY_DISCHARGED') return;
+    setEditTargetTypeObj(typeObj);
+    setEditErrorMsg('');
+    try {
+      const res = await fetch(
+        `${apiBaseUrl}/api/discharge/preview-transfer?patientId=${encodeURIComponent(lookupError.patientId)}&newDischargeType=${encodeURIComponent(typeObj.value)}`
+      );
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setTransferPreview(data);
+      } else {
+        setEditErrorMsg(data?.error || 'Could not preview transfer.');
+      }
+    } catch (err) {
+      setEditErrorMsg(err?.message || 'Preview error.');
+    }
+  }, [lookupError, apiBaseUrl]);
+
+  // Update button handler (Edit Options: Date / MLC / Ward / Discharge Type Transfer)
   const handleUpdateRecord = useCallback(async () => {
     const isDischargedMode = lookupError?.type === 'ALREADY_DISCHARGED';
     if ((!patient && !isDischargedMode) || isUpdating) return;
-    if (!editDateChecked && !editMlcChecked && !editWardChecked) return;
+    if (!editDateChecked && !editMlcChecked && !editWardChecked && !editTypeChecked) return;
     if (editDateChecked && !editNewDateIso) {
       setEditErrorMsg('Please select New Discharge Date.');
+      return;
+    }
+    if (editTypeChecked && !editTargetTypeObj) {
+      setEditErrorMsg('Please select New Discharge Type (N / D / R / A).');
       return;
     }
 
     setIsUpdating(true);
     setEditErrorMsg('');
     const mlcChoice = selectedMlcStatus || 'NON MLC';
+    const updatedBy = currentUser?.officerName || localStorage.getItem('username') || localStorage.getItem('dischargeUser') || 'Discharge Officer';
 
     try {
+      let transferResult = null;
       if (isDischargedMode) {
-        const res = await fetch(`${apiBaseUrl}/api/discharge/update-discharged`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            patientId: lookupError.patientId,
-            caseType: editMlcChecked ? mlcChoice : '',
-            dischargeWard: editWardChecked ? editWardValue : '',
-            dischargeDate: editDateChecked ? editNewDateIso : ''
-          })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          setEditErrorMsg(data?.error || 'Update failed.');
-          return;
+        if (editDateChecked || editMlcChecked || editWardChecked) {
+          const res = await fetch(`${apiBaseUrl}/api/discharge/update-discharged`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              patientId: lookupError.patientId,
+              caseType: editMlcChecked ? mlcChoice : '',
+              dischargeWard: editWardChecked ? editWardValue : '',
+              dischargeDate: editDateChecked ? editNewDateIso : ''
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            setEditErrorMsg(data?.error || 'Update failed.');
+            return;
+          }
+          setLookupError((prev) => prev ? ({
+            ...prev,
+            dischargeWard: data.dischargeWard ?? prev.dischargeWard,
+            caseType: data.caseType ?? prev.caseType,
+            dischargeDate: data.dischargeDate ?? prev.dischargeDate
+          }) : prev);
         }
-        setLookupError((prev) => prev ? ({
-          ...prev,
-          dischargeWard: data.dischargeWard ?? prev.dischargeWard,
-          caseType: data.caseType ?? prev.caseType,
-          dischargeDate: data.dischargeDate ?? prev.dischargeDate
-        }) : prev);
+
+        if (editTypeChecked && editTargetTypeObj) {
+          const tRes = await fetch(`${apiBaseUrl}/api/discharge/transfer-type`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              patientId: lookupError.patientId,
+              newDischargeType: editTargetTypeObj.value,
+              updatedBy
+            })
+          });
+          const tData = await tRes.json().catch(() => ({}));
+          if (!tRes.ok) {
+            setEditErrorMsg(tData?.error || 'Transfer failed.');
+            return;
+          }
+          transferResult = tData;
+          setLookupError((prev) => prev ? ({
+            ...prev,
+            dischargeNumber: tData.newDischargeNumber,
+            dischargeType: tData.newDischargeType
+          }) : prev);
+        }
       } else if (patient) {
         if (editMlcChecked || editWardChecked) {
           const res = await fetch(`${apiBaseUrl}/api/discharge/update-active`, {
@@ -375,16 +435,27 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
       }
 
       const msgs = [];
-      if (editDateChecked) msgs.push('DATE UPDATED SUCCESSFULLY');
-      if (editMlcChecked) msgs.push(mlcChoice === 'MLC' ? 'MLC UPDATED SUCCESSFULLY' : 'NON-MLC UPDATED SUCCESSFULLY');
-      if (editWardChecked) msgs.push('WARD UPDATED SUCCESSFULLY');
+      if (transferResult) {
+        msgs.push('DISCHARGE TYPE CHANGED SUCCESSFULLY');
+      } else {
+        if (editDateChecked) msgs.push('DATE UPDATED SUCCESSFULLY');
+        if (editMlcChecked) msgs.push(mlcChoice === 'MLC' ? 'MLC UPDATED SUCCESSFULLY' : 'NON-MLC UPDATED SUCCESSFULLY');
+        if (editWardChecked) msgs.push('WARD UPDATED SUCCESSFULLY');
+      }
 
       setEditDateChecked(false);
       setEditMlcChecked(false);
       setEditWardChecked(false);
+      setEditTypeChecked(false);
+      setEditTargetTypeObj(null);
+      setTransferPreview(null);
+
       setCenterModal({
         stage: 'UPDATE_SUCCESS',
         title: msgs.join(' • ') || 'UPDATED SUCCESSFULLY',
+        subtitle: transferResult
+          ? `${transferResult.oldDischargeNumber} → ${transferResult.newDischargeNumber}`
+          : undefined,
         bg: '#f0fdf4',
         border: '#16a34a',
         textColor: '#15803d'
@@ -395,7 +466,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
     } finally {
       setIsUpdating(false);
     }
-  }, [patient, lookupError, isUpdating, editDateChecked, editNewDateIso, editMlcChecked, selectedMlcStatus, editWardChecked, editWardValue, apiBaseUrl, onDischargeSaved]);
+  }, [patient, lookupError, isUpdating, editDateChecked, editNewDateIso, editMlcChecked, selectedMlcStatus, editWardChecked, editWardValue, editTypeChecked, editTargetTypeObj, currentUser, apiBaseUrl, onDischargeSaved]);
 
   // Dismiss Central 8cm x 4cm Modal on ENTER (advances keyboard stage!)
   const handleDismissCenterModal = useCallback(() => {
@@ -832,6 +903,10 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
                 <input type="checkbox" disabled={!activeRecord} checked={editWardChecked} onChange={(e) => { setEditWardChecked(e.target.checked); setEditErrorMsg(''); }} style={{ width: '16px', height: '16px', accentColor: '#16a34a' }} />
                 <span>Change Ward Name</span>
               </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.28rem 0.55rem', borderRadius: '7px', border: '1px solid #bfdbfe', backgroundColor: isDischargedRecord ? '#eff6ff' : '#f1f5f9', cursor: isDischargedRecord ? 'pointer' : 'not-allowed', fontWeight: 800, fontSize: '0.84rem', color: '#0f172a', opacity: isDischargedRecord ? 1 : 0.65 }}>
+                <input type="checkbox" disabled={!isDischargedRecord} checked={editTypeChecked} onChange={(e) => { setEditTypeChecked(e.target.checked); setEditTargetTypeObj(null); setTransferPreview(null); setEditErrorMsg(''); }} style={{ width: '16px', height: '16px', accentColor: '#16a34a' }} />
+                <span>Edit Discharge Type</span>
+              </label>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
@@ -897,6 +972,71 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
             </div>
           </div>
 
+          {/* EDIT DISCHARGE TYPE (TRANSFER) PANEL */}
+          {isDischargedRecord && editTypeChecked && (
+            <div style={{
+              border: '2px solid #2563eb',
+              backgroundColor: '#f8fafc',
+              borderRadius: '10px',
+              padding: '0.65rem 0.9rem',
+              display: 'grid',
+              gridTemplateColumns: '1fr 1.2fr',
+              gap: '0.9rem',
+              alignItems: 'center'
+            }}>
+              <div>
+                <div style={{ fontSize: '0.86rem', fontWeight: 900, color: '#0f2d5c', marginBottom: '0.4rem' }}>
+                  New Discharge Type <span style={{ color: '#dc2626' }}>*</span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.45rem' }}>
+                  {QUICK_DISCHARGE_TYPES.map((dt) => {
+                    const isSel = editTargetTypeObj?.key === dt.key;
+                    return (
+                      <button
+                        key={dt.key}
+                        type="button"
+                        onClick={() => handleSelectEditTransferType(dt)}
+                        style={{
+                          backgroundColor: dt.bg,
+                          border: isSel ? `3px solid ${dt.text}` : `1.5px solid ${dt.border}`,
+                          borderRadius: '9px',
+                          padding: '0.35rem 0.25rem',
+                          cursor: 'pointer',
+                          textAlign: 'center',
+                          boxShadow: isSel ? `0 0 0 2px ${dt.border}55` : 'none'
+                        }}
+                      >
+                        <div style={{ fontSize: '1.2rem', fontWeight: 900, color: dt.text, lineHeight: 1.05 }}>{dt.key}</div>
+                        <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>{dt.en}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '9px', padding: '0.55rem 0.8rem' }}>
+                <div style={{ fontSize: '0.82rem', fontWeight: 900, color: '#1d4ed8', marginBottom: '0.3rem' }}>
+                  Transfer Information (Auto Display)
+                </div>
+                {transferPreview ? (
+                  <>
+                    <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#0f172a', display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.35rem' }}>
+                      <span>Existing Number: <strong style={{ backgroundColor: '#fef08a', padding: '1px 6px', borderRadius: '4px' }}>{transferPreview.existingNumber}</strong> ({transferPreview.existingShortType})</span>
+                      <span>→ Transfer To: <strong style={{ backgroundColor: '#fce7f3', color: '#9d174d', padding: '1px 6px', borderRadius: '4px' }}>{transferPreview.newShortType} Number – {transferPreview.nextSerialNo}</strong></span>
+                    </div>
+                    <div style={{ backgroundColor: '#fdf2f8', border: '1px solid #f472b6', borderRadius: '7px', padding: '0.35rem 0.65rem', fontSize: '0.9rem', fontWeight: 900, color: '#831843' }}>
+                      » {transferPreview.remarks}
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#64748b' }}>
+                    Select N / D / R / A to preview Transfer Number & Remarks.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {(saveError || editErrorMsg) && (
             <div style={{ color: '#dc2626', fontWeight: 800, fontSize: '0.86rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <AlertTriangle size={16} /> <span>{saveError || editErrorMsg}</span>
@@ -907,10 +1047,10 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.15fr', gap: '1rem', paddingTop: '0.25rem' }}>
             <button
               type="button"
-              disabled={!activeRecord || isUpdating || (!editDateChecked && !editMlcChecked && !editWardChecked)}
+              disabled={!activeRecord || isUpdating || (!editDateChecked && !editMlcChecked && !editWardChecked && !editTypeChecked)}
               onClick={handleUpdateRecord}
               style={{
-                background: (activeRecord && (editDateChecked || editMlcChecked || editWardChecked))
+                background: (activeRecord && (editDateChecked || editMlcChecked || editWardChecked || editTypeChecked))
                   ? 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)'
                   : '#60a5fa',
                 color: '#ffffff',
@@ -919,7 +1059,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
                 padding: '0.7rem 1.25rem',
                 fontWeight: 900,
                 fontSize: '1.08rem',
-                cursor: (activeRecord && (editDateChecked || editMlcChecked || editWardChecked) && !isUpdating) ? 'pointer' : 'not-allowed',
+                cursor: (activeRecord && (editDateChecked || editMlcChecked || editWardChecked || editTypeChecked) && !isUpdating) ? 'pointer' : 'not-allowed',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -928,7 +1068,7 @@ export default function QuickDischargeWorkflow({ apiBaseUrl, currentUser, onDisc
               }}
             >
               <Edit3 size={20} />
-              <span>{isUpdating ? 'UPDATING...' : 'UPDATE'}</span>
+              <span>{isUpdating ? 'UPDATING...' : (editTypeChecked ? 'UPDATE / TRANSFER' : 'UPDATE')}</span>
             </button>
 
             <button

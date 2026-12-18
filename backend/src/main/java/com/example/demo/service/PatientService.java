@@ -4124,4 +4124,196 @@ public class PatientService {
         result.put("wardName", updatedWard);
         return result;
     }
+
+    private String resolveDestTableForType(String dischargeType, String caseType, String wardName) {
+        if ("Death".equalsIgnoreCase(dischargeType)) return "death_discharge";
+        if ("MLC".equalsIgnoreCase(caseType)) return "mlc_discharge";
+        String w = wardName != null ? wardName : "";
+        if (w.contains("Labour") || w.contains("Children") || w.contains("SNCU") || w.contains("CH-Children")
+                || w.equals("LWD") || w.equals("CH-M") || w.equals("CH-F") || w.equals("PS2")) {
+            return "maternity_block_discharge";
+        }
+        if (w.contains("Dialysis") || w.contains("CMCHIS") || w.contains("HD")) {
+            return "insurance_block_discharge";
+        }
+        return "general_side_discharge";
+    }
+
+    private String resolvePrefixForDestTable(String destinationTable) {
+        if ("mlc_discharge".equals(destinationTable)) return "MLC-";
+        if ("maternity_block_discharge".equals(destinationTable)) return "MAT-";
+        if ("insurance_block_discharge".equals(destinationTable)) return "INSU-";
+        if ("general_side_discharge".equals(destinationTable)) return "GEN-";
+        if ("death_discharge".equals(destinationTable)) return "DEA-";
+        return destinationTable.toUpperCase().replace("_DISCHARGE", "") + "-";
+    }
+
+    private String shortTypeLabel(String dischargeType) {
+        if (dischargeType == null) return "Normal";
+        if ("Death".equalsIgnoreCase(dischargeType)) return "Death";
+        if (dischargeType.toLowerCase().contains("refer")) return "Refer / Transfer";
+        if (dischargeType.toLowerCase().contains("abscond")) return "Abscondent";
+        return "Normal";
+    }
+
+    private void ensureDischargeTransferHistoryTable() {
+        try {
+            jdbcTemplate.execute(
+                "CREATE TABLE IF NOT EXISTS discharge_type_transfer_history (" +
+                "id BIGSERIAL PRIMARY KEY, " +
+                "patient_id VARCHAR(100) NOT NULL, " +
+                "patient_name VARCHAR(255), " +
+                "original_discharge_date VARCHAR(50), " +
+                "old_discharge_type VARCHAR(100), " +
+                "old_discharge_number VARCHAR(100), " +
+                "new_discharge_type VARCHAR(100), " +
+                "new_discharge_number VARCHAR(100), " +
+                "transfer_date VARCHAR(50), " +
+                "transfer_time VARCHAR(50), " +
+                "updated_by VARCHAR(150), " +
+                "remarks TEXT, " +
+                "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP" +
+                ")"
+            );
+        } catch (Exception ignored) {}
+    }
+
+    public java.util.Map<String, Object> previewDischargeTypeTransfer(String patientId, String newDischargeType) {
+        java.util.Optional<DischargeEntry> disOpt = findDischargeEntryRobustly(patientId);
+        if (disOpt.isEmpty()) {
+            throw new IllegalArgumentException("Discharged record not found for IP: " + patientId);
+        }
+        DischargeEntry entry = disOpt.get();
+        String existingNo = entry.getDischargeNumber() != null ? entry.getDischargeNumber() : ("DIS-" + entry.getId());
+        String existingType = entry.getDischargeType() != null ? entry.getDischargeType() : "Normal Discharge";
+        String targetTable = resolveDestTableForType(newDischargeType, entry.getCaseType(), entry.getDischargeWard());
+        String targetPrefix = resolvePrefixForDestTable(targetTable);
+
+        long nextId = 1L;
+        try {
+            Long maxId = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM " + targetTable, Long.class);
+            nextId = (maxId != null ? maxId : 0L) + 1L;
+        } catch (Exception ignored) {}
+
+        String targetLabel = shortTypeLabel(newDischargeType);
+        String newPreviewNo = targetPrefix + nextId;
+        String remarks = "This Number " + existingNo + " Details Transfer to " + targetLabel + " Number – " + nextId + ".";
+
+        java.util.Map<String, Object> resp = new java.util.LinkedHashMap<>();
+        resp.put("patientId", entry.getCustomPatientId());
+        resp.put("patientName", entry.getPatientName());
+        resp.put("existingNumber", existingNo);
+        resp.put("existingType", existingType);
+        resp.put("existingShortType", shortTypeLabel(existingType));
+        resp.put("newType", newDischargeType);
+        resp.put("newShortType", targetLabel);
+        resp.put("nextSerialNo", nextId);
+        resp.put("newDischargeNumber", newPreviewNo);
+        resp.put("targetTable", targetTable);
+        resp.put("remarks", remarks);
+        return resp;
+    }
+
+    @Transactional
+    public java.util.Map<String, Object> transferDischargeType(String patientId, String newDischargeType, String updatedBy) {
+        ensureDischargeTransferHistoryTable();
+        java.util.Optional<DischargeEntry> disOpt = findDischargeEntryRobustly(patientId);
+        if (disOpt.isEmpty()) {
+            throw new IllegalArgumentException("Discharged record not found for IP: " + patientId);
+        }
+        DischargeEntry entry = disOpt.get();
+        String exactPid = entry.getCustomPatientId();
+        String oldNo = entry.getDischargeNumber() != null ? entry.getDischargeNumber() : ("DIS-" + entry.getId());
+        String oldType = entry.getDischargeType() != null ? entry.getDischargeType() : "Normal Discharge";
+        String oldTable = entry.getDestinationTable();
+
+        String targetTable = resolveDestTableForType(newDischargeType, entry.getCaseType(), entry.getDischargeWard());
+        String targetPrefix = resolvePrefixForDestTable(targetTable);
+        String targetLabel = shortTypeLabel(newDischargeType);
+
+        // 1. Insert new record into target destination table (preserving backend serial sequence)
+        Long newBaseId = jdbcTemplate.queryForObject(
+            "INSERT INTO " + targetTable + " (" +
+            "custom_patient_id, discharge_type, patient_db_id, discharge_ward, " +
+            "ar_no, case_type, patient_name, age, gender, mother_name, mobile_no, " +
+            "aadhar_no, occupation, income, address, admission_ward, " +
+            "admission_date, admission_time, discharge_date, discharge_time, summary, op_no, " +
+            "is_newborn, mother_ip_no, date_of_birth, time_of_birth, birth_weight, baby_length, head_circumference, delivery_type, place_of_birth" +
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            Long.class,
+            exactPid, newDischargeType, entry.getPatientDbId(), entry.getDischargeWard(),
+            entry.getArNo(), entry.getCaseType(), entry.getPatientName(), entry.getAge(), entry.getGender(),
+            entry.getMotherName(), entry.getMobileNo(), entry.getAadharNo(), entry.getOccupation(), entry.getIncome(),
+            entry.getAddress(), entry.getAdmissionWard(), entry.getAdmissionDate(), entry.getAdmissionTime(),
+            entry.getDischargeDate(), entry.getDischargeTime(), entry.getSummary(), entry.getOpNo(),
+            entry.getIsNewborn(), entry.getMotherIpNo(), entry.getDateOfBirth(), entry.getTimeOfBirth(),
+            entry.getBirthWeight(), entry.getBabyLength(), entry.getHeadCircumference(), entry.getDeliveryType(), entry.getPlaceOfBirth()
+        );
+
+        String newDischargeNo = targetPrefix + (newBaseId != null ? newBaseId : 1L);
+        String remarks = "This Number " + oldNo + " Details Transfer to " + targetLabel + " Number – " + (newBaseId != null ? newBaseId : 1L) + ".";
+
+        // Update destination table's custom ID and summary with transfer remarks
+        try {
+            String newIdCol = "patient_" + targetTable + "_id";
+            String formattedId = java.time.Year.now().getValue() + "-" + newBaseId;
+            jdbcTemplate.update(
+                "UPDATE " + targetTable + " SET " + newIdCol + " = ?, summary = ? WHERE id = ?",
+                formattedId, remarks, newBaseId
+            );
+        } catch (Exception ignored) {}
+
+        // 2. Preserve OLD record in oldTable (DO NOT DELETE) — mark Transferred & attach Remarks
+        if (oldTable != null && !oldTable.equals(targetTable) && oldTable.matches(
+                "x[6-7]|mlc_discharge|death_discharge|maternity_block_discharge|insurance_block_discharge|general_side_discharge")) {
+            try {
+                jdbcTemplate.update(
+                    "UPDATE " + oldTable + " SET discharge_type = ?, summary = ? WHERE custom_patient_id = ?",
+                    "Transferred to " + targetLabel, remarks, exactPid
+                );
+            } catch (Exception ignored) {}
+        }
+
+        // 3. Update discharge_entry with new discharge_type, destination_table, discharge_number & remarks
+        jdbcTemplate.update(
+            "UPDATE discharge_entry SET discharge_type = ?, destination_table = ?, discharge_number = ?, summary = ? WHERE id = ?",
+            newDischargeType, targetTable, newDischargeNo, remarks, entry.getId()
+        );
+
+        // 4. Permanently log into discharge_type_transfer_history
+        java.time.ZonedDateTime nowIst = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Kolkata"));
+        String tDate = nowIst.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+        String tTime = nowIst.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"));
+        String actor = (updatedBy != null && !updatedBy.trim().isEmpty()) ? updatedBy.trim() : "Discharge Officer";
+
+        jdbcTemplate.update(
+            "INSERT INTO discharge_type_transfer_history " +
+            "(patient_id, patient_name, original_discharge_date, old_discharge_type, old_discharge_number, " +
+            "new_discharge_type, new_discharge_number, transfer_date, transfer_time, updated_by, remarks) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            exactPid,
+            entry.getPatientName(),
+            entry.getDischargeDate() != null ? entry.getDischargeDate().toString() : "",
+            oldType,
+            oldNo,
+            newDischargeType,
+            newDischargeNo,
+            tDate,
+            tTime,
+            actor,
+            remarks
+        );
+
+        java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("success", true);
+        result.put("patientId", exactPid);
+        result.put("patientName", entry.getPatientName());
+        result.put("oldDischargeNumber", oldNo);
+        result.put("oldDischargeType", oldType);
+        result.put("newDischargeNumber", newDischargeNo);
+        result.put("newDischargeType", newDischargeType);
+        result.put("newSerialNo", newBaseId);
+        result.put("remarks", remarks);
+        return result;
+    }
 }
