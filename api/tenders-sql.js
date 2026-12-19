@@ -7059,6 +7059,15 @@ export default async function handler(req, res) {
             console.error('Migration of received registers rolled back:', migErr?.message || migErr);
           }
         }
+        // Guarantee no Inventory row remains if its Register Number already exists in Record Room Received table
+        await db.query(
+          `DELETE FROM record_room_register_inventory i
+           WHERE TRIM(COALESCE(i.auto_no, '')) <> ''
+             AND EXISTS (
+               SELECT 1 FROM record_room_received_registers r
+               WHERE UPPER(TRIM(r.auto_no)) = UPPER(TRIM(i.auto_no))
+             )`
+        );
       } catch {}
       await safeExec(
         db,
