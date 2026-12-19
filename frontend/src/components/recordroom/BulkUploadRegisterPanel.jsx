@@ -28,6 +28,19 @@ const EXCEL_COLUMNS = [
   'Retention Period'
 ];
 
+const TEMPLATE_EXCEL_COLUMNS = [
+  'Select for Upload',
+  ...EXCEL_COLUMNS
+];
+
+function isRowSelectedForUpload(rawFlag) {
+  const s = String(rawFlag ?? '').trim();
+  if (!s) return false;
+  if (s.includes('☑') || s.includes('✓') || s.includes('✔')) return true;
+  const upper = s.toUpperCase();
+  return upper === 'YES' || upper === 'Y' || upper === 'TRUE' || upper === '1' || upper === 'SELECTED';
+}
+
 function getTodayIso() {
   const d = new Date();
   const yyyy = d.getFullYear();
@@ -402,25 +415,26 @@ export default function BulkUploadRegisterPanel({
       const tpl = dbRes.template;
       const templateId = tpl.templateId;
 
-      // Build 8-Column Protected Excel + Hidden Column 9 (Template ID) + VeryHidden Metadata Sheet
+      // Build 9-Column Protected Excel (Col 1: Select for Upload editable with ☑/☐ dropdown) + Hidden Column 10 (Template ID) + VeryHidden Metadata Sheet
       const wb = new ExcelJS.Workbook();
       const ws = wb.addWorksheet('Bulk_Register_Template');
 
-      // Columns 3 (Received Date) and 8 (Retention Period) are Editable; all others Read-only
-      const editableCols = new Set([3, 8]);
-      const headers = [...EXCEL_COLUMNS, 'Template ID'];
+      // Only Column 1 (Select for Upload) is Editable; all other columns are Read-only
+      const editableCols = new Set([1]);
+      const headers = [...TEMPLATE_EXCEL_COLUMNS, 'Template ID'];
 
       ws.columns = headers.map((header, i) => ({
         header,
         key: `col_${i + 1}`,
         width:
-          i === 0 ? 10 :
-          i === 1 ? 20 :
-          i === 2 ? 16 :
-          i === 3 ? 22 :
-          i === 4 || i === 5 || i === 6 ? 16 :
-          i === 7 ? 18 : 22,
-        hidden: i === 8 // Hide Column 9 (Template ID)
+          i === 0 ? 18 :
+          i === 1 ? 10 :
+          i === 2 ? 20 :
+          i === 3 ? 16 :
+          i === 4 ? 22 :
+          i === 5 || i === 6 || i === 7 ? 16 :
+          i === 8 ? 18 : 22,
+        hidden: i === 9 // Hide Column 10 (Template ID)
       }));
 
       const headerRow = ws.getRow(1);
@@ -445,6 +459,7 @@ export default function BulkUploadRegisterPanel({
 
       selectedList.forEach((rec, idx) => {
         const rowValues = [
+          '☐',
           idx + 1,
           getRegisterNumberDisplay(rec),
           formatDateDMY(getTodayIso()),
@@ -460,20 +475,30 @@ export default function BulkUploadRegisterPanel({
         row.eachCell((cell, colNumber) => {
           const isEditable = editableCols.has(colNumber);
           cell.protection = { locked: !isEditable };
+          if (colNumber === 1) {
+            cell.dataValidation = {
+              type: 'list',
+              allowBlank: false,
+              formulae: ['"☑,☐"'],
+              showErrorMessage: true,
+              errorTitle: 'Select for Upload',
+              error: 'Please select ☑ (Selected for Upload) or ☐ (Not Selected).'
+            };
+          }
           cell.fill = {
             type: 'pattern',
             pattern: 'solid',
             fgColor: { argb: isEditable ? 'FFFEFCE8' : 'FFF1F5F9' }
           };
           cell.font = {
-            size: 10,
-            bold: colNumber === 2,
-            color: { argb: colNumber === 4 ? 'FF64748B' : 'FF0F172A' },
-            italic: colNumber === 4
+            size: colNumber === 1 ? 12 : 10,
+            bold: colNumber === 1 || colNumber === 3,
+            color: { argb: colNumber === 5 ? 'FF64748B' : 'FF0F172A' },
+            italic: colNumber === 5
           };
           cell.alignment = {
             vertical: 'middle',
-            horizontal: colNumber === 1 || colNumber === 5 || colNumber === 6 || colNumber === 7 ? 'center' : 'left'
+            horizontal: colNumber === 1 || colNumber === 2 || colNumber === 6 || colNumber === 7 || colNumber === 8 ? 'center' : 'left'
           };
           cell.border = {
             top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
@@ -638,9 +663,18 @@ export default function BulkUploadRegisterPanel({
       const rejectedDupList = [];
       const invalidList = [];
       const seenRegIdsInExcel = new Set();
+      let selectedCount = 0;
+      let notSelectedCount = 0;
 
       nonEmptyRows.forEach((row, idx) => {
         const excelRowNum = idx + 2;
+        const selectFlag = getRowField(row, ['Select for Upload', 'Select', 'Upload']);
+        if (!isRowSelectedForUpload(selectFlag)) {
+          notSelectedCount += 1;
+          return;
+        }
+        selectedCount += 1;
+
         const rawRegNo = String(getRowField(row, ['Register Number', 'Register_No', 'Register No']) || '').trim();
         const rowBox = String(getRowField(row, ['Box Number', 'Box No']) || '').trim();
         const rowRack = String(getRowField(row, ['Rack Number', 'Rack No']) || '').trim();
@@ -803,11 +837,20 @@ export default function BulkUploadRegisterPanel({
       setFinalUploadedRows(uploadedRows);
       setUploadSummary({
         totalInExcel: nonEmptyRows.length,
-        validCount: validCandidates.length,
-        alreadyReceivedRejectedCount: rejectedDupList.length,
-        invalidCount: allInvalid.length,
-        successfullyUploadedCount: uploadedRows.length
+        selectedCount,
+        notSelectedCount,
+        successfullyUploadedCount: uploadedRows.length,
+        duplicateRejectedCount: rejectedDupList.length,
+        invalidCount: allInvalid.length
       });
+
+      if (selectedCount === 0) {
+        const msg = 'No rows selected for upload! Please tick ☑ in the "Select for Upload" column for the required records.';
+        setUploadErrorBanner(msg);
+        showToast?.('warning', msg);
+        setIsProcessing(false);
+        return;
+      }
 
       if (uploadedRows.length > 0 && onBulkUpdateSaved) {
         await onBulkUpdateSaved();
@@ -1216,12 +1259,20 @@ export default function BulkUploadRegisterPanel({
                     <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 900 }}>{uploadSummary ? uploadSummary.totalInExcel : '—'}</td>
                   </tr>
                   <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                    <td style={{ padding: '5px 8px', fontWeight: 800, color: '#15803d' }}>Valid Records</td>
-                    <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 900, color: '#15803d' }}>{uploadSummary ? uploadSummary.validCount : '—'}</td>
+                    <td style={{ padding: '5px 8px', fontWeight: 800, color: '#15803d' }}>Selected Records</td>
+                    <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 900, color: '#15803d' }}>{uploadSummary ? uploadSummary.selectedCount : '—'}</td>
                   </tr>
                   <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: '5px 8px', fontWeight: 800, color: '#64748b' }}>Not Selected</td>
+                    <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 900, color: '#64748b' }}>{uploadSummary ? uploadSummary.notSelectedCount : '—'}</td>
+                  </tr>
+                  <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: '5px 8px', fontWeight: 800, color: '#1d4ed8' }}>Successfully Uploaded</td>
+                    <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 900, color: '#1d4ed8' }}>{uploadSummary ? uploadSummary.successfullyUploadedCount : '—'}</td>
+                  </tr>
+                  <tr style={{ borderBottom: uploadSummary?.invalidCount > 0 ? '1px solid #f1f5f9' : 'none' }}>
                     <td style={{ padding: '5px 8px', fontWeight: 800, color: '#b45309' }}>
-                      Already Received – Rejected
+                      Duplicate – Rejected
                       {rejectedRecords.length > 0 && (
                         <span style={{ marginLeft: '6px', display: 'inline-flex', gap: '4px' }}>
                           <button type="button" onClick={() => setDetailModal('REJECTED')} style={{ background: 'none', border: 'none', color: '#2563eb', fontWeight: 900, fontSize: '0.72rem', cursor: 'pointer', padding: 0 }}>[View]</button>
@@ -1229,21 +1280,17 @@ export default function BulkUploadRegisterPanel({
                         </span>
                       )}
                     </td>
-                    <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 900, color: '#b45309' }}>{uploadSummary ? uploadSummary.alreadyReceivedRejectedCount : '—'}</td>
+                    <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 900, color: '#b45309' }}>{uploadSummary ? uploadSummary.duplicateRejectedCount : '—'}</td>
                   </tr>
-                  <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                    <td style={{ padding: '5px 8px', fontWeight: 800, color: '#dc2626' }}>
-                      Invalid Records
-                      {invalidRecords.length > 0 && (
+                  {uploadSummary?.invalidCount > 0 && (
+                    <tr>
+                      <td style={{ padding: '5px 8px', fontWeight: 800, color: '#dc2626' }}>
+                        Invalid Records
                         <button type="button" onClick={() => setDetailModal('INVALID')} style={{ marginLeft: '6px', background: 'none', border: 'none', color: '#2563eb', fontWeight: 900, fontSize: '0.72rem', cursor: 'pointer', padding: 0 }}>[View]</button>
-                      )}
-                    </td>
-                    <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 900, color: '#dc2626' }}>{uploadSummary ? uploadSummary.invalidCount : '—'}</td>
-                  </tr>
-                  <tr>
-                    <td style={{ padding: '5px 8px', fontWeight: 800, color: '#1d4ed8' }}>Successfully Uploaded</td>
-                    <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 900, color: '#1d4ed8' }}>{uploadSummary ? uploadSummary.successfullyUploadedCount : '—'}</td>
-                  </tr>
+                      </td>
+                      <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 900, color: '#dc2626' }}>{uploadSummary.invalidCount}</td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
