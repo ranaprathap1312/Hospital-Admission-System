@@ -6955,6 +6955,113 @@ export default async function handler(req, res) {
       );
       await safeExec(
         db,
+        `CREATE TABLE IF NOT EXISTS record_room_received_registers (
+          id BIGSERIAL PRIMARY KEY,
+          inventory_source_id BIGINT,
+          ref_no VARCHAR(100) NOT NULL,
+          record_type VARCHAR(32) DEFAULT 'Completed',
+          employee_name VARCHAR(255) NOT NULL,
+          designation VARCHAR(255) DEFAULT '',
+          department_or_ward VARCHAR(255) NOT NULL,
+          register_name VARCHAR(500) NOT NULL,
+          total_pages INTEGER DEFAULT 0,
+          book_size VARCHAR(64) DEFAULT 'A4 Size Book',
+          auto_no VARCHAR(64) NOT NULL,
+          lock_status VARCHAR(32) DEFAULT 'Unlocked',
+          received_date VARCHAR(32) DEFAULT '',
+          received_id_no VARCHAR(64) DEFAULT '',
+          manual_ref_no VARCHAR(120) DEFAULT '',
+          period_from VARCHAR(32) DEFAULT '',
+          period_to VARCHAR(32) DEFAULT '',
+          box_no VARCHAR(64) DEFAULT '',
+          rack_no VARCHAR(64) DEFAULT '',
+          shelf_no VARCHAR(64) DEFAULT '',
+          retention_period VARCHAR(64) DEFAULT '5 Years',
+          completed_date VARCHAR(32) DEFAULT '',
+          remarks TEXT DEFAULT '',
+          handover_history_json TEXT DEFAULT '[]',
+          source VARCHAR(64) DEFAULT 'REGISTER_INPUT',
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          received_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );`
+      );
+      await safeExec(
+        db,
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_rr_rec_auto_no_unique ON record_room_received_registers (UPPER(TRIM(auto_no))) WHERE TRIM(auto_no) <> '';`
+      );
+      // One-time / idempotent migration: move any already-received records out of Inventory into Record Room Received table & permanently delete from Inventory
+      try {
+        const legacyReceived = await db.query(
+          `SELECT * FROM record_room_register_inventory
+           WHERE inventory_received = TRUE
+              OR UPPER(COALESCE(inventory_status, '')) = 'REMOVED'
+              OR TRIM(COALESCE(box_no, '')) <> ''`
+        );
+        if (legacyReceived.rows && legacyReceived.rows.length > 0) {
+          await db.query('BEGIN');
+          try {
+            for (const lr of legacyReceived.rows) {
+              const autoNoVal = String(lr.auto_no || '').trim();
+              if (!autoNoVal) continue;
+              const existsRec = await db.query(
+                `SELECT id FROM record_room_received_registers WHERE UPPER(TRIM(auto_no)) = UPPER(TRIM($1)) LIMIT 1`,
+                [autoNoVal]
+              );
+              if (!existsRec.rows || existsRec.rows.length === 0) {
+                await db.query(
+                  `INSERT INTO record_room_received_registers (
+                    inventory_source_id, ref_no, record_type, employee_name, designation, department_or_ward,
+                    register_name, total_pages, book_size, auto_no, lock_status, received_date, received_id_no,
+                    manual_ref_no, period_from, period_to, box_no, rack_no, shelf_no, retention_period,
+                    completed_date, remarks, handover_history_json, source, created_at
+                  ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
+                  [
+                    Number(lr.id),
+                    lr.ref_no || '',
+                    lr.record_type || 'Completed',
+                    lr.employee_name || '',
+                    lr.designation || '',
+                    lr.department_or_ward || '',
+                    lr.register_name || '',
+                    Number(lr.total_pages) || 0,
+                    lr.book_size || 'A4 Size Book',
+                    autoNoVal,
+                    lr.lock_status || 'Unlocked',
+                    lr.received_date || '',
+                    lr.received_id_no || '',
+                    lr.manual_ref_no || '',
+                    lr.period_from || '',
+                    lr.period_to || '',
+                    lr.box_no || '',
+                    lr.rack_no || '',
+                    lr.shelf_no || '',
+                    lr.retention_period || '5 Years',
+                    lr.completed_date || '',
+                    lr.remarks || '',
+                    lr.handover_history_json || '[]',
+                    lr.source || 'REGISTER_INPUT',
+                    lr.created_at || new Date()
+                  ]
+                );
+              }
+              const verifyRec = await db.query(
+                `SELECT id FROM record_room_received_registers WHERE UPPER(TRIM(auto_no)) = UPPER(TRIM($1)) LIMIT 1`,
+                [autoNoVal]
+              );
+              if (verifyRec.rows && verifyRec.rows.length > 0) {
+                await db.query(`DELETE FROM record_room_register_inventory WHERE id = $1`, [lr.id]);
+              }
+            }
+            await db.query('COMMIT');
+          } catch (migErr) {
+            await db.query('ROLLBACK');
+            console.error('Migration of received registers rolled back:', migErr?.message || migErr);
+          }
+        }
+      } catch {}
+      await safeExec(
+        db,
         `UPDATE record_room_register_inventory
          SET auto_no = 'REG-000001', updated_at = NOW()
          WHERE id = 11
@@ -7309,11 +7416,12 @@ export default async function handler(req, res) {
 
       if (req.method === 'GET') {
         const format = String(req.query.format || '').toLowerCase();
-        const result = await db.query(
-          `SELECT * FROM record_room_register_inventory ORDER BY id ASC`
-        );
-        const rows = (result.rows || []).map((r, idx) => ({
+        const includeReceived = String(req.query.includeReceived || '').toLowerCase() === 'true';
+        const scope = String(req.query.scope || '').toLowerCase();
+
+        const mapInventoryRow = (r, idx, isReceivedTable) => ({
           id: Number(r.id),
+          inventorySourceId: isReceivedTable ? (Number(r.inventory_source_id) || Number(r.id)) : Number(r.id),
           refNo: r.ref_no || '',
           recordType: r.record_type || 'DEPARTMENT',
           submittedBy: r.employee_name || '',
@@ -7329,8 +7437,8 @@ export default async function handler(req, res) {
           receivedDate: r.received_date || '',
           receivedIdNo: r.received_id_no || '',
           manualRefNo: r.manual_ref_no || '',
-          inventoryReceived: Boolean(r.inventory_received) || String(r.inventory_status || '').toUpperCase() === 'REMOVED',
-          inventoryStatus: r.inventory_status || (r.inventory_received ? 'REMOVED' : 'ACTIVE'),
+          inventoryReceived: isReceivedTable,
+          inventoryStatus: isReceivedTable ? 'REMOVED' : 'ACTIVE',
           periodFrom: r.period_from || '',
           periodTo: r.period_to || '',
           boxNo: r.box_no || '',
@@ -7358,7 +7466,20 @@ export default async function handler(req, res) {
           source: r.source || 'REGISTER_INPUT',
           createdAt: r.created_at,
           updatedAt: r.updated_at
-        }));
+        });
+
+        const invResult = await db.query(`SELECT * FROM record_room_register_inventory ORDER BY id ASC`);
+        const inventoryRows = (invResult.rows || []).map((r, idx) => mapInventoryRow(r, idx, false));
+
+        let receivedRows = [];
+        if (includeReceived || scope === 'received') {
+          const recResult = await db.query(`SELECT * FROM record_room_received_registers ORDER BY id ASC`);
+          receivedRows = (recResult.rows || []).map((r, idx) => mapInventoryRow(r, idx, true));
+        }
+
+        const rows = scope === 'received'
+          ? receivedRows
+          : (includeReceived ? [...inventoryRows, ...receivedRows] : inventoryRows);
 
         if (format === 'sql') {
           const esc = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`;
@@ -7605,16 +7726,22 @@ export default async function handler(req, res) {
           return res.status(400).json({ success: false, error: 'Total Pages must be a whole number of at least 1.' });
         }
 
-        // Auto-generate sequential Ref No & Auto No (never reuse or duplicate existing Register Numbers)
+        // Auto-generate sequential Ref No & Auto No across BOTH Inventory & Received tables (never reuse or duplicate)
         const seqRes = await db.query(
           `SELECT
-            COUNT(*)::int AS cnt,
-            COALESCE(MAX(CASE WHEN auto_no ~ '^REG-[0-9]+$' THEN SUBSTRING(auto_no FROM 5)::int ELSE 0 END), 0)::int AS max_reg
-           FROM record_room_register_inventory`
+            (SELECT COUNT(*)::int FROM record_room_register_inventory) + (SELECT COUNT(*)::int FROM record_room_received_registers) AS cnt,
+            GREATEST(
+              COALESCE((SELECT MAX(CASE WHEN auto_no ~ '^REG-[0-9]+$' THEN SUBSTRING(auto_no FROM 5)::int ELSE 0 END) FROM record_room_register_inventory), 0),
+              COALESCE((SELECT MAX(CASE WHEN auto_no ~ '^REG-[0-9]+$' THEN SUBSTRING(auto_no FROM 5)::int ELSE 0 END) FROM record_room_received_registers), 0)
+            )::int AS max_reg`
         );
         const sRow = seqRes.rows[0] || {};
         let nextNum = Math.max(Number(sRow.cnt) || 0, Number(sRow.max_reg) || 0) + 1;
-        const existingAutoRes = await db.query(`SELECT UPPER(TRIM(auto_no)) AS ano FROM record_room_register_inventory WHERE TRIM(auto_no) <> ''`);
+        const existingAutoRes = await db.query(
+          `SELECT UPPER(TRIM(auto_no)) AS ano FROM record_room_register_inventory WHERE TRIM(auto_no) <> ''
+           UNION
+           SELECT UPPER(TRIM(auto_no)) AS ano FROM record_room_received_registers WHERE TRIM(auto_no) <> ''`
+        );
         const usedAutoNos = new Set((existingAutoRes.rows || []).map((x) => x.ano));
         while (usedAutoNos.has(`REG-${String(nextNum).padStart(6, '0')}`)) {
           nextNum += 1;
@@ -7671,20 +7798,245 @@ export default async function handler(req, res) {
         const regNoMatch = String(body.autoNo || body.registerNumber || '').trim();
         if (!id && !regNoMatch) return res.status(400).json({ success: false, error: 'Record ID or Register Number is required.' });
         const wantsReceive = Boolean(body.inventoryReceived) || String(body.inventoryStatus || '').trim().toUpperCase() === 'REMOVED';
+        const handoverJsonStr = Array.isArray(body.handoverHistory) ? JSON.stringify(body.handoverHistory) : '';
+        const tpVal = body.totalPages !== undefined && body.totalPages !== '' ? Math.max(0, parseInt(body.totalPages, 10) || 0) : null;
+
         if (wantsReceive) {
-          const curRes = await db.query(
-            `SELECT record_type FROM record_room_register_inventory
+          // Check if record is still in Inventory
+          const invCheck = await db.query(
+            `SELECT * FROM record_room_register_inventory
              WHERE ($1 > 0 AND id = $1) OR ($1 = 0 AND $2 != '' AND UPPER(TRIM(auto_no)) = UPPER(TRIM($2)))
              LIMIT 1`,
             [id, regNoMatch]
           );
-          const curType = String(body.recordType || curRes.rows[0]?.record_type || '').trim().toLowerCase();
-          if (curType !== 'completed') {
-            return res.status(400).json({ success: false, error: 'Only Completed registers can be received in Record Room.' });
+
+          if (!invCheck.rows || invCheck.rows.length === 0) {
+            // Check if it's already in Record Room Received table
+            const recCheck = await db.query(
+              `SELECT * FROM record_room_received_registers
+               WHERE ($1 > 0 AND (id = $1 OR inventory_source_id = $1)) OR ($2 != '' AND UPPER(TRIM(auto_no)) = UPPER(TRIM($2)))
+               LIMIT 1`,
+              [id, regNoMatch]
+            );
+            if (!recCheck.rows || recCheck.rows.length === 0) {
+              return res.status(404).json({ success: false, error: 'Register record not found in Inventory or Record Room.' });
+            }
+            if (body.strictTransfer) {
+              return res.status(409).json({
+                success: false,
+                error: `Duplicate Register Number: ${recCheck.rows[0].auto_no} is already received in Record Room.`
+              });
+            }
+            // Update existing Record Room Received record (e.g., from Edit Modal)
+            const recRow = recCheck.rows[0];
+            const updRec = await db.query(
+              `UPDATE record_room_received_registers
+               SET ref_no = COALESCE(NULLIF($2, ''), ref_no),
+                   employee_name = COALESCE(NULLIF($3, ''), employee_name),
+                   designation = COALESCE(NULLIF($4, ''), designation),
+                   department_or_ward = COALESCE(NULLIF($5, ''), department_or_ward),
+                   register_name = COALESCE(NULLIF($6, ''), register_name),
+                   total_pages = COALESCE($7, total_pages),
+                   book_size = COALESCE(NULLIF($8, ''), book_size),
+                   auto_no = COALESCE(NULLIF($9, ''), auto_no),
+                   received_date = COALESCE(NULLIF($10, ''), received_date),
+                   period_from = COALESCE(NULLIF($11, ''), period_from),
+                   period_to = COALESCE(NULLIF($12, ''), period_to),
+                   rack_no = COALESCE(NULLIF($13, ''), rack_no),
+                   shelf_no = COALESCE(NULLIF($14, ''), shelf_no),
+                   retention_period = COALESCE(NULLIF($15, ''), retention_period),
+                   box_no = COALESCE(NULLIF($16, ''), box_no),
+                   received_id_no = COALESCE(NULLIF($17, ''), received_id_no),
+                   manual_ref_no = CASE WHEN $18 <> '__KEEP__' THEN $18 ELSE manual_ref_no END,
+                   updated_at = NOW()
+               WHERE id = $1
+               RETURNING *`,
+              [
+                recRow.id,
+                String(body.refNo || '').trim(),
+                String(body.employeeName || body.submittedBy || '').trim(),
+                String(body.designation || '').trim(),
+                String(body.departmentOrWard || body.department || '').trim(),
+                String(body.registerName || '').trim(),
+                tpVal,
+                String(body.bookSize || body.size || '').trim(),
+                String(body.autoNo || '').trim(),
+                String(body.receivedDate || '').trim(),
+                String(body.periodFrom || '').trim(),
+                String(body.periodTo || '').trim(),
+                String(body.rackNo || '').trim(),
+                String(body.shelfNo || '').trim(),
+                String(body.retentionPeriod || '').trim(),
+                String(body.boxNo || '').trim(),
+                String(body.receivedIdNo || '').trim(),
+                body.manualRefNo !== undefined ? String(body.manualRefNo || '').trim() : '__KEEP__'
+              ]
+            );
+            const ur = updRec.rows[0];
+            return res.status(200).json({
+              success: true,
+              record: {
+                id: Number(ur.id),
+                refNo: ur.ref_no || '',
+                autoNo: ur.auto_no || '',
+                bookSize: ur.book_size || 'A4 Size Book',
+                boxNo: ur.box_no || '',
+                rackNo: ur.rack_no || '',
+                shelfNo: ur.shelf_no || '',
+                retentionPeriod: ur.retention_period || '5 Years',
+                receivedDate: ur.received_date || '',
+                receivedIdNo: ur.received_id_no || '',
+                manualRefNo: ur.manual_ref_no || '',
+                inventoryReceived: true,
+                inventoryStatus: 'REMOVED'
+              }
+            });
+          }
+
+          // TRANSACTIONAL TRANSFER: Inventory -> Record Room Received -> Permanent DELETE from Inventory
+          await db.query('BEGIN');
+          try {
+            // 1. Fetch Inventory Register Record (locked for update)
+            const lockedInv = await db.query(
+              `SELECT * FROM record_room_register_inventory WHERE id = $1 FOR UPDATE`,
+              [invCheck.rows[0].id]
+            );
+            const invRow = lockedInv.rows[0];
+            if (!invRow) {
+              throw new Error('Inventory Register Record no longer exists.');
+            }
+
+            // 2. Verify Register Number & Completed status & required fields
+            const finalAutoNo = String(invRow.auto_no || regNoMatch).trim();
+            const curType = String(body.recordType || invRow.record_type || '').trim().toLowerCase();
+            if (curType !== 'completed') {
+              throw new Error('Only Completed registers can be received in Record Room.');
+            }
+            if (!finalAutoNo || !invRow.department_or_ward || !invRow.employee_name || !invRow.register_name) {
+              throw new Error('Missing mandatory Inventory fields (Register Number, Department/Ward, Employee Name, or Register Name).');
+            }
+
+            // 3. Check whether Record Room already contains the same Register Number
+            const dupCheck = await db.query(
+              `SELECT id FROM record_room_received_registers WHERE UPPER(TRIM(auto_no)) = UPPER(TRIM($1)) LIMIT 1`,
+              [finalAutoNo]
+            );
+            if (dupCheck.rows && dupCheck.rows.length > 0) {
+              await db.query('ROLLBACK');
+              return res.status(409).json({
+                success: false,
+                error: `Duplicate Register Number: ${finalAutoNo} already exists in Record Room Database.`
+              });
+            }
+
+            // 4. Insert record into Record Room Database
+            const finalReceivedDate = String(body.receivedDate || invRow.received_date || '').trim();
+            const finalReceivedIdNo = String(body.receivedIdNo || invRow.received_id_no || '').trim();
+            const finalBoxNo = String(body.boxNo || invRow.box_no || '').trim();
+            const finalRackNo = String(body.rackNo || invRow.rack_no || '').trim();
+            const finalShelfNo = String(body.shelfNo || invRow.shelf_no || '').trim();
+            const finalRetention = String(body.retentionPeriod || invRow.retention_period || '5 Years').trim();
+            const finalManualRef = body.manualRefNo !== undefined ? String(body.manualRefNo || '').trim() : String(invRow.manual_ref_no || '').trim();
+
+            if (!finalBoxNo || !finalRackNo || !finalShelfNo || !finalReceivedDate || !finalReceivedIdNo) {
+              throw new Error('Box Number, Rack Number, Shelf Number, Received Date, and Received ID Number are required.');
+            }
+
+            const insRec = await db.query(
+              `INSERT INTO record_room_received_registers (
+                inventory_source_id, ref_no, record_type, employee_name, designation, department_or_ward,
+                register_name, total_pages, book_size, auto_no, lock_status, received_date, received_id_no,
+                manual_ref_no, period_from, period_to, box_no, rack_no, shelf_no, retention_period,
+                completed_date, remarks, handover_history_json, source, created_at
+              ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
+              RETURNING *`,
+              [
+                Number(invRow.id),
+                String(body.refNo || invRow.ref_no || ''),
+                'Completed',
+                String(body.employeeName || invRow.employee_name || ''),
+                String(body.designation || invRow.designation || ''),
+                String(body.departmentOrWard || body.department || invRow.department_or_ward || ''),
+                String(body.registerName || invRow.register_name || ''),
+                tpVal !== null ? tpVal : (Number(invRow.total_pages) || 0),
+                String(body.bookSize || body.size || invRow.book_size || 'A4 Size Book'),
+                finalAutoNo,
+                invRow.lock_status || 'Unlocked',
+                finalReceivedDate,
+                finalReceivedIdNo,
+                finalManualRef,
+                String(body.periodFrom || invRow.period_from || ''),
+                String(body.periodTo || invRow.period_to || ''),
+                finalBoxNo,
+                finalRackNo,
+                finalShelfNo,
+                finalRetention,
+                String(body.completedDate || invRow.completed_date || ''),
+                body.remarks !== undefined ? String(body.remarks || '').trim() : String(invRow.remarks || ''),
+                handoverJsonStr || String(invRow.handover_history_json || '[]'),
+                invRow.source || 'REGISTER_INPUT',
+                invRow.created_at || new Date()
+              ]
+            );
+
+            const insertedRow = insRec.rows?.[0];
+            if (!insertedRow || !insertedRow.id) {
+              throw new Error('Failed to verify insertion into Record Room Database.');
+            }
+
+            // 5 & 6. Verify successful insertion & all required fields in Record Room DB
+            const verifyIns = await db.query(
+              `SELECT id, auto_no, box_no, rack_no, shelf_no, received_id_no FROM record_room_received_registers WHERE id = $1`,
+              [insertedRow.id]
+            );
+            const vr = verifyIns.rows?.[0];
+            if (!vr || !vr.auto_no || !vr.box_no || !vr.rack_no || !vr.shelf_no || !vr.received_id_no) {
+              throw new Error('Record Room verification failed after insert.');
+            }
+
+            // 7. Permanently DELETE the corresponding record from Inventory Database
+            await db.query(`DELETE FROM record_room_register_inventory WHERE id = $1`, [invRow.id]);
+
+            // 8. Verify deletion from Inventory Database
+            const verifyDel = await db.query(
+              `SELECT COUNT(*)::int AS cnt FROM record_room_register_inventory WHERE id = $1`,
+              [invRow.id]
+            );
+            if ((verifyDel.rows?.[0]?.cnt || 0) !== 0) {
+              throw new Error('Failed to verify permanent deletion from Inventory Database.');
+            }
+
+            await db.query('COMMIT');
+
+            return res.status(200).json({
+              success: true,
+              transferred: true,
+              deletedFromInventoryId: Number(invRow.id),
+              record: {
+                id: Number(insertedRow.id),
+                inventorySourceId: Number(invRow.id),
+                refNo: insertedRow.ref_no || '',
+                autoNo: insertedRow.auto_no || '',
+                bookSize: insertedRow.book_size || 'A4 Size Book',
+                boxNo: insertedRow.box_no || '',
+                rackNo: insertedRow.rack_no || '',
+                shelfNo: insertedRow.shelf_no || '',
+                retentionPeriod: insertedRow.retention_period || '5 Years',
+                receivedDate: insertedRow.received_date || '',
+                receivedIdNo: insertedRow.received_id_no || '',
+                manualRefNo: insertedRow.manual_ref_no || '',
+                inventoryReceived: true,
+                inventoryStatus: 'REMOVED'
+              }
+            });
+          } catch (txErr) {
+            await db.query('ROLLBACK');
+            return res.status(400).json({
+              success: false,
+              error: txErr?.message || 'Transaction failed and rolled back; Inventory record retained.'
+            });
           }
         }
-        const handoverJsonStr = Array.isArray(body.handoverHistory) ? JSON.stringify(body.handoverHistory) : '';
-        const tpVal = body.totalPages !== undefined && body.totalPages !== '' ? Math.max(0, parseInt(body.totalPages, 10) || 0) : null;
         const upd = await db.query(
           `UPDATE record_room_register_inventory
            SET ref_no = COALESCE(NULLIF($2, ''), ref_no),

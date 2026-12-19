@@ -244,9 +244,9 @@ const RecordRoomDashboard = () => {
       localStorage.removeItem('ghvdm_rr_audit_trails_v1');
       localStorage.removeItem('ghvdm_rr_audit_v1');
     } catch {}
-    // Sync with Shared Master PostgreSQL DB (/api/tenders-sql?route=record-room-inventory)
-    fetch(`/api/tenders-sql?route=record-room-inventory`)
-      .then((r) => (r.ok ? r.json() : fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory`).then((r2) => (r2.ok ? r2.json() : null))))
+    // Sync with Shared Master PostgreSQL DB (Inventory + Received tables)
+    fetch(`/api/tenders-sql?route=record-room-inventory&includeReceived=true`)
+      .then((r) => (r.ok ? r.json() : fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory&includeReceived=true`).then((r2) => (r2.ok ? r2.json() : null))))
       .then((data) => {
         if (data && Array.isArray(data.records)) {
           setEntries(data.records);
@@ -1038,7 +1038,7 @@ const RecordRoomDashboard = () => {
     let matched = findInList(entries);
     if (!matched) {
       try {
-        const res = await fetch(`/api/tenders-sql?route=record-room-inventory`);
+        const res = await fetch(`/api/tenders-sql?route=record-room-inventory&includeReceived=true`);
         if (res.ok) {
           const data = await res.json();
           if (data && Array.isArray(data.records)) {
@@ -1136,6 +1136,7 @@ const RecordRoomDashboard = () => {
         receivedIdNo: updatedFields.receivedIdNo,
         inventoryReceived: true,
         inventoryStatus: 'REMOVED',
+        strictTransfer: true,
         boxNo: updatedFields.boxNo,
         rackNo: updatedFields.rackNo,
         shelfNo: updatedFields.shelfNo,
@@ -1979,9 +1980,9 @@ const RecordRoomDashboard = () => {
                             onClose={() => setShowBulkUploadPanel(false)}
                             onBulkUpdateSaved={async () => {
                               try {
-                                let r = await fetch(`/api/tenders-sql?route=record-room-inventory`);
+                                let r = await fetch(`/api/tenders-sql?route=record-room-inventory&includeReceived=true`);
                                 if (!r.ok && API_BASE_URL) {
-                                  r = await fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory`);
+                                  r = await fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory&includeReceived=true`);
                                 }
                                 if (!r.ok && API_BASE_URL) {
                                   r = await fetch(`${API_BASE_URL}/api/record-room-inventory`);
@@ -2702,9 +2703,9 @@ const RecordRoomDashboard = () => {
                             onClose={() => setShowBulkUploadPanel(false)}
                             onBulkUpdateSaved={async () => {
                               try {
-                                let r = await fetch(`/api/tenders-sql?route=record-room-inventory`);
+                                let r = await fetch(`/api/tenders-sql?route=record-room-inventory&includeReceived=true`);
                                 if (!r.ok && API_BASE_URL) {
-                                  r = await fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory`);
+                                  r = await fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory&includeReceived=true`);
                                 }
                                 if (!r.ok && API_BASE_URL) {
                                   r = await fetch(`${API_BASE_URL}/api/record-room-inventory`);

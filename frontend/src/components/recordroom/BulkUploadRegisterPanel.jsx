@@ -788,7 +788,8 @@ export default function BulkUploadRegisterPanel({
           shelfNo: item.shelfNo,
           retentionPeriod: item.retentionPeriod,
           inventoryReceived: true,
-          inventoryStatus: 'REMOVED'
+          inventoryStatus: 'REMOVED',
+          strictTransfer: true
         };
 
         const saveRes = await saveRecordToDatabase(payload);
