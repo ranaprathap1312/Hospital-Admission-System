@@ -270,6 +270,10 @@ const RecordRoomDashboard = () => {
 
   // B – Record Room Receive & Rack Entry (Strict 3-Screen Sequential Workflow: SEARCH -> RESULTS -> INPUT)
   const [rrStep, setRrStep] = useState('SEARCH');
+  const [rrResultsPage, setRrResultsPage] = useState(1);
+  const [rrResultsPerPage, setRrResultsPerPage] = useState(10);
+  const [rrScrollRatio, setRrScrollRatio] = useState(0);
+  const rrResultsScrollRef = useRef(null);
   const [showBulkUploadPanel, setShowBulkUploadPanel] = useState(false);
   const [rrShowNoDataModal, setRrShowNoDataModal] = useState(false);
   const [rrShowSuccessModal, setRrShowSuccessModal] = useState(null);
@@ -773,6 +777,8 @@ const RecordRoomDashboard = () => {
       setRrShowNoDataModal(true);
     } else {
       setRrShowNoDataModal(false);
+      setRrResultsPage(1);
+      setRrScrollRatio(0);
       setRrStep('RESULTS');
     }
   };
@@ -1791,10 +1797,17 @@ const RecordRoomDashboard = () => {
                             currentLocationValues={rackEntry}
                             apiBaseUrl={API_BASE_URL}
                             showToast={showToast}
+                            logAudit={logAudit}
                             onClose={() => setShowBulkUploadPanel(false)}
                             onBulkUpdateSaved={async () => {
                               try {
-                                const r = await fetch(`${API_BASE_URL}/api/record-room-inventory`);
+                                let r = await fetch(`/api/tenders-sql?route=record-room-inventory`);
+                                if (!r.ok && API_BASE_URL) {
+                                  r = await fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory`);
+                                }
+                                if (!r.ok && API_BASE_URL) {
+                                  r = await fetch(`${API_BASE_URL}/api/record-room-inventory`);
+                                }
                                 if (r.ok) {
                                   const d = await r.json();
                                   if (d && Array.isArray(d.records)) persistEntries(d.records);
@@ -1877,65 +1890,315 @@ const RecordRoomDashboard = () => {
                     </form>
                   )}
 
-                  {/* SCREEN 2: SEARCH RESULTS TABLE (Full Width — Shown ONLY when rrStep === 'RESULTS') */}
-                  {rrStep === 'RESULTS' && (
-                    <section style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #93c5fd', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 8px 22px rgba(0,0,0,0.16)', flex: 1 }}>
-                      <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #1e40af 100%)', color: '#ffffff', padding: '0.7rem 1.1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', fontWeight: 900, fontSize: '1.02rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                          <span style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#be123c', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.88rem', fontWeight: 900 }}>2</span>
-                          <span>Search Results – Register List (Click Register Number to view / update)</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                          <span style={{ fontSize: '0.8rem', fontWeight: 800, backgroundColor: 'rgba(255,255,255,0.18)', padding: '0.22rem 0.7rem', borderRadius: '999px' }}>
-                            {rrSearchResults.length} Records
-                          </span>
-                          <button type="button" onClick={() => setRrStep('SEARCH')} style={{ padding: '0.38rem 0.9rem', borderRadius: '6px', border: 'none', backgroundColor: '#ffffff', color: '#1e3a8a', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer' }}>
-                            Back to Search
-                          </button>
-                        </div>
-                      </div>
-                      <div style={{ overflowX: 'auto', flex: 1, overflowY: 'auto' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem', minWidth: '1000px' }}>
-                          <thead style={{ position: 'sticky', top: 0, zIndex: 5 }}>
-                            <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff' }}>
-                              <th style={{ padding: '0.7rem 0.55rem', border: '1px solid #3b82f6', textAlign: 'center', width: '60px' }}>Sl. No.</th>
-                              <th style={{ padding: '0.7rem 0.65rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Register Number</th>
-                              <th style={{ padding: '0.7rem 0.65rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Department / Ward</th>
-                              <th style={{ padding: '0.7rem 0.65rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Employee Name</th>
-                              <th style={{ padding: '0.7rem 0.65rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Designation</th>
-                              <th style={{ padding: '0.7rem 0.65rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Register Name</th>
-                              <th style={{ padding: '0.7rem 0.55rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'center' }}>From Date</th>
-                              <th style={{ padding: '0.7rem 0.55rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'center' }}>To Date</th>
-                              <th style={{ padding: '0.7rem 0.55rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'center' }}>Total Pages</th>
-                              <th style={{ padding: '0.7rem 0.65rem', border: '1px solid #3b82f6', whiteSpace: 'nowrap', textAlign: 'left' }}>Size</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rrSearchResults.map((row, idx) => (
-                              <tr
-                                key={row.id || idx}
-                                onClick={() => handleSelectSearchRow(row)}
-                                style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', cursor: 'pointer', borderBottom: '1px solid #cbd5e1' }}
-                                onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#fef9c3'; }}
-                                onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#f8fafc'; }}
-                              >
-                                <td style={{ padding: '0.62rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{idx + 1}</td>
-                                <td style={{ padding: '0.62rem 0.65rem', border: '1px solid #e2e8f0', color: '#1d4ed8', fontWeight: 900, textDecoration: 'underline', whiteSpace: 'nowrap' }}>{row.autoNo || row.refNo || '—'}</td>
-                                <td style={{ padding: '0.62rem 0.65rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.department || row.departmentOrWard || '—'}</td>
-                                <td style={{ padding: '0.62rem 0.65rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.employeeName || row.submittedBy || '—'}</td>
-                                <td style={{ padding: '0.62rem 0.65rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.designation || '—'}</td>
-                                <td style={{ padding: '0.62rem 0.65rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 800 }}>{row.registerName || '—'}</td>
-                                <td style={{ padding: '0.62rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.periodFrom)}</td>
-                                <td style={{ padding: '0.62rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.periodTo)}</td>
-                                <td style={{ padding: '0.62rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{Number(row.totalPages) || 0}</td>
-                                <td style={{ padding: '0.62rem 0.65rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.bookSize || 'A4 Size Book'}</td>
-                              </tr>
+                  {/* SCREEN 2: SEARCH RESULTS TABLE (Full Width — 17 Columns + Pagination + Scroll Controls) */}
+                  {rrStep === 'RESULTS' && (() => {
+                    const totalRecords = rrSearchResults.length;
+                    const totalPagesCount = Math.max(1, Math.ceil(totalRecords / rrResultsPerPage));
+                    const safePage = Math.min(Math.max(1, rrResultsPage), totalPagesCount);
+                    const startIdx = (safePage - 1) * rrResultsPerPage;
+                    const pagedRows = rrSearchResults.slice(startIdx, startIdx + rrResultsPerPage);
+
+                    const buildPageNumbers = () => {
+                      if (totalPagesCount <= 6) {
+                        return Array.from({ length: totalPagesCount }, (_, i) => i + 1);
+                      }
+                      const pages = [1];
+                      const startP = Math.max(2, safePage - 1);
+                      const endP = Math.min(totalPagesCount - 1, safePage + 2);
+                      if (startP > 2) pages.push('...');
+                      for (let p = startP; p <= endP; p++) pages.push(p);
+                      if (endP < totalPagesCount - 1) pages.push('...');
+                      pages.push(totalPagesCount);
+                      return pages;
+                    };
+
+                    const handleScrollSync = () => {
+                      const el = rrResultsScrollRef.current;
+                      if (!el) return;
+                      const maxScroll = Math.max(1, el.scrollWidth - el.clientWidth);
+                      setRrScrollRatio(Math.min(1, Math.max(0, el.scrollLeft / maxScroll)));
+                    };
+
+                    const scrollTableToRatio = (ratio) => {
+                      const el = rrResultsScrollRef.current;
+                      if (!el) return;
+                      const clamped = Math.min(1, Math.max(0, ratio));
+                      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+                      el.scrollTo({ left: clamped * maxScroll, behavior: 'smooth' });
+                      setRrScrollRatio(clamped);
+                    };
+
+                    const scrollTableBy = (delta) => {
+                      const el = rrResultsScrollRef.current;
+                      if (!el) return;
+                      el.scrollBy({ left: delta, behavior: 'smooth' });
+                      setTimeout(handleScrollSync, 180);
+                    };
+
+                    const renderPaginationBar = () => (
+                      <div style={{
+                        padding: '0.55rem 0.9rem',
+                        backgroundColor: '#f8fafc',
+                        borderTop: '1px solid #cbd5e1',
+                        borderBottom: '1px solid #cbd5e1',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '0.6rem'
+                      }}>
+                        <button
+                          type="button"
+                          disabled={safePage <= 1}
+                          onClick={() => setRrResultsPage((p) => Math.max(1, p - 1))}
+                          style={{
+                            padding: '0.4rem 1.05rem',
+                            borderRadius: '999px',
+                            border: '2px solid #93c5fd',
+                            background: safePage <= 1 ? '#94a3b8' : 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)',
+                            color: '#ffffff',
+                            fontWeight: 900,
+                            fontSize: '0.84rem',
+                            cursor: safePage <= 1 ? 'not-allowed' : 'pointer',
+                            boxShadow: '0 2px 6px rgba(29, 78, 216, 0.25)'
+                          }}
+                        >
+                          &lt;&lt;&lt; Previous
+                        </button>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', fontSize: '0.84rem', fontWeight: 800, color: '#0f172a' }}>
+                          <span>Page {safePage} of {totalPagesCount}</span>
+                          <span style={{ color: '#94a3b8' }}>|</span>
+                          <span>Total Records: {totalRecords}</span>
+                          <span style={{ color: '#94a3b8' }}>|</span>
+                          <span>Records per Page:</span>
+                          <select
+                            value={rrResultsPerPage}
+                            onChange={(e) => {
+                              setRrResultsPerPage(Number(e.target.value) || 10);
+                              setRrResultsPage(1);
+                            }}
+                            style={{ padding: '0.24rem 0.5rem', borderRadius: '6px', border: '1.5px solid #94a3b8', fontWeight: 800, fontSize: '0.82rem', backgroundColor: '#ffffff' }}
+                          >
+                            {[10, 20, 50, 100].map((n) => (
+                              <option key={n} value={n}>{n}</option>
                             ))}
-                          </tbody>
-                        </table>
+                          </select>
+
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', marginLeft: '0.35rem' }}>
+                            <button type="button" disabled={safePage <= 1} onClick={() => setRrResultsPage(1)} style={{ padding: '0.24rem 0.5rem', borderRadius: '5px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, cursor: safePage <= 1 ? 'not-allowed' : 'pointer' }}>&laquo;</button>
+                            <button type="button" disabled={safePage <= 1} onClick={() => setRrResultsPage((p) => Math.max(1, p - 1))} style={{ padding: '0.24rem 0.5rem', borderRadius: '5px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, cursor: safePage <= 1 ? 'not-allowed' : 'pointer' }}>&lsaquo;</button>
+                            {buildPageNumbers().map((item, i) =>
+                              item === '...' ? (
+                                <span key={`dots-${i}`} style={{ padding: '0 0.25rem', fontWeight: 800, color: '#64748b' }}>...</span>
+                              ) : (
+                                <button
+                                  key={item}
+                                  type="button"
+                                  onClick={() => setRrResultsPage(item)}
+                                  style={{
+                                    padding: '0.24rem 0.6rem',
+                                    borderRadius: '5px',
+                                    border: safePage === item ? '2px solid #f59e0b' : '1px solid #cbd5e1',
+                                    backgroundColor: safePage === item ? '#1d4ed8' : '#ffffff',
+                                    color: safePage === item ? '#ffffff' : '#0f172a',
+                                    fontWeight: 900,
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  {item}
+                                </button>
+                              )
+                            )}
+                            <button type="button" disabled={safePage >= totalPagesCount} onClick={() => setRrResultsPage((p) => Math.min(totalPagesCount, p + 1))} style={{ padding: '0.24rem 0.5rem', borderRadius: '5px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, cursor: safePage >= totalPagesCount ? 'not-allowed' : 'pointer' }}>&rsaquo;</button>
+                            <button type="button" disabled={safePage >= totalPagesCount} onClick={() => setRrResultsPage(totalPagesCount)} style={{ padding: '0.24rem 0.5rem', borderRadius: '5px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontWeight: 800, cursor: safePage >= totalPagesCount ? 'not-allowed' : 'pointer' }}>&raquo;</button>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={safePage >= totalPagesCount}
+                          onClick={() => setRrResultsPage((p) => Math.min(totalPagesCount, p + 1))}
+                          style={{
+                            padding: '0.4rem 1.15rem',
+                            borderRadius: '999px',
+                            border: '2px solid #93c5fd',
+                            background: safePage >= totalPagesCount ? '#94a3b8' : 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)',
+                            color: '#ffffff',
+                            fontWeight: 900,
+                            fontSize: '0.84rem',
+                            cursor: safePage >= totalPagesCount ? 'not-allowed' : 'pointer',
+                            boxShadow: '0 2px 6px rgba(29, 78, 216, 0.25)'
+                          }}
+                        >
+                          Next &gt;&gt;&gt;
+                        </button>
                       </div>
-                    </section>
-                  )}
+                    );
+
+                    return (
+                      <section style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #93c5fd', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 8px 22px rgba(0,0,0,0.16)', flex: 1 }}>
+                        <div style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #1e40af 100%)', color: '#ffffff', padding: '0.7rem 1.1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', fontWeight: 900, fontSize: '1.02rem' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                            <span style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#be123c', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.88rem', fontWeight: 900 }}>2</span>
+                            <span>Search Results – Register List (Click Register Number to view / update)</span>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                            <span style={{ fontSize: '0.8rem', fontWeight: 800, backgroundColor: 'rgba(255,255,255,0.18)', padding: '0.22rem 0.7rem', borderRadius: '999px' }}>
+                              {totalRecords} Records
+                            </span>
+                            <button type="button" onClick={() => setRrStep('SEARCH')} style={{ padding: '0.38rem 0.9rem', borderRadius: '6px', border: 'none', backgroundColor: '#ffffff', color: '#1e3a8a', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer' }}>
+                              Back to Search
+                            </button>
+                          </div>
+                        </div>
+
+                        {renderPaginationBar()}
+
+                        <div
+                          ref={rrResultsScrollRef}
+                          onScroll={handleScrollSync}
+                          style={{ overflowX: 'auto', flex: 1, overflowY: 'auto' }}
+                        >
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', minWidth: '1750px' }}>
+                            <thead style={{ position: 'sticky', top: 0, zIndex: 5 }}>
+                              <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff' }}>
+                                {[
+                                  'Sl. No.',
+                                  'Register Number',
+                                  'Department / Ward',
+                                  'Employee Name',
+                                  'Designation',
+                                  'Register Name',
+                                  'From Date',
+                                  'To Date',
+                                  'Total Pages',
+                                  'Size',
+                                  'Received Date',
+                                  'Received ID Number',
+                                  'Box Number',
+                                  'Rack Number',
+                                  'Shelf Number',
+                                  'Retention Period',
+                                  'Reference Number (Manual)'
+                                ].map((col, cIdx) => (
+                                  <th
+                                    key={col}
+                                    style={{
+                                      padding: '0.62rem 0.55rem',
+                                      border: '1px solid #3b82f6',
+                                      whiteSpace: 'nowrap',
+                                      textAlign: cIdx === 0 || cIdx === 6 || cIdx === 7 || cIdx === 8 || cIdx === 10 || cIdx === 12 || cIdx === 13 || cIdx === 14 ? 'center' : 'left'
+                                    }}
+                                  >
+                                    {col}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {pagedRows.map((row, idx) => {
+                                const slNo = startIdx + idx + 1;
+                                return (
+                                  <tr
+                                    key={row.id || slNo}
+                                    onClick={() => handleSelectSearchRow(row)}
+                                    style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', cursor: 'pointer', borderBottom: '1px solid #cbd5e1' }}
+                                    onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#fef9c3'; }}
+                                    onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#f8fafc'; }}
+                                  >
+                                    <td style={{ padding: '0.56rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{slNo}</td>
+                                    <td style={{ padding: '0.56rem 0.6rem', border: '1px solid #e2e8f0', color: '#1d4ed8', fontWeight: 900, textDecoration: 'underline', whiteSpace: 'nowrap' }}>{row.autoNo || row.refNo || '—'}</td>
+                                    <td style={{ padding: '0.56rem 0.6rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.department || row.departmentOrWard || '—'}</td>
+                                    <td style={{ padding: '0.56rem 0.6rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.employeeName || row.submittedBy || '—'}</td>
+                                    <td style={{ padding: '0.56rem 0.6rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.designation || '—'}</td>
+                                    <td style={{ padding: '0.56rem 0.6rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 800 }}>{row.registerName || '—'}</td>
+                                    <td style={{ padding: '0.56rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.periodFrom)}</td>
+                                    <td style={{ padding: '0.56rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDateDMY(row.periodTo)}</td>
+                                    <td style={{ padding: '0.56rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{Number(row.totalPages) || 0}</td>
+                                    <td style={{ padding: '0.56rem 0.6rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{row.bookSize || 'A4 Size Book'}</td>
+                                    <td style={{ padding: '0.56rem 0.55rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 700 }}>{row.receivedDate ? formatDateDMY(row.receivedDate) : '—'}</td>
+                                    <td style={{ padding: '0.56rem 0.6rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 800, color: '#15803d' }}>{row.receivedIdNo || '—'}</td>
+                                    <td style={{ padding: '0.56rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{row.boxNo || '—'}</td>
+                                    <td style={{ padding: '0.56rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{row.rackNo || '—'}</td>
+                                    <td style={{ padding: '0.56rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{row.shelfNo || '—'}</td>
+                                    <td style={{ padding: '0.56rem 0.6rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.retentionPeriod || '5 Years'}</td>
+                                    <td style={{ padding: '0.56rem 0.6rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 800 }}>{row.manualRefNo || row.refNo || '—'}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Horizontal Column Scroll Controls (Columns 1-10 vs 11-17) */}
+                        <div style={{ padding: '0.55rem 0.9rem', backgroundColor: '#ffffff', borderTop: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-around', alignItems: 'center', fontSize: '0.82rem', fontWeight: 900, color: '#dc2626' }}>
+                            <button
+                              type="button"
+                              onClick={() => scrollTableToRatio(0)}
+                              style={{ background: 'none', border: 'none', color: '#dc2626', fontWeight: 900, cursor: 'pointer', fontSize: '0.82rem' }}
+                            >
+                              &larr; View Earlier Columns (1 – 10)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => scrollTableToRatio(1)}
+                              style={{ background: 'none', border: 'none', color: '#dc2626', fontWeight: 900, cursor: 'pointer', fontSize: '0.82rem' }}
+                            >
+                              View Later Columns (11 – 17) &rarr;
+                            </button>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                            <button
+                              type="button"
+                              onClick={() => scrollTableBy(-360)}
+                              style={{
+                                padding: '0.35rem 0.9rem',
+                                borderRadius: '999px',
+                                border: '2px solid #93c5fd',
+                                background: 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)',
+                                color: '#ffffff',
+                                fontWeight: 900,
+                                fontSize: '0.8rem',
+                                cursor: 'pointer',
+                                whiteSpace: 'nowrap'
+                              }}
+                            >
+                              &#9664; Scroll Left
+                            </button>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              value={Math.round(rrScrollRatio * 100)}
+                              onChange={(e) => scrollTableToRatio(Number(e.target.value) / 100)}
+                              style={{ flex: 1, accentColor: '#2563eb', cursor: 'pointer' }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => scrollTableBy(360)}
+                              style={{
+                                padding: '0.35rem 0.9rem',
+                                borderRadius: '999px',
+                                border: '2px solid #93c5fd',
+                                background: 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)',
+                                color: '#ffffff',
+                                fontWeight: 900,
+                                fontSize: '0.8rem',
+                                cursor: 'pointer',
+                                whiteSpace: 'nowrap'
+                              }}
+                            >
+                              Scroll Right &#9654;
+                            </button>
+                          </div>
+                        </div>
+
+                        {renderPaginationBar()}
+                      </section>
+                    );
+                  })()}
 
                   {/* SCREEN 3: SELECTED REGISTER DETAILS & INPUT (Full Width — Shown ONLY when rrStep === 'INPUT') */}
                   {rrStep === 'INPUT' && fetchedRecord && (
@@ -1975,10 +2238,17 @@ const RecordRoomDashboard = () => {
                             currentLocationValues={rackEntry}
                             apiBaseUrl={API_BASE_URL}
                             showToast={showToast}
+                            logAudit={logAudit}
                             onClose={() => setShowBulkUploadPanel(false)}
                             onBulkUpdateSaved={async () => {
                               try {
-                                const r = await fetch(`${API_BASE_URL}/api/record-room-inventory`);
+                                let r = await fetch(`/api/tenders-sql?route=record-room-inventory`);
+                                if (!r.ok && API_BASE_URL) {
+                                  r = await fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory`);
+                                }
+                                if (!r.ok && API_BASE_URL) {
+                                  r = await fetch(`${API_BASE_URL}/api/record-room-inventory`);
+                                }
                                 if (r.ok) {
                                   const d = await r.json();
                                   if (d && Array.isArray(d.records)) persistEntries(d.records);

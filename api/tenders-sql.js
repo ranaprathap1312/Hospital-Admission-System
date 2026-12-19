@@ -6940,6 +6940,7 @@ export default async function handler(req, res) {
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS lock_status VARCHAR(32) DEFAULT 'Unlocked';`);
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS box_no VARCHAR(64) DEFAULT '';`);
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS received_id_no VARCHAR(64) DEFAULT '';`);
+      await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS manual_ref_no VARCHAR(120) DEFAULT '';`);
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS inventory_received BOOLEAN DEFAULT FALSE;`);
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS inventory_status VARCHAR(32) DEFAULT 'ACTIVE';`);
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS completed_date VARCHAR(32) DEFAULT '';`);
@@ -6968,6 +6969,110 @@ export default async function handler(req, res) {
         urlAction = new URL(req.url || '', 'http://localhost').searchParams.get('action') || '';
       } catch {}
       const action = String(req.query.action || req.body?.action || urlAction || '').trim().toLowerCase();
+      if (action === 'bulk_template_create' || action === 'bulk_template_get' || action === 'bulk_template_complete') {
+        await safeExec(
+          db,
+          `CREATE TABLE IF NOT EXISTS record_room_bulk_templates (
+            id BIGSERIAL PRIMARY KEY,
+            template_id VARCHAR(64) UNIQUE NOT NULL,
+            box_no VARCHAR(64) NOT NULL,
+            rack_no VARCHAR(64) NOT NULL,
+            shelf_no VARCHAR(64) NOT NULL,
+            selected_register_numbers TEXT NOT NULL,
+            status VARCHAR(32) DEFAULT 'DOWNLOADED',
+            download_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+            completed_at TIMESTAMP WITH TIME ZONE,
+            rejected_audit_json TEXT DEFAULT '[]'
+          );`
+        );
+
+        const mapTemplate = (t) => {
+          let sel = [];
+          try {
+            const parsed = JSON.parse(t.selected_register_numbers || '[]');
+            if (Array.isArray(parsed)) sel = parsed;
+          } catch {}
+          return {
+            id: Number(t.id),
+            templateId: t.template_id,
+            boxNo: t.box_no || '',
+            rackNo: t.rack_no || '',
+            shelfNo: t.shelf_no || '',
+            selectedRegisterNumbers: sel,
+            status: t.status || 'DOWNLOADED',
+            downloadAt: t.download_at,
+            completedAt: t.completed_at
+          };
+        };
+
+        if (action === 'bulk_template_create' && req.method === 'POST') {
+          const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+          const boxNo = String(body.boxNo || '').trim();
+          const rackNo = String(body.rackNo || '').trim();
+          const shelfNo = String(body.shelfNo || '').trim();
+          const selectedRegisterNumbers = Array.isArray(body.selectedRegisterNumbers) ? body.selectedRegisterNumbers : [];
+
+          if (!boxNo || !rackNo || !shelfNo) {
+            return res.status(400).json({ success: false, error: 'Box Number, Rack Number, and Shelf Number are mandatory.' });
+          }
+          if (selectedRegisterNumbers.length === 0) {
+            return res.status(400).json({ success: false, error: 'At least one Register Number must be selected.' });
+          }
+
+          const year = new Date().getFullYear();
+          const maxRes = await db.query(`SELECT COALESCE(MAX(id), 0) AS max_id FROM record_room_bulk_templates`);
+          const nextSeq = Number(maxRes.rows?.[0]?.max_id || 0) + 1;
+          const templateId = `BULK-${year}-${String(nextSeq).padStart(5, '0')}`;
+
+          const ins = await db.query(
+            `INSERT INTO record_room_bulk_templates (template_id, box_no, rack_no, shelf_no, selected_register_numbers, status)
+             VALUES ($1, $2, $3, $4, $5, 'DOWNLOADED')
+             RETURNING *`,
+            [templateId, boxNo, rackNo, shelfNo, JSON.stringify(selectedRegisterNumbers)]
+          );
+          return res.status(201).json({ success: true, template: mapTemplate(ins.rows[0]) });
+        }
+
+        if (action === 'bulk_template_get') {
+          let tid = String(req.query.templateId || '').trim();
+          if (!tid) {
+            try { tid = new URL(req.url || '', 'http://localhost').searchParams.get('templateId') || ''; } catch {}
+          }
+          if (!tid) {
+            return res.status(400).json({ success: false, error: 'Template ID is required.' });
+          }
+          const qRes = await db.query(
+            `SELECT * FROM record_room_bulk_templates WHERE UPPER(TRIM(template_id)) = UPPER(TRIM($1)) LIMIT 1`,
+            [tid]
+          );
+          if (!qRes.rows || qRes.rows.length === 0) {
+            return res.status(404).json({ success: false, error: `Invalid or unknown Template ID: ${tid}` });
+          }
+          return res.status(200).json({ success: true, template: mapTemplate(qRes.rows[0]) });
+        }
+
+        if (action === 'bulk_template_complete' && req.method === 'POST') {
+          const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+          const tid = String(body.templateId || '').trim();
+          const rejectedAuditJson = JSON.stringify(Array.isArray(body.rejectedRecords) ? body.rejectedRecords : []);
+          if (!tid) {
+            return res.status(400).json({ success: false, error: 'Template ID is required.' });
+          }
+          const upd = await db.query(
+            `UPDATE record_room_bulk_templates
+             SET status = 'COMPLETED', completed_at = NOW(), rejected_audit_json = $2
+             WHERE UPPER(TRIM(template_id)) = UPPER(TRIM($1))
+             RETURNING *`,
+            [tid, rejectedAuditJson]
+          );
+          if (!upd.rows || upd.rows.length === 0) {
+            return res.status(404).json({ success: false, error: `Template ID not found: ${tid}` });
+          }
+          return res.status(200).json({ success: true, template: mapTemplate(upd.rows[0]) });
+        }
+
+        return res.status(405).json({ success: false, error: 'Method not allowed for bulk template action.' });
+      }
       if (action === 'temporary_list' || action === 'temporary_issue' || action === 'temporary_return' || action === 'temporary_restore') {
         await safeExec(
           db,
@@ -7223,6 +7328,7 @@ export default async function handler(req, res) {
           lockStatus: r.lock_status || 'Unlocked',
           receivedDate: r.received_date || '',
           receivedIdNo: r.received_id_no || '',
+          manualRefNo: r.manual_ref_no || '',
           inventoryReceived: Boolean(r.inventory_received) || String(r.inventory_status || '').toUpperCase() === 'REMOVED',
           inventoryStatus: r.inventory_status || (r.inventory_received ? 'REMOVED' : 'ACTIVE'),
           periodFrom: r.period_from || '',
@@ -7596,6 +7702,7 @@ export default async function handler(req, res) {
                retention_period = COALESCE(NULLIF($14, ''), retention_period),
                box_no = COALESCE(NULLIF($15, ''), box_no),
                received_id_no = COALESCE(NULLIF($16, ''), received_id_no),
+               manual_ref_no = CASE WHEN $23 <> '__KEEP__' THEN $23 ELSE manual_ref_no END,
                inventory_received = CASE WHEN $17 IS TRUE OR UPPER(COALESCE($18, '')) = 'REMOVED' THEN TRUE ELSE inventory_received END,
                inventory_status = COALESCE(NULLIF($18, ''), CASE WHEN $17 IS TRUE THEN 'REMOVED' ELSE inventory_status END),
                completed_date = CASE WHEN $20 <> '' THEN $20 ELSE completed_date END,
@@ -7626,7 +7733,8 @@ export default async function handler(req, res) {
             regNoMatch,
             String(body.completedDate || '').trim(),
             body.remarks !== undefined ? String(body.remarks || '').trim() : '__KEEP__',
-            handoverJsonStr
+            handoverJsonStr,
+            body.manualRefNo !== undefined ? String(body.manualRefNo || '').trim() : '__KEEP__'
           ]
         );
         const ur = upd.rows[0] || null;
@@ -7642,6 +7750,7 @@ export default async function handler(req, res) {
             retentionPeriod: ur.retention_period || '5 Years',
             receivedDate: ur.received_date || '',
             receivedIdNo: ur.received_id_no || '',
+            manualRefNo: ur.manual_ref_no || '',
             inventoryReceived: Boolean(ur.inventory_received) || String(ur.inventory_status || '').toUpperCase() === 'REMOVED',
             inventoryStatus: ur.inventory_status || (ur.inventory_received ? 'REMOVED' : 'ACTIVE'),
           } : null

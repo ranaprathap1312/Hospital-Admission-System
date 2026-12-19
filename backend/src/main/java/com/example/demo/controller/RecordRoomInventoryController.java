@@ -66,6 +66,10 @@ public class RecordRoomInventoryController {
                 "rack_no VARCHAR(80)",
                 "shelf_no VARCHAR(80)",
                 "received_date VARCHAR(40)",
+                "received_id_no VARCHAR(80)",
+                "manual_ref_no VARCHAR(120)",
+                "inventory_received BOOLEAN DEFAULT FALSE",
+                "inventory_status VARCHAR(40) DEFAULT 'ACTIVE'",
                 "retention_period VARCHAR(60) DEFAULT '5 Years'",
                 "source VARCHAR(80) DEFAULT 'REGISTER_INPUT_COMPUTER'",
                 "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
@@ -86,6 +90,21 @@ public class RecordRoomInventoryController {
             if (count != null && count == 0) {
                 seedTenSampleTestRecords();
             }
+
+            jdbcTemplate.execute(
+                "CREATE TABLE IF NOT EXISTS record_room_bulk_templates ("
+                + "id BIGSERIAL PRIMARY KEY, "
+                + "template_id VARCHAR(64) UNIQUE NOT NULL, "
+                + "box_no VARCHAR(64) NOT NULL, "
+                + "rack_no VARCHAR(64) NOT NULL, "
+                + "shelf_no VARCHAR(64) NOT NULL, "
+                + "selected_register_numbers TEXT NOT NULL, "
+                + "status VARCHAR(32) DEFAULT 'DOWNLOADED', "
+                + "download_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
+                + "completed_at TIMESTAMP, "
+                + "rejected_audit_json TEXT DEFAULT '[]'"
+                + ")"
+            );
         } catch (Exception e) {
             System.err.println("Error initializing record_room_register_inventory table: " + e.getMessage());
         }
@@ -156,6 +175,10 @@ public class RecordRoomInventoryController {
         m.put("shelfNo", r.get("shelf_no") != null ? String.valueOf(r.get("shelf_no")) : "");
         m.put("retentionPeriod", r.get("retention_period") != null ? String.valueOf(r.get("retention_period")) : "5 Years");
         m.put("receivedDate", receivedDate);
+        m.put("receivedIdNo", r.get("received_id_no") != null ? String.valueOf(r.get("received_id_no")) : "");
+        m.put("manualRefNo", r.get("manual_ref_no") != null ? String.valueOf(r.get("manual_ref_no")) : "");
+        m.put("inventoryReceived", r.get("inventory_received") != null && Boolean.parseBoolean(String.valueOf(r.get("inventory_received"))));
+        m.put("inventoryStatus", r.get("inventory_status") != null ? String.valueOf(r.get("inventory_status")) : "ACTIVE");
         m.put("source", r.get("source"));
         m.put("createdAt", createdStr);
         return m;
@@ -366,6 +389,22 @@ public class RecordRoomInventoryController {
                 setClauses.add("received_date = ?");
                 params.add(String.valueOf(body.get("receivedDate")).trim());
             }
+            if (body.get("receivedIdNo") != null) {
+                setClauses.add("received_id_no = ?");
+                params.add(String.valueOf(body.get("receivedIdNo")).trim());
+            }
+            if (body.get("manualRefNo") != null) {
+                setClauses.add("manual_ref_no = ?");
+                params.add(String.valueOf(body.get("manualRefNo")).trim());
+            }
+            if (body.get("inventoryReceived") != null) {
+                setClauses.add("inventory_received = ?");
+                params.add(Boolean.parseBoolean(String.valueOf(body.get("inventoryReceived"))));
+            }
+            if (body.get("inventoryStatus") != null) {
+                setClauses.add("inventory_status = ?");
+                params.add(String.valueOf(body.get("inventoryStatus")).trim());
+            }
             if (body.get("lockStatus") != null) {
                 setClauses.add("lock_status = ?");
                 params.add(String.valueOf(body.get("lockStatus")).trim());
@@ -509,5 +548,85 @@ public class RecordRoomInventoryController {
     @DeleteMapping
     public ResponseEntity<Map<String, Object>> deleteRecordByQuery(@RequestParam Long id) {
         return deleteRecordByPath(id);
+    }
+
+    @PostMapping("/bulk-templates")
+    public ResponseEntity<Map<String, Object>> createBulkTemplate(@RequestBody Map<String, Object> body) {
+        try {
+            String boxNo = String.valueOf(body.getOrDefault("boxNo", "")).trim();
+            String rackNo = String.valueOf(body.getOrDefault("rackNo", "")).trim();
+            String shelfNo = String.valueOf(body.getOrDefault("shelfNo", "")).trim();
+            Object selObj = body.get("selectedRegisterNumbers");
+            if (boxNo.isEmpty() || rackNo.isEmpty() || shelfNo.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Box Number, Rack Number, and Shelf Number are mandatory."));
+            }
+            if (!(selObj instanceof List<?> selList) || selList.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "error", "At least one Register Number must be selected."));
+            }
+            Long maxId = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM record_room_bulk_templates", Long.class);
+            long nextSeq = (maxId != null ? maxId : 0L) + 1L;
+            String templateId = String.format("BULK-%d-%05d", LocalDate.now().getYear(), nextSeq);
+            StringBuilder jsonArr = new StringBuilder("[");
+            for (int i = 0; i < selList.size(); i++) {
+                if (i > 0) jsonArr.append(",");
+                jsonArr.append("\"").append(String.valueOf(selList.get(i)).replace("\"", "\\\"")).append("\"");
+            }
+            jsonArr.append("]");
+            jdbcTemplate.update(
+                "INSERT INTO record_room_bulk_templates (template_id, box_no, rack_no, shelf_no, selected_register_numbers, status) VALUES (?, ?, ?, ?, ?, 'DOWNLOADED')",
+                templateId, boxNo, rackNo, shelfNo, jsonArr.toString()
+            );
+            Map<String, Object> templateMap = new LinkedHashMap<>();
+            templateMap.put("templateId", templateId);
+            templateMap.put("boxNo", boxNo);
+            templateMap.put("rackNo", rackNo);
+            templateMap.put("shelfNo", shelfNo);
+            templateMap.put("selectedRegisterNumbers", selList);
+            templateMap.put("status", "DOWNLOADED");
+            return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("success", true, "template", templateMap));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("success", false, "error", e.getMessage() != null ? e.getMessage() : "Failed to create template."));
+        }
+    }
+
+    @GetMapping("/bulk-templates/{templateId}")
+    public ResponseEntity<Map<String, Object>> getBulkTemplate(@PathVariable String templateId) {
+        try {
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT * FROM record_room_bulk_templates WHERE UPPER(TRIM(template_id)) = UPPER(TRIM(?)) LIMIT 1",
+                templateId
+            );
+            if (rows.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("success", false, "error", "Invalid or unknown Template ID: " + templateId));
+            }
+            Map<String, Object> r = rows.get(0);
+            Map<String, Object> templateMap = new LinkedHashMap<>();
+            templateMap.put("templateId", r.get("template_id"));
+            templateMap.put("boxNo", r.get("box_no"));
+            templateMap.put("rackNo", r.get("rack_no"));
+            templateMap.put("shelfNo", r.get("shelf_no"));
+            templateMap.put("selectedRegisterNumbersJson", r.get("selected_register_numbers"));
+            templateMap.put("status", r.get("status"));
+            return ResponseEntity.ok(Map.of("success", true, "template", templateMap));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("success", false, "error", e.getMessage() != null ? e.getMessage() : "Failed to fetch template."));
+        }
+    }
+
+    @PostMapping("/bulk-templates/{templateId}/complete")
+    public ResponseEntity<Map<String, Object>> completeBulkTemplate(@PathVariable String templateId, @RequestBody(required = false) Map<String, Object> body) {
+        try {
+            String rejJson = body != null && body.get("rejectedRecords") != null ? String.valueOf(body.get("rejectedRecords")) : "[]";
+            int updated = jdbcTemplate.update(
+                "UPDATE record_room_bulk_templates SET status = 'COMPLETED', completed_at = CURRENT_TIMESTAMP, rejected_audit_json = ? WHERE UPPER(TRIM(template_id)) = UPPER(TRIM(?))",
+                rejJson, templateId
+            );
+            if (updated == 0) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("success", false, "error", "Template ID not found: " + templateId));
+            }
+            return ResponseEntity.ok(Map.of("success", true, "templateId", templateId, "status", "COMPLETED"));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("success", false, "error", e.getMessage() != null ? e.getMessage() : "Failed to complete template."));
+        }
     }
 }
