@@ -244,13 +244,16 @@ const RecordRoomDashboard = () => {
       localStorage.removeItem('ghvdm_rr_audit_trails_v1');
       localStorage.removeItem('ghvdm_rr_audit_v1');
     } catch {}
-    // Sync with Shared Master PostgreSQL DB (Inventory + Received tables)
+    // Sync with Shared Master PostgreSQL DB (Received records for Dashboard + Pending Inventory for Bulk Upload)
     fetch(`/api/tenders-sql?route=record-room-inventory&includeReceived=true`)
       .then((r) => (r.ok ? r.json() : fetch(`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory&includeReceived=true`).then((r2) => (r2.ok ? r2.json() : null))))
       .then((data) => {
         if (data && Array.isArray(data.records)) {
           setEntries(data.records);
           safeSetStorage(STORAGE_KEYS.ENTRIES, JSON.stringify(data.records));
+        }
+        if (data && Array.isArray(data.inventoryRecords)) {
+          setPendingInventoryEntries(data.inventoryRecords);
         }
       })
       .catch(() => {});
@@ -270,6 +273,7 @@ const RecordRoomDashboard = () => {
 
   // B – Record Room Receive & Rack Entry (Strict 3-Screen Sequential Workflow: SEARCH -> RESULTS -> INPUT)
   const [rrStep, setRrStep] = useState('SEARCH');
+  const [pendingInventoryEntries, setPendingInventoryEntries] = useState([]);
   const [rrResultsPage, setRrResultsPage] = useState(1);
   const [rrResultsPerPage, setRrResultsPerPage] = useState(10);
   const [rrScrollRatio, setRrScrollRatio] = useState(0);
@@ -751,7 +755,6 @@ const RecordRoomDashboard = () => {
 
   const rrSearchResults = useMemo(() => {
     return entries.filter((r) => {
-      if (activeTab === 'REGISTER_RECEIVING' && isInventoryRemoved(r)) return false;
       if (rrFilter.department && (r.department || r.departmentOrWard) !== rrFilter.department) return false;
       if (rrFilter.employeeName && (r.employeeName || r.submittedBy) !== rrFilter.employeeName) return false;
       if (rrFilter.designation && r.designation !== rrFilter.designation) return false;
@@ -861,8 +864,9 @@ const RecordRoomDashboard = () => {
       showCenterNotice('error', 'INVALID TOTAL PAGES', 'Total Pages must be a positive number.');
       return;
     }
-    if (!box || !rack || !shelf) {
-      showCenterNotice('error', 'LOCATION REQUIRED', 'Box Number, Rack Number, and Shelf Number are required.');
+    const isInvalidLoc = (v) => !v || v === '0' || v === '-' || v === '—';
+    if (isInvalidLoc(box) || isInvalidLoc(rack) || isInvalidLoc(shelf)) {
+      showCenterNotice('error', 'LOCATION REQUIRED', 'Valid Box Number, Rack Number, and Shelf Number (not 0, -, or empty) are required.');
       return;
     }
 
@@ -1095,16 +1099,19 @@ const RecordRoomDashboard = () => {
       showToast('error', 'Please select Received Date (DD/MM/YYYY).');
       return;
     }
-    if (!String(rackEntry.boxNo || '').trim()) {
-      showToast('error', 'Please enter Box Number.');
+    const boxVal = String(rackEntry.boxNo || '').trim();
+    if (!boxVal || boxVal === '0' || boxVal === '-' || boxVal === '—') {
+      showToast('error', 'Please enter a valid Box Number (cannot be 0, -, or empty).');
       return;
     }
-    if (!String(rackEntry.rackNo || '').trim()) {
-      showToast('error', 'Please enter Rack Number.');
+    const rackVal = String(rackEntry.rackNo || '').trim();
+    if (!rackVal || rackVal === '0' || rackVal === '-' || rackVal === '—') {
+      showToast('error', 'Please enter a valid Rack Number (cannot be 0, -, or empty).');
       return;
     }
-    if (!String(rackEntry.shelfNo || '').trim()) {
-      showToast('error', 'Please enter Shelf Number.');
+    const shelfVal = String(rackEntry.shelfNo || '').trim();
+    if (!shelfVal || shelfVal === '0' || shelfVal === '-' || shelfVal === '—') {
+      showToast('error', 'Please enter a valid Shelf Number (cannot be 0, -, or empty).');
       return;
     }
     if (!String(rackEntry.retentionPeriod || '').trim()) {
@@ -1964,7 +1971,7 @@ const RecordRoomDashboard = () => {
                             <span>Bulk Upload in Excel</span>
                           </button>
                           <span style={{ fontSize: '0.8rem', fontWeight: 800, backgroundColor: 'rgba(255,255,255,0.18)', padding: '0.22rem 0.7rem', borderRadius: '999px' }}>
-                            Total Records: {rrInventoryPendingEntries.length}
+                            Total Records: {entries.length}
                           </span>
                         </div>
                       </div>
@@ -1972,7 +1979,7 @@ const RecordRoomDashboard = () => {
                       {showBulkUploadPanel && (
                         <div style={{ padding: '0 1.25rem' }}>
                           <BulkUploadRegisterPanel
-                            records={entries}
+                            records={pendingInventoryEntries}
                             currentLocationValues={rackEntry}
                             apiBaseUrl={API_BASE_URL}
                             showToast={showToast}
@@ -1990,6 +1997,7 @@ const RecordRoomDashboard = () => {
                                 if (r.ok) {
                                   const d = await r.json();
                                   if (d && Array.isArray(d.records)) persistEntries(d.records);
+                                  if (d && Array.isArray(d.inventoryRecords)) setPendingInventoryEntries(d.inventoryRecords);
                                 }
                               } catch {}
                             }}
@@ -2695,7 +2703,7 @@ const RecordRoomDashboard = () => {
                       {showBulkUploadPanel && (
                         <div style={{ padding: '0 1.25rem' }}>
                           <BulkUploadRegisterPanel
-                            records={entries}
+                            records={pendingInventoryEntries}
                             currentLocationValues={rackEntry}
                             apiBaseUrl={API_BASE_URL}
                             showToast={showToast}
@@ -2713,6 +2721,7 @@ const RecordRoomDashboard = () => {
                                 if (r.ok) {
                                   const d = await r.json();
                                   if (d && Array.isArray(d.records)) persistEntries(d.records);
+                                  if (d && Array.isArray(d.inventoryRecords)) setPendingInventoryEntries(d.inventoryRecords);
                                 }
                               } catch {}
                             }}

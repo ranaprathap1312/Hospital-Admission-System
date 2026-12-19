@@ -6990,6 +6990,27 @@ export default async function handler(req, res) {
         db,
         `CREATE UNIQUE INDEX IF NOT EXISTS idx_rr_rec_auto_no_unique ON record_room_received_registers (UPPER(TRIM(auto_no))) WHERE TRIM(auto_no) <> '';`
       );
+      // Remove any invalid records from record_room_received_registers where Box Number is 0, '-', '—', NULL, or Empty
+      // (Preserving all records with valid Box Numbers, and never deleting valid Inventory records)
+      await safeExec(
+        db,
+        `DELETE FROM record_room_received_registers
+         WHERE box_no IS NULL
+            OR TRIM(box_no) IN ('', '0', '-', '—')`
+      );
+      await safeExec(
+        db,
+        `DO $$
+         BEGIN
+           IF NOT EXISTS (
+             SELECT 1 FROM pg_constraint WHERE conname = 'chk_rr_rec_valid_box_no'
+           ) THEN
+             ALTER TABLE record_room_received_registers
+               ADD CONSTRAINT chk_rr_rec_valid_box_no
+               CHECK (box_no IS NOT NULL AND TRIM(box_no) NOT IN ('', '0', '-', '—'));
+           END IF;
+         END $$;`
+      );
       // One-time / idempotent migration: move any already-received records out of Inventory into Record Room Received table & permanently delete from Inventory
       try {
         const legacyReceived = await db.query(
@@ -7003,7 +7024,9 @@ export default async function handler(req, res) {
           try {
             for (const lr of legacyReceived.rows) {
               const autoNoVal = String(lr.auto_no || '').trim();
-              if (!autoNoVal) continue;
+              const lrBox = String(lr.box_no || '').trim();
+              const isValidBox = lrBox !== '' && lrBox !== '0' && lrBox !== '-' && lrBox !== '—';
+              if (!autoNoVal || !isValidBox) continue;
               const existsRec = await db.query(
                 `SELECT id FROM record_room_received_registers WHERE UPPER(TRIM(auto_no)) = UPPER(TRIM($1)) LIMIT 1`,
                 [autoNoVal]
@@ -7482,13 +7505,17 @@ export default async function handler(req, res) {
 
         let receivedRows = [];
         if (includeReceived || scope === 'received') {
-          const recResult = await db.query(`SELECT * FROM record_room_received_registers ORDER BY id ASC`);
+          const recResult = await db.query(
+            `SELECT * FROM record_room_received_registers
+             WHERE box_no IS NOT NULL AND TRIM(box_no) NOT IN ('', '0', '-', '—')
+             ORDER BY id ASC`
+          );
           receivedRows = (recResult.rows || []).map((r, idx) => mapInventoryRow(r, idx, true));
         }
 
         const rows = scope === 'received'
           ? receivedRows
-          : (includeReceived ? [...inventoryRows, ...receivedRows] : inventoryRows);
+          : (includeReceived ? receivedRows : inventoryRows);
 
         if (format === 'sql') {
           const esc = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`;
@@ -7537,7 +7564,13 @@ export default async function handler(req, res) {
           return res.status(200).send(lines.join('\n'));
         }
 
-        return res.status(200).json({ success: true, records: rows, total: rows.length });
+        return res.status(200).json({
+          success: true,
+          records: rows,
+          inventoryRecords: inventoryRows,
+          receivedRecords: receivedRows,
+          total: rows.length
+        });
       }
 
       if (req.method === 'POST') {
@@ -7838,6 +7871,12 @@ export default async function handler(req, res) {
             }
             // Update existing Record Room Received record (e.g., from Edit Modal)
             const recRow = recCheck.rows[0];
+            if (body.boxNo !== undefined) {
+              const bx = String(body.boxNo || '').trim();
+              if (!bx || bx === '0' || bx === '-' || bx === '—') {
+                return res.status(400).json({ success: false, error: 'Invalid Box Number. Box Number cannot be 0, -, NULL, or empty.' });
+              }
+            }
             const updRec = await db.query(
               `UPDATE record_room_received_registers
                SET ref_no = COALESCE(NULLIF($2, ''), ref_no),
@@ -7947,8 +7986,12 @@ export default async function handler(req, res) {
             const finalRetention = String(body.retentionPeriod || invRow.retention_period || '5 Years').trim();
             const finalManualRef = body.manualRefNo !== undefined ? String(body.manualRefNo || '').trim() : String(invRow.manual_ref_no || '').trim();
 
-            if (!finalBoxNo || !finalRackNo || !finalShelfNo || !finalReceivedDate || !finalReceivedIdNo) {
-              throw new Error('Box Number, Rack Number, Shelf Number, Received Date, and Received ID Number are required.');
+            const isInvalidLoc = (v) => {
+              const s = String(v ?? '').trim();
+              return !s || s === '0' || s === '-' || s === '—';
+            };
+            if (isInvalidLoc(finalBoxNo) || isInvalidLoc(finalRackNo) || isInvalidLoc(finalShelfNo) || !finalReceivedDate || !finalReceivedIdNo) {
+              throw new Error('Valid Box Number, Rack Number, Shelf Number (not 0, -, or empty), Received Date, and Received ID Number are required.');
             }
 
             const insRec = await db.query(
