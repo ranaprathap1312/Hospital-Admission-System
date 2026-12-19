@@ -872,11 +872,11 @@ const RegisterInventoryInputPage = () => {
   };
 
   const activeInventoryRecords = useMemo(
-    () => records.filter((r) => !isRemovedFromInventory(r)),
+    () => records,
     [records]
   );
 
-  // Filtered records for Search / View tab (excludes records already received & removed from Inventory)
+  // Filtered records for Search / View tab (shows all records including Received in Record Room)
   const filteredSearchRecords = useMemo(() => {
     return activeInventoryRecords.filter((r) => {
       if (appliedSearch.department && (r.departmentOrWard || r.department) !== appliedSearch.department) return false;
@@ -1313,7 +1313,7 @@ const RegisterInventoryInputPage = () => {
                   </button>
                 </div>
                 <div style={{ backgroundColor: '#fdf2f8', border: '1px solid #fbcfe8', color: '#9d174d', padding: '0.35rem 0.75rem', borderRadius: '8px', fontSize: '0.74rem', fontWeight: 800 }}>
-                  Note : Showing only Active (In Use) and Completed (Pending for Record Room) Registers.
+                  Note : Showing all Registers (In Use, Completed Pending, and Received in Record Room).
                 </div>
               </div>
 
@@ -1880,13 +1880,13 @@ const RegisterInventoryInputPage = () => {
                   <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '9px', padding: '0.55rem 0.85rem' }}>
                     <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#166534' }}>In Use (Active)</div>
                     <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#15803d' }}>
-                      {activeInventoryRecords.filter((r) => String(r.recordType || '').toLowerCase() !== 'completed').length}
+                      {activeInventoryRecords.filter((r) => !isRemovedFromInventory(r) && String(r.recordType || '').toLowerCase() !== 'completed').length}
                     </div>
                   </div>
                   <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '9px', padding: '0.55rem 0.85rem' }}>
                     <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#1e40af' }}>Completed (Pending Record Room)</div>
                     <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#1d4ed8' }}>
-                      {activeInventoryRecords.filter((r) => String(r.recordType || '').toLowerCase() === 'completed' && !isOverdue30Days(r)).length}
+                      {activeInventoryRecords.filter((r) => !isRemovedFromInventory(r) && String(r.recordType || '').toLowerCase() === 'completed' && !isOverdue30Days(r)).length}
                     </div>
                   </div>
                   <div style={{ backgroundColor: '#fef08a', border: '1.5px solid #eab308', borderRadius: '9px', padding: '0.55rem 0.85rem' }}>
