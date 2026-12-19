@@ -274,6 +274,10 @@ const RecordRoomDashboard = () => {
   const [rrResultsPerPage, setRrResultsPerPage] = useState(10);
   const [rrScrollRatio, setRrScrollRatio] = useState(0);
   const rrResultsScrollRef = useRef(null);
+  const [rrEditModalRow, setRrEditModalRow] = useState(null);
+  const [rrEditForm, setRrEditForm] = useState(null);
+  const [rrEditSaving, setRrEditSaving] = useState(false);
+  const [rrCenterNotice, setRrCenterNotice] = useState(null); // { type: 'success' | 'error', title, message }
   const [showBulkUploadPanel, setShowBulkUploadPanel] = useState(false);
   const [rrShowNoDataModal, setRrShowNoDataModal] = useState(false);
   const [rrShowSuccessModal, setRrShowSuccessModal] = useState(null);
@@ -780,6 +784,180 @@ const RecordRoomDashboard = () => {
       setRrResultsPage(1);
       setRrScrollRatio(0);
       setRrStep('RESULTS');
+    }
+  };
+
+  const toIsoDateInput = (val) => {
+    if (!val) return '';
+    const s = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const dmy = s.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+    if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+    return '';
+  };
+
+  const showCenterNotice = (type, title, message, autoCloseMs = 0) => {
+    setRrCenterNotice({ type, title, message });
+    if (autoCloseMs > 0) {
+      setTimeout(() => {
+        setRrCenterNotice((prev) => (prev?.title === title && prev?.message === message ? null : prev));
+      }, autoCloseMs);
+    }
+  };
+
+  const openRrEditModal = (row, slNo) => {
+    setRrEditModalRow(row);
+    setRrEditForm({
+      slNo: String(slNo || ''),
+      autoNo: String(row.autoNo || row.refNo || ''),
+      department: String(row.department || row.departmentOrWard || ''),
+      employeeName: String(row.employeeName || row.submittedBy || ''),
+      designation: String(row.designation || ''),
+      registerName: String(row.registerName || ''),
+      periodFrom: toIsoDateInput(row.periodFrom),
+      periodTo: toIsoDateInput(row.periodTo),
+      totalPages: String(Number(row.totalPages) || 0),
+      bookSize: String(row.bookSize || 'A4 Size Book'),
+      receivedDate: toIsoDateInput(row.receivedDate) || getTodayIso(),
+      receivedIdNo: String(row.receivedIdNo || ''),
+      boxNo: String(row.boxNo || ''),
+      rackNo: String(row.rackNo || ''),
+      shelfNo: String(row.shelfNo || ''),
+      retentionPeriod: String(row.retentionPeriod || '5 Years'),
+      manualRefNo: String(row.manualRefNo || row.refNo || '')
+    });
+  };
+
+  const handleSaveRrEditUpdate = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!rrEditModalRow || !rrEditForm || rrEditSaving) return;
+
+    const regNo = String(rrEditForm.autoNo || '').trim();
+    const dept = String(rrEditForm.department || '').trim();
+    const emp = String(rrEditForm.employeeName || '').trim();
+    const desig = String(rrEditForm.designation || '').trim();
+    const regName = String(rrEditForm.registerName || '').trim();
+    const pFrom = String(rrEditForm.periodFrom || '').trim();
+    const pTo = String(rrEditForm.periodTo || '').trim();
+    const tPages = parseInt(String(rrEditForm.totalPages || '').trim(), 10);
+    const size = String(rrEditForm.bookSize || '').trim();
+    const recDate = String(rrEditForm.receivedDate || '').trim();
+    const recId = String(rrEditForm.receivedIdNo || '').trim();
+    const box = String(rrEditForm.boxNo || '').trim();
+    const rack = String(rrEditForm.rackNo || '').trim();
+    const shelf = String(rrEditForm.shelfNo || '').trim();
+    const retention = String(rrEditForm.retentionPeriod || '').trim();
+    const manualRef = String(rrEditForm.manualRefNo || '').trim();
+
+    if (!regNo || !dept || !emp || !desig || !regName || !size || !retention) {
+      showCenterNotice('error', 'VALIDATION ERROR', 'Please fill in all required Register, Department, Employee, Designation, Size, and Retention Period fields.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(pFrom) || !/^\d{4}-\d{2}-\d{2}$/.test(pTo) || !/^\d{4}-\d{2}-\d{2}$/.test(recDate)) {
+      showCenterNotice('error', 'INVALID DATE FORMAT', 'Please select valid From Date, To Date, and Received Date.');
+      return;
+    }
+    if (!Number.isFinite(tPages) || tPages <= 0) {
+      showCenterNotice('error', 'INVALID TOTAL PAGES', 'Total Pages must be a positive number.');
+      return;
+    }
+    if (!box || !rack || !shelf) {
+      showCenterNotice('error', 'LOCATION REQUIRED', 'Box Number, Rack Number, and Shelf Number are required.');
+      return;
+    }
+
+    const dupReg = entries.find(
+      (item) =>
+        item.id !== rrEditModalRow.id &&
+        String(item.autoNo || '').trim().toUpperCase() === regNo.toUpperCase()
+    );
+    if (dupReg) {
+      showCenterNotice('error', 'DUPLICATE REGISTER NUMBER', `Register Number "${regNo}" is already assigned to another record.`);
+      return;
+    }
+
+    const savedScrollLeft = rrResultsScrollRef.current ? rrResultsScrollRef.current.scrollLeft : 0;
+    const finalRecId = recId || rrEditModalRow.receivedIdNo || generateNextReceivedIdNo(recDate);
+
+    setRrEditSaving(true);
+    try {
+      const payload = {
+        id: rrEditModalRow.id,
+        autoNo: regNo,
+        registerNumber: regNo,
+        department: dept,
+        departmentOrWard: dept,
+        employeeName: emp,
+        submittedBy: emp,
+        designation: desig,
+        registerName: regName,
+        periodFrom: pFrom,
+        periodTo: pTo,
+        totalPages: tPages,
+        bookSize: size,
+        receivedDate: recDate,
+        receivedIdNo: finalRecId,
+        boxNo: box,
+        rackNo: rack,
+        shelfNo: shelf,
+        retentionPeriod: retention,
+        manualRefNo: manualRef,
+        inventoryReceived: true,
+        inventoryStatus: 'REMOVED'
+      };
+
+      const endpoints = [
+        `/api/tenders-sql?route=record-room-inventory`,
+        ...(API_BASE_URL ? [`${API_BASE_URL}/api/tenders-sql?route=record-room-inventory`] : []),
+        ...(API_BASE_URL ? [`${API_BASE_URL}/api/record-room-inventory/${rrEditModalRow.id}`] : [])
+      ];
+
+      let ok = false;
+      let errMsg = 'Failed to update record in Database.';
+      for (const ep of endpoints) {
+        try {
+          const res = await fetch(ep, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data?.success !== false) {
+            ok = true;
+            break;
+          }
+          if (data?.error) errMsg = data.error;
+        } catch (err) {
+          errMsg = err?.message || errMsg;
+        }
+      }
+
+      if (!ok) {
+        showCenterNotice('error', 'UPDATE FAILED', errMsg);
+        return;
+      }
+
+      const updatedRow = {
+        ...rrEditModalRow,
+        ...payload
+      };
+      const nextEntries = entries.map((item) =>
+        item.id === rrEditModalRow.id ? updatedRow : item
+      );
+      persistEntries(nextEntries);
+      logAudit('EDIT_REGISTER_LIST', `Updated ${regNo} — Box: ${box}, Rack: ${rack}, Shelf: ${shelf}, Retention: ${retention}, Ref: ${manualRef}`);
+
+      setRrEditModalRow(null);
+      setRrEditForm(null);
+      showCenterNotice('success', 'UPDATED SUCCESSFULLY!', 'Register Receiving Details Updated Successfully.', 2000);
+
+      setTimeout(() => {
+        if (rrResultsScrollRef.current) {
+          rrResultsScrollRef.current.scrollLeft = savedScrollLeft;
+        }
+      }, 30);
+    } finally {
+      setRrEditSaving(false);
     }
   };
 
@@ -2053,14 +2231,12 @@ const RecordRoomDashboard = () => {
                           </div>
                         </div>
 
-                        {renderPaginationBar()}
-
                         <div
                           ref={rrResultsScrollRef}
                           onScroll={handleScrollSync}
                           style={{ overflowX: 'auto', flex: 1, overflowY: 'auto' }}
                         >
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', minWidth: '1750px' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', minWidth: '1830px' }}>
                             <thead style={{ position: 'sticky', top: 0, zIndex: 5 }}>
                               <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff' }}>
                                 {[
@@ -2080,7 +2256,8 @@ const RecordRoomDashboard = () => {
                                   'Rack Number',
                                   'Shelf Number',
                                   'Retention Period',
-                                  'Reference Number (Manual)'
+                                  'Reference Number (Manual)',
+                                  'Action'
                                 ].map((col, cIdx) => (
                                   <th
                                     key={col}
@@ -2088,7 +2265,7 @@ const RecordRoomDashboard = () => {
                                       padding: '0.62rem 0.55rem',
                                       border: '1px solid #3b82f6',
                                       whiteSpace: 'nowrap',
-                                      textAlign: cIdx === 0 || cIdx === 6 || cIdx === 7 || cIdx === 8 || cIdx === 10 || cIdx === 12 || cIdx === 13 || cIdx === 14 ? 'center' : 'left'
+                                      textAlign: cIdx === 0 || cIdx === 6 || cIdx === 7 || cIdx === 8 || cIdx === 10 || cIdx === 12 || cIdx === 13 || cIdx === 14 || cIdx === 17 ? 'center' : 'left'
                                     }}
                                   >
                                     {col}
@@ -2124,6 +2301,27 @@ const RecordRoomDashboard = () => {
                                     <td style={{ padding: '0.56rem 0.55rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{row.shelfNo || '—'}</td>
                                     <td style={{ padding: '0.56rem 0.6rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 700 }}>{row.retentionPeriod || '5 Years'}</td>
                                     <td style={{ padding: '0.56rem 0.6rem', border: '1px solid #e2e8f0', whiteSpace: 'nowrap', fontWeight: 800 }}>{row.manualRefNo || row.refNo || '—'}</td>
+                                    <td style={{ padding: '0.45rem 0.6rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          openRrEditModal(row, slNo);
+                                        }}
+                                        style={{
+                                          padding: '0.28rem 0.75rem',
+                                          borderRadius: '6px',
+                                          border: '1.5px solid #2563eb',
+                                          backgroundColor: '#eff6ff',
+                                          color: '#1d4ed8',
+                                          fontWeight: 900,
+                                          fontSize: '0.78rem',
+                                          cursor: 'pointer'
+                                        }}
+                                      >
+                                        Edit
+                                      </button>
+                                    </td>
                                   </tr>
                                 );
                               })}
@@ -2199,6 +2397,268 @@ const RecordRoomDashboard = () => {
                       </section>
                     );
                   })()}
+
+                  {/* EDIT REGISTER RECEIVING DETAILS MODAL (ALL 17 FIELDS) */}
+                  {rrEditModalRow && rrEditForm && (() => {
+                    const deptOptions = Array.from(new Set([rrEditForm.department, ...departments, ...rrDistinctOptions.departments].filter(Boolean)));
+                    const desigOptions = Array.from(new Set([rrEditForm.designation, ...DEFAULT_DESIGNATIONS, ...rrDistinctOptions.designations].filter(Boolean)));
+                    const regNameOptions = Array.from(new Set([rrEditForm.registerName, ...registers, ...rrDistinctOptions.registers].filter(Boolean)));
+                    const sizeOptions = Array.from(new Set([rrEditForm.bookSize, ...rrDistinctOptions.sizes].filter(Boolean)));
+                    const boxOptions = Array.from(new Set([
+                      rrEditForm.boxNo,
+                      ...entries.map((x) => x.boxNo).filter(Boolean),
+                      ...Array.from({ length: 30 }, (_, i) => `B${String(i + 1).padStart(3, '0')}`),
+                      ...Array.from({ length: 30 }, (_, i) => String(i + 1))
+                    ].filter(Boolean)));
+                    const rackOptions = Array.from(new Set([
+                      rrEditForm.rackNo,
+                      ...entries.map((x) => x.rackNo).filter(Boolean),
+                      ...Array.from({ length: 20 }, (_, i) => `R${String(i + 1).padStart(2, '0')}`),
+                      ...Array.from({ length: 20 }, (_, i) => String(i + 1))
+                    ].filter(Boolean)));
+                    const shelfOptions = Array.from(new Set([
+                      rrEditForm.shelfNo,
+                      ...entries.map((x) => x.shelfNo).filter(Boolean),
+                      ...Array.from({ length: 12 }, (_, i) => `S${String(i + 1).padStart(2, '0')}`),
+                      ...Array.from({ length: 12 }, (_, i) => String(i + 1))
+                    ].filter(Boolean)));
+                    const retentionOptions = Array.from(new Set([rrEditForm.retentionPeriod, ...RETENTION_OPTIONS].filter(Boolean)));
+
+                    return (
+                      <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.62)', zIndex: 28000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                        <form
+                          onSubmit={handleSaveRrEditUpdate}
+                          style={{
+                            backgroundColor: '#ffffff',
+                            borderRadius: '14px',
+                            maxWidth: '940px',
+                            width: '100%',
+                            maxHeight: '90vh',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            overflow: 'hidden',
+                            border: '2px solid #2563eb',
+                            boxShadow: '0 24px 50px rgba(15, 23, 42, 0.35)'
+                          }}
+                        >
+                          <div style={{ background: 'linear-gradient(90deg, #1e3a8a 0%, #2563eb 100%)', color: '#ffffff', padding: '0.85rem 1.2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 900, fontSize: '1.05rem' }}>
+                            <span>EDIT REGISTER RECEIVING DETAILS</span>
+                            <button
+                              type="button"
+                              onClick={() => { setRrEditModalRow(null); setRrEditForm(null); }}
+                              style={{ background: 'rgba(255,255,255,0.2)', border: 'none', borderRadius: '6px', color: '#ffffff', padding: '0.25rem 0.65rem', cursor: 'pointer', fontWeight: 900 }}
+                            >
+                              ✕
+                            </button>
+                          </div>
+
+                          <div style={{ padding: '1.15rem 1.25rem', overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.85rem' }}>
+                            {/* 1. Sl. No. */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>1. Sl. No.</label>
+                              <input type="text" value={rrEditForm.slNo} onChange={(e) => setRrEditForm((p) => ({ ...p, slNo: e.target.value }))} style={{ ...inputStyle, padding: '0.48rem 0.6rem', fontWeight: 800 }} />
+                            </div>
+
+                            {/* 2. Register Number */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>2. Register Number <span style={{ color: '#dc2626' }}>*</span></label>
+                              <input type="text" value={rrEditForm.autoNo} onChange={(e) => setRrEditForm((p) => ({ ...p, autoNo: e.target.value }))} style={{ ...inputStyle, padding: '0.48rem 0.6rem', fontWeight: 900, color: '#1d4ed8' }} />
+                            </div>
+
+                            {/* 3. Department / Ward (Dropdown) */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>3. Department / Ward <span style={{ color: '#dc2626' }}>*</span></label>
+                              <select value={rrEditForm.department} onChange={(e) => setRrEditForm((p) => ({ ...p, department: e.target.value }))} style={{ ...inputStyle, padding: '0.48rem 0.6rem', fontWeight: 700 }}>
+                                {deptOptions.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                              </select>
+                            </div>
+
+                            {/* 4. Employee Name */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>4. Employee Name <span style={{ color: '#dc2626' }}>*</span></label>
+                              <input type="text" value={rrEditForm.employeeName} onChange={(e) => setRrEditForm((p) => ({ ...p, employeeName: e.target.value }))} style={{ ...inputStyle, padding: '0.48rem 0.6rem', fontWeight: 700 }} />
+                            </div>
+
+                            {/* 5. Designation (Dropdown) */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>5. Designation <span style={{ color: '#dc2626' }}>*</span></label>
+                              <select value={rrEditForm.designation} onChange={(e) => setRrEditForm((p) => ({ ...p, designation: e.target.value }))} style={{ ...inputStyle, padding: '0.48rem 0.6rem', fontWeight: 700 }}>
+                                {desigOptions.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                              </select>
+                            </div>
+
+                            {/* 6. Register Name (Dropdown) */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>6. Register Name <span style={{ color: '#dc2626' }}>*</span></label>
+                              <select value={rrEditForm.registerName} onChange={(e) => setRrEditForm((p) => ({ ...p, registerName: e.target.value }))} style={{ ...inputStyle, padding: '0.48rem 0.6rem', fontWeight: 700 }}>
+                                {regNameOptions.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                              </select>
+                            </div>
+
+                            {/* 7. From Date */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>7. From Date <span style={{ color: '#dc2626' }}>*</span></label>
+                              <input type="date" value={rrEditForm.periodFrom} onChange={(e) => setRrEditForm((p) => ({ ...p, periodFrom: e.target.value }))} style={{ ...inputStyle, padding: '0.46rem 0.6rem', fontWeight: 700 }} />
+                            </div>
+
+                            {/* 8. To Date */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>8. To Date <span style={{ color: '#dc2626' }}>*</span></label>
+                              <input type="date" value={rrEditForm.periodTo} onChange={(e) => setRrEditForm((p) => ({ ...p, periodTo: e.target.value }))} style={{ ...inputStyle, padding: '0.46rem 0.6rem', fontWeight: 700 }} />
+                            </div>
+
+                            {/* 9. Total Pages */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>9. Total Pages <span style={{ color: '#dc2626' }}>*</span></label>
+                              <input type="number" min="1" value={rrEditForm.totalPages} onChange={(e) => setRrEditForm((p) => ({ ...p, totalPages: e.target.value }))} style={{ ...inputStyle, padding: '0.48rem 0.6rem', fontWeight: 800 }} />
+                            </div>
+
+                            {/* 10. Size (Dropdown) */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>10. Size <span style={{ color: '#dc2626' }}>*</span></label>
+                              <select value={rrEditForm.bookSize} onChange={(e) => setRrEditForm((p) => ({ ...p, bookSize: e.target.value }))} style={{ ...inputStyle, padding: '0.48rem 0.6rem', fontWeight: 700 }}>
+                                {sizeOptions.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                              </select>
+                            </div>
+
+                            {/* 11. Received Date */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>11. Received Date <span style={{ color: '#dc2626' }}>*</span></label>
+                              <input type="date" value={rrEditForm.receivedDate} onChange={(e) => setRrEditForm((p) => ({ ...p, receivedDate: e.target.value }))} style={{ ...inputStyle, padding: '0.46rem 0.6rem', fontWeight: 700 }} />
+                            </div>
+
+                            {/* 12. Received ID Number */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>12. Received ID Number</label>
+                              <input type="text" value={rrEditForm.receivedIdNo} onChange={(e) => setRrEditForm((p) => ({ ...p, receivedIdNo: e.target.value }))} placeholder="Auto / Enter ID" style={{ ...inputStyle, padding: '0.48rem 0.6rem', fontWeight: 800, color: '#15803d' }} />
+                            </div>
+
+                            {/* 13. Box Number (Dropdown) */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>13. Box Number <span style={{ color: '#dc2626' }}>*</span></label>
+                              <select value={rrEditForm.boxNo} onChange={(e) => setRrEditForm((p) => ({ ...p, boxNo: e.target.value }))} style={{ ...inputStyle, padding: '0.48rem 0.6rem', fontWeight: 800 }}>
+                                {!rrEditForm.boxNo && <option value="">Select Box Number</option>}
+                                {boxOptions.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                              </select>
+                            </div>
+
+                            {/* 14. Rack Number (Dropdown) */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>14. Rack Number <span style={{ color: '#dc2626' }}>*</span></label>
+                              <select value={rrEditForm.rackNo} onChange={(e) => setRrEditForm((p) => ({ ...p, rackNo: e.target.value }))} style={{ ...inputStyle, padding: '0.48rem 0.6rem', fontWeight: 800 }}>
+                                {!rrEditForm.rackNo && <option value="">Select Rack Number</option>}
+                                {rackOptions.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                              </select>
+                            </div>
+
+                            {/* 15. Shelf Number (Dropdown) */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>15. Shelf Number <span style={{ color: '#dc2626' }}>*</span></label>
+                              <select value={rrEditForm.shelfNo} onChange={(e) => setRrEditForm((p) => ({ ...p, shelfNo: e.target.value }))} style={{ ...inputStyle, padding: '0.48rem 0.6rem', fontWeight: 800 }}>
+                                {!rrEditForm.shelfNo && <option value="">Select Shelf Number</option>}
+                                {shelfOptions.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                              </select>
+                            </div>
+
+                            {/* 16. Retention Period (Dropdown) */}
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>16. Retention Period <span style={{ color: '#dc2626' }}>*</span></label>
+                              <select value={rrEditForm.retentionPeriod} onChange={(e) => setRrEditForm((p) => ({ ...p, retentionPeriod: e.target.value }))} style={{ ...inputStyle, padding: '0.48rem 0.6rem', fontWeight: 800 }}>
+                                {retentionOptions.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                              </select>
+                            </div>
+
+                            {/* 17. Reference Number (Manual) */}
+                            <div style={{ gridColumn: 'span 2' }}>
+                              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>17. Reference Number (Manual)</label>
+                              <input type="text" value={rrEditForm.manualRefNo} onChange={(e) => setRrEditForm((p) => ({ ...p, manualRefNo: e.target.value }))} placeholder="Enter Reference Number" style={{ ...inputStyle, padding: '0.48rem 0.6rem', fontWeight: 800 }} />
+                            </div>
+                          </div>
+
+                          <div style={{ padding: '0.85rem 1.25rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                            <button
+                              type="button"
+                              onClick={() => { setRrEditModalRow(null); setRrEditForm(null); }}
+                              style={{ padding: '0.55rem 1.35rem', borderRadius: '8px', border: '1.5px solid #cbd5e1', backgroundColor: '#ffffff', color: '#0f172a', fontWeight: 900, fontSize: '0.9rem', cursor: 'pointer' }}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={rrEditSaving}
+                              style={{ padding: '0.55rem 1.55rem', borderRadius: '8px', border: 'none', background: rrEditSaving ? '#86efac' : 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)', color: '#ffffff', fontWeight: 900, fontSize: '0.9rem', cursor: rrEditSaving ? 'not-allowed' : 'pointer' }}
+                            >
+                              {rrEditSaving ? 'Saving...' : 'Save Update'}
+                            </button>
+                          </div>
+                        </form>
+                      </div>
+                    );
+                  })()}
+
+                  {/* CENTER SCREEN SUCCESS / ERROR MESSAGE BOX */}
+                  {rrCenterNotice && (
+                    <div
+                      onClick={() => setRrCenterNotice(null)}
+                      style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.45)', zIndex: 29000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
+                    >
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          backgroundColor: '#ffffff',
+                          borderRadius: '16px',
+                          border: `3px solid ${rrCenterNotice.type === 'success' ? '#16a34a' : '#dc2626'}`,
+                          boxShadow: '0 24px 50px rgba(15, 23, 42, 0.3)',
+                          padding: '1.8rem 2.2rem',
+                          maxWidth: '460px',
+                          width: '100%',
+                          textAlign: 'center',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: '0.75rem'
+                        }}
+                      >
+                        <div style={{
+                          width: '56px',
+                          height: '56px',
+                          borderRadius: '50%',
+                          backgroundColor: rrCenterNotice.type === 'success' ? '#dcfce7' : '#fee2e2',
+                          color: rrCenterNotice.type === 'success' ? '#16a34a' : '#dc2626',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '1.8rem',
+                          fontWeight: 900
+                        }}>
+                          {rrCenterNotice.type === 'success' ? '✓' : '✕'}
+                        </div>
+                        <div style={{ fontSize: '1.25rem', fontWeight: 900, color: rrCenterNotice.type === 'success' ? '#15803d' : '#b91c1c' }}>
+                          {rrCenterNotice.type === 'success' ? `✓ ${rrCenterNotice.title}` : rrCenterNotice.title}
+                        </div>
+                        <div style={{ fontSize: '0.96rem', fontWeight: 700, color: '#334155' }}>
+                          {rrCenterNotice.message}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setRrCenterNotice(null)}
+                          style={{
+                            marginTop: '0.35rem',
+                            padding: '0.42rem 1.2rem',
+                            borderRadius: '8px',
+                            border: 'none',
+                            backgroundColor: rrCenterNotice.type === 'success' ? '#16a34a' : '#dc2626',
+                            color: '#ffffff',
+                            fontWeight: 900,
+                            fontSize: '0.84rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          OK
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* SCREEN 3: SELECTED REGISTER DETAILS & INPUT (Full Width — Shown ONLY when rrStep === 'INPUT') */}
                   {rrStep === 'INPUT' && fetchedRecord && (

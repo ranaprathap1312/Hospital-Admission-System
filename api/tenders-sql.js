@@ -7694,6 +7694,8 @@ export default async function handler(req, res) {
                department_or_ward = COALESCE(NULLIF($6, ''), department_or_ward),
                register_name = COALESCE(NULLIF($7, ''), register_name),
                total_pages = COALESCE($8, total_pages),
+               book_size = COALESCE(NULLIF($24, ''), book_size),
+               auto_no = COALESCE(NULLIF($25, ''), auto_no),
                received_date = COALESCE(NULLIF($9, ''), received_date),
                period_from = COALESCE(NULLIF($10, ''), period_from),
                period_to = COALESCE(NULLIF($11, ''), period_to),
@@ -7734,7 +7736,9 @@ export default async function handler(req, res) {
             String(body.completedDate || '').trim(),
             body.remarks !== undefined ? String(body.remarks || '').trim() : '__KEEP__',
             handoverJsonStr,
-            body.manualRefNo !== undefined ? String(body.manualRefNo || '').trim() : '__KEEP__'
+            body.manualRefNo !== undefined ? String(body.manualRefNo || '').trim() : '__KEEP__',
+            String(body.bookSize || body.size || '').trim(),
+            String(body.autoNo || '').trim()
           ]
         );
         const ur = upd.rows[0] || null;
@@ -7744,6 +7748,7 @@ export default async function handler(req, res) {
             id: Number(ur.id),
             refNo: ur.ref_no || '',
             autoNo: ur.auto_no || '',
+            bookSize: ur.book_size || 'A4 Size Book',
             boxNo: ur.box_no || '',
             rackNo: ur.rack_no || '',
             shelfNo: ur.shelf_no || '',
