@@ -398,39 +398,56 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
         return;
       }
 
-      // CRITICAL RULE: If even one duplicate/error is found, stop the entire upload and save zero records.
-      if (duplicateRecords.length > 0) {
-        setValidationState({
-          status: 'STOPPED',
-          fileName: selectedFile.name,
-          totalRecords,
-          validCount: validRecords.length,
-          duplicateCount: duplicateRecords.length,
-          recordsUploaded: 0,
-          pendingCount: validRecords.length,
-          duplicates: duplicateRecords
-        });
-        setResultMessageModal({
-          type: 'error',
-          title: 'Upload Stopped – Duplicate / Invalid Record(s) Found',
-          text: `${duplicateRecords.length} duplicate or invalid record(s) found out of ${totalRecords} records. The entire upload has been stopped and 0 records were saved. Please review the Duplicate Records table, download the Error Report, correct the Excel file, and upload again.`
-        });
-      } else {
+      // Partial Upload (Duplicate Skip):
+      // Save all new valid records if at least 1 valid record exists; only stop if 0 valid records exist.
+      if (validRecords.length > 0) {
         onSaveEmployees(validRecords);
         setValidationState({
           status: 'UPLOADED',
           fileName: selectedFile.name,
           totalRecords,
           validCount: validRecords.length,
-          duplicateCount: 0,
+          duplicateCount: duplicateRecords.length,
           recordsUploaded: validRecords.length,
+          failedCount: 0,
           pendingCount: 0,
-          duplicates: []
+          duplicates: duplicateRecords
         });
         setResultMessageModal({
           type: 'success',
-          title: 'Upload Successful',
-          text: `${validRecords.length} employee record(s) validated with 0 duplicates and saved to Employee Master.`
+          title: 'Upload Completed Successfully',
+          summaryLines: [
+            `Total Records: ${totalRecords}`,
+            `New Records Uploaded: ${validRecords.length}`,
+            `Duplicate Records Skipped: ${duplicateRecords.length}`,
+            `Failed Records: 0`
+          ],
+          text: `${validRecords.length} new employee record(s) successfully saved.${duplicateRecords.length > 0 ? ` ${duplicateRecords.length} duplicate record(s) were skipped without overwriting existing data.` : ''}`,
+          hasDuplicates: duplicateRecords.length > 0
+        });
+      } else {
+        setValidationState({
+          status: 'STOPPED',
+          fileName: selectedFile.name,
+          totalRecords,
+          validCount: 0,
+          duplicateCount: duplicateRecords.length,
+          recordsUploaded: 0,
+          failedCount: 0,
+          pendingCount: 0,
+          duplicates: duplicateRecords
+        });
+        setResultMessageModal({
+          type: 'error',
+          title: 'Upload Stopped – All Records Already Exist (Duplicate)',
+          summaryLines: [
+            `Total Records: ${totalRecords}`,
+            `New Records Uploaded: 0`,
+            `Duplicate Records Skipped: ${duplicateRecords.length}`,
+            `Failed Records: 0`
+          ],
+          text: `All ${duplicateRecords.length} record(s) in the file already exist in Employee Master. 0 new records found to upload.`,
+          hasDuplicates: duplicateRecords.length > 0
         });
       }
     } catch (err) {
@@ -781,8 +798,8 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
                   {isStopped ? <XCircle size={20} color="#dc2626" /> : <CheckCircle2 size={20} color="#16a34a" />}
                   <span>
                     {isStopped
-                      ? `Message: Upload Stopped — ${validationState.duplicateCount} duplicate/invalid record(s) found. 0 records saved.`
-                      : `Message: ${validationState.recordsUploaded} employee record(s) validated and saved successfully!`}
+                      ? `Message: All ${validationState.duplicateCount} record(s) are duplicates. 0 new records uploaded.`
+                      : `Message: Upload Completed Successfully — ${validationState.recordsUploaded} new record(s) uploaded, ${validationState.duplicateCount} duplicate(s) skipped.`}
                   </span>
                 </div>
               </div>
@@ -810,8 +827,8 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
                   {[
                     'File format: .xlsx / .xlsm',
                     'Employee Number is the Primary Key.',
-                    'Employee Number must be unique.',
-                    'If a duplicate Employee Number exists, the upload stops and zero records are saved.',
+                    'Duplicate Employee Numbers are skipped (not uploaded).',
+                    'New valid Employee Numbers are saved even if duplicates exist.',
                     'Existing employee records are never overwritten.'
                   ].map((rule) => (
                     <div key={rule} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.45rem' }}>
@@ -877,8 +894,8 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
                       }}
                     >
                       {isStopped
-                        ? 'Upload Stopped for Duplicate Record(s).'
-                        : `Validation Passed – ${validationState.recordsUploaded} Record(s) Saved.`}
+                        ? 'All Records Duplicate – 0 New Records Saved.'
+                        : `${validationState.recordsUploaded} New Record(s) Saved (${validationState.duplicateCount} Duplicate(s) Skipped).`}
                     </div>
                   </div>
                 ) : (
@@ -889,8 +906,8 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
               </div>
             </div>
 
-            {/* Duplicate Records – Not Uploaded Table */}
-            {isStopped && validationState.duplicates.length > 0 && (
+            {/* Duplicate Records – Skipped / Not Uploaded Table */}
+            {(isStopped || isUploaded) && validationState.duplicates.length > 0 && (
               <div ref={duplicateSectionRef} style={{ border: '1.5px solid #fca5a5', borderRadius: '10px', overflow: 'hidden' }}>
                 <div
                   style={{
@@ -905,7 +922,7 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
                   }}
                 >
                   <XCircle size={16} />
-                  <span>Duplicate Records – Not Uploaded ({validationState.duplicates.length})</span>
+                  <span>Duplicate Records – Skipped / Not Uploaded ({validationState.duplicates.length})</span>
                 </div>
 
                 <div style={{ overflowX: 'auto' }}>
@@ -1108,7 +1125,9 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
                   <CheckCircle2 size={26} style={{ flexShrink: 0 }} />
                   <div>
                     <div style={{ fontWeight: 900, fontSize: '0.92rem' }}>Uploaded Successfully</div>
-                    <div style={{ fontSize: '0.78rem', fontWeight: 700 }}>({validationState.recordsUploaded} records saved)</div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700 }}>
+                      ({validationState.recordsUploaded} saved{validationState.duplicateCount > 0 ? `, ${validationState.duplicateCount} skipped` : ''})
+                    </div>
                   </div>
                 </div>
               ) : (
@@ -1210,10 +1229,17 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
               <span>{resultMessageModal.title}</span>
             </div>
             <div style={{ padding: '1rem 1.15rem', fontSize: '0.88rem', fontWeight: 700, color: '#1e293b', lineHeight: 1.55 }}>
-              {resultMessageModal.text}
+              {Array.isArray(resultMessageModal.summaryLines) && (
+                <div style={{ marginBottom: '0.65rem', padding: '0.6rem 0.8rem', borderRadius: '8px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', display: 'flex', flexDirection: 'column', gap: '0.2rem', fontSize: '0.84rem', fontWeight: 800 }}>
+                  {resultMessageModal.summaryLines.map((line) => (
+                    <div key={line}>• {line}</div>
+                  ))}
+                </div>
+              )}
+              <div>{resultMessageModal.text}</div>
             </div>
             <div style={{ padding: '0.75rem 1.15rem', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', backgroundColor: '#f8fafc' }}>
-              {resultMessageModal.type === 'error' && (
+              {resultMessageModal.hasDuplicates && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1222,7 +1248,7 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
                   }}
                   style={{ padding: '0.45rem 0.95rem', borderRadius: '8px', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer' }}
                 >
-                  Download Error Report
+                  Download Duplicate / Error Report
                 </button>
               )}
               <button
