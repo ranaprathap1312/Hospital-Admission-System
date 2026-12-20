@@ -393,47 +393,46 @@ export default function IdaArrearClaimView({ employees = [] }) {
     setCalcOptions({ pay: true, da: true, hra: true, other: true, medical: true });
   };
 
-  // A4 Landscape PDF Export: fits all 23 columns across full printable width (292mm) with
-  // content-proportional column widths and largest bold font (up to 16pt) without clipping
+  // A4 Landscape PDF Export: 16pt Bold everywhere, clean group-aligned horizontal page breaks,
+  // repeating Report Heading + Sl.No/Month/DA% on every page, blanked zeros, and Page X of N
   const handleDownloadPdf = () => {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const pageWidth = doc.internal.pageSize.getWidth(); // 297mm
     const pageHeight = doc.internal.pageSize.getHeight(); // 210mm
-    const marginX = 2.5;
-    const usableWidth = pageWidth - marginX * 2; // 292mm
+    const marginX = 4;
     const claimFromStr = isoToDdmmyyyy(empDetails.claimFrom);
     const claimToStr = isoToDdmmyyyy(empDetails.claimTo);
 
     const drawPageHeader = () => {
       doc.setDrawColor(20, 83, 45);
       doc.setLineWidth(0.5);
-      doc.line(marginX, 3.5, pageWidth - marginX, 3.5);
+      doc.line(marginX, 4, pageWidth - marginX, 4);
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(11.5);
+      doc.setFontSize(13);
       doc.setTextColor(15, 23, 42);
-      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageWidth / 2, 8.2, { align: 'center' });
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageWidth / 2, 9.2, { align: 'center' });
 
       doc.setLineWidth(0.3);
-      doc.line(marginX, 10, pageWidth - marginX, 10);
+      doc.line(marginX, 11, pageWidth - marginX, 11);
 
-      doc.setFontSize(10);
-      doc.text('MONTH-WISE ARREAR CALCULATION', pageWidth / 2, 14.2, { align: 'center' });
+      doc.setFontSize(11.5);
+      doc.text('MONTH-WISE ARREAR CALCULATION', pageWidth / 2, 15.6, { align: 'center' });
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.text('(PAY, DA, HRA, OTHER & MEDICAL ALLOWANCE)', pageWidth / 2, 18, { align: 'center' });
+      doc.setFontSize(9.5);
+      doc.text('(PAY, DA, HRA, OTHER & MEDICAL ALLOWANCE)', pageWidth / 2, 19.8, { align: 'center' });
 
       doc.text(
         `Employee : ${empDetails.name} (${empDetails.employeeNo})  |  Designation : ${empDetails.designation}  |  CPS : ${empDetails.cpsRate}%`,
         pageWidth / 2,
-        22,
+        24,
         { align: 'center' }
       );
       doc.text(
         `Claim Period : ${claimFromStr} to ${claimToStr} (${calculatedRows.length} Months)`,
         pageWidth / 2,
-        25.8,
+        28.2,
         { align: 'center' }
       );
     };
@@ -490,64 +489,6 @@ export default function IdaArrearClaimView({ employees = [] }) {
       formatReportAmount(r.netArrear)
     ]);
 
-    const totalRowRaw = [
-      '', '', '',
-      formatReportAmount(summary.duePay), formatReportAmount(summary.dueDa), formatReportAmount(summary.dueHra),
-      formatReportAmount(summary.dueOther), formatReportAmount(summary.dueMed), formatReportAmount(summary.dueTotal),
-      formatReportAmount(summary.drawnPay), formatReportAmount(summary.drawnDa), formatReportAmount(summary.drawnHra),
-      formatReportAmount(summary.drawnOther), formatReportAmount(summary.drawnMed), formatReportAmount(summary.drawnTotal),
-      formatReportAmount(summary.diffPay), formatReportAmount(summary.diffDa), formatReportAmount(summary.diffHra),
-      formatReportAmount(summary.diffOther), formatReportAmount(summary.diffMed), formatReportAmount(summary.diffTotal),
-      formatReportAmount(summary.cpsDed), formatReportAmount(summary.netArrear)
-    ];
-
-    const subHeaders = [
-      'Sl.', 'Month', 'DA %',
-      'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
-      'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
-      'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
-      'Ded.', 'Arrear'
-    ];
-    const allRowsToMeasure = [subHeaders, ...body, totalRowRaw];
-
-    // Measure actual widest text per column at 10pt bold, then distribute usableWidth (292mm) proportionally
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    const padPerCol = 1.2; // 0.6mm left + 0.6mm right
-    const measuredWidths = Array.from({ length: 23 }, (_, c) => {
-      let maxW = 6;
-      for (let rIdx = 0; rIdx < allRowsToMeasure.length; rIdx++) {
-        const txt = String(allRowsToMeasure[rIdx][c] ?? '');
-        if (txt) {
-          const w = doc.getTextWidth(txt) + padPerCol;
-          if (w > maxW) maxW = w;
-        }
-      }
-      return maxW;
-    });
-    const measuredSum = measuredWidths.reduce((a, b) => a + b, 0);
-    const colWidths = measuredWidths.map((w) => Number(((w / measuredSum) * usableWidth).toFixed(2)));
-
-    // Find largest bold font size (up to 16pt) that fits all values inside colWidths
-    let fittedFontSize = 16;
-    while (fittedFontSize > 6.5) {
-      doc.setFontSize(fittedFontSize);
-      let fitsAll = true;
-      for (let c = 0; c < 23; c++) {
-        const availW = colWidths[c] - padPerCol;
-        for (let rIdx = 0; rIdx < allRowsToMeasure.length; rIdx++) {
-          const txt = String(allRowsToMeasure[rIdx][c] ?? '');
-          if (txt && doc.getTextWidth(txt) > availW) {
-            fitsAll = false;
-            break;
-          }
-        }
-        if (!fitsAll) break;
-      }
-      if (fitsAll) break;
-      fittedFontSize = Number((fittedFontSize - 0.5).toFixed(1));
-    }
-
     body.push([
       { content: 'Total', colSpan: 3, styles: { halign: 'center', fontStyle: 'bold', fillColor: [220, 252, 231], textColor: [15, 23, 42] } },
       ...[
@@ -567,8 +508,20 @@ export default function IdaArrearClaimView({ employees = [] }) {
       { content: formatReportAmount(summary.netArrear), styles: { halign: 'right', fontStyle: 'bold', fillColor: [254, 226, 226], textColor: [220, 38, 38] } }
     ]);
 
+    // Group-aligned widths at 16pt bold:
+    // Slice 1: Sl.No(16)+Month(26)+DA%(21) [63mm] + DUE(38+38+32+30+30+44 = 212mm) = 275mm <= 289mm
+    // Slice 2: Repeated [63mm] + DRAWN(38+38+32+30+30+44 = 212mm) = 275mm <= 289mm
+    // Slice 3: Repeated [63mm] + DIFF(28+28+24+23+23+32 = 158mm) + CPS(26mm) + NET(34mm) = 281mm <= 289mm
+    const exactWidths = [
+      16, 26, 21,
+      38, 38, 32, 30, 30, 44,
+      38, 38, 32, 30, 30, 44,
+      28, 28, 24, 23, 23, 32,
+      26, 34
+    ];
+
     const columnStyles = {};
-    colWidths.forEach((w, idx) => {
+    exactWidths.forEach((w, idx) => {
       columnStyles[idx] = {
         cellWidth: w,
         halign: idx <= 2 ? 'center' : 'right',
@@ -581,26 +534,27 @@ export default function IdaArrearClaimView({ employees = [] }) {
     autoTable(doc, {
       head,
       body,
-      startY: 28,
-      tableWidth: usableWidth,
-      margin: { top: 28, left: marginX, right: marginX, bottom: 9 },
+      startY: 31,
+      margin: { top: 31, left: marginX, right: marginX, bottom: 11 },
       theme: 'grid',
       showHead: 'everyPage',
+      horizontalPageBreak: true,
+      horizontalPageBreakRepeat: [0, 1, 2],
       styles: {
-        fontSize: fittedFontSize,
+        fontSize: 16,
         fontStyle: 'bold',
-        minCellHeight: 6,
-        cellPadding: { top: 1.1, right: 0.6, bottom: 1.1, left: 0.6 },
+        minCellHeight: 10.5,
+        cellPadding: { top: 2, right: 2, bottom: 2, left: 2 },
         lineColor: [148, 163, 184],
-        lineWidth: 0.2,
+        lineWidth: 0.25,
         halign: 'right',
         valign: 'middle',
-        overflow: 'hidden'
+        overflow: 'visible'
       },
       headStyles: {
-        fontSize: fittedFontSize,
+        fontSize: 16,
         fontStyle: 'bold',
-        minCellHeight: 6.5,
+        minCellHeight: 11.5,
         valign: 'middle'
       },
       columnStyles,
@@ -613,9 +567,9 @@ export default function IdaArrearClaimView({ employees = [] }) {
     for (let i = 1; i <= totalPages; i++) {
       doc.setPage(i);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
+      doc.setFontSize(9);
       doc.setTextColor(71, 85, 105);
-      doc.text(`Page ${i} of ${totalPages}`, pageWidth / 2, pageHeight - 3.5, { align: 'center' });
+      doc.text(`Page ${i} of ${totalPages}`, pageWidth / 2, pageHeight - 4, { align: 'center' });
     }
 
     doc.save(`Month_Wise_Arrear_Report_${empDetails.employeeNo || 'Employee'}.pdf`);
@@ -679,53 +633,88 @@ export default function IdaArrearClaimView({ employees = [] }) {
     });
     wsSum.columns = [{ width: 10 }, { width: 30 }, { width: 20 }, { width: 20 }, { width: 24 }];
 
-    // 2. Consolidated DUE / DRAWN / DIFFERENCE Sheet (23 columns - matching clean report layout)
+    // 2. Consolidated DUE / DRAWN / DIFFERENCE Sheet (23 columns, 16pt Bold, A4 Landscape with repeating headers & A:C columns)
     const wsCon = wb.addWorksheet('Consolidated_Arrear', {
-      pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+      pageSetup: {
+        paperSize: 9,
+        orientation: 'landscape',
+        fitToPage: false,
+        scale: 100,
+        printTitlesRow: '1:5',
+        printTitlesColumn: 'A:C',
+        margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0.2, footer: 0.2 }
+      }
     });
     wsCon.mergeCells('A1:W1');
     wsCon.getCell('A1').value = 'GOVERNMENT HOSPITAL, VIRUDHACHALAM';
-    wsCon.getCell('A1').font = { bold: true, size: 14, color: { argb: 'FF0F172A' } };
-    wsCon.getCell('A1').alignment = { horizontal: 'center' };
+    wsCon.getCell('A1').font = { bold: true, size: 16, color: { argb: 'FF0F172A' } };
+    wsCon.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+    wsCon.getRow(1).height = 26;
 
     wsCon.mergeCells('A2:W2');
     wsCon.getCell('A2').value = 'MONTH-WISE ARREAR CALCULATION (PAY, DA, HRA, OTHER & MEDICAL ALLOWANCE)';
-    wsCon.getCell('A2').font = { bold: true, size: 11, color: { argb: 'FF1E3A8A' } };
-    wsCon.getCell('A2').alignment = { horizontal: 'center' };
+    wsCon.getCell('A2').font = { bold: true, size: 16, color: { argb: 'FF1E3A8A' } };
+    wsCon.getCell('A2').alignment = { horizontal: 'center', vertical: 'middle' };
+    wsCon.getRow(2).height = 26;
 
     wsCon.mergeCells('A3:W3');
     wsCon.getCell('A3').value = `Employee : ${empDetails.name} (${empDetails.employeeNo}) | Designation : ${empDetails.designation} | CPS : ${empDetails.cpsRate}% | Claim Period : ${isoToDdmmyyyy(empDetails.claimFrom)} to ${isoToDdmmyyyy(empDetails.claimTo)} (${calculatedRows.length} Months)`;
-    wsCon.getCell('A3').font = { bold: true, size: 10 };
-    wsCon.getCell('A3').alignment = { horizontal: 'center' };
+    wsCon.getCell('A3').font = { bold: true, size: 16 };
+    wsCon.getCell('A3').alignment = { horizontal: 'center', vertical: 'middle' };
+    wsCon.getRow(3).height = 26;
 
-    const conHdr = wsCon.addRow([
+    const grpRow = wsCon.addRow([
       'Sl. No.', 'Month', 'DA %',
-      'Due Pay', 'Due DA', 'Due HRA', 'Due Other', 'Due Med.', 'Due Total',
-      'Drawn Pay', 'Drawn DA', 'Drawn HRA', 'Drawn Other', 'Drawn Med.', 'Drawn Total',
-      'Diff Pay', 'Diff DA', 'Diff HRA', 'Diff Other', 'Diff Med.', 'Diff Total',
+      'DUE (Entitlement)', '', '', '', '', '',
+      'DRAWN (Already Received)', '', '', '', '', '',
+      'DIFFERENCE / ARREAR', '', '', '', '', '',
       'CPS Ded.', 'NET Arrear'
     ]);
-    conHdr.eachCell((c, col) => {
-      c.font = { bold: true, color: { argb: col >= 16 && col <= 21 || col === 23 ? 'FF991B1B' : col >= 4 && col <= 9 ? 'FF0F172A' : 'FFFFFFFF' }, size: 9 };
-      c.fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: {
-          argb:
-            col >= 16 && col <= 21 || col === 23
-              ? 'FFFECACA'
-              : col >= 10 && col <= 15
-              ? 'FF1D4ED8'
-              : col >= 4 && col <= 9
-              ? 'FFFEF08A'
-              : 'FF0F294A'
-        }
-      };
-      c.alignment = { horizontal: 'center', wrapText: true };
-      c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+    wsCon.mergeCells('A4:A5');
+    wsCon.mergeCells('B4:B5');
+    wsCon.mergeCells('C4:C5');
+    wsCon.mergeCells('D4:I4');
+    wsCon.mergeCells('J4:O4');
+    wsCon.mergeCells('P4:U4');
+    wsCon.mergeCells('V4:V5');
+    wsCon.mergeCells('W4:W5');
+    grpRow.height = 26;
+
+    const subHdr = wsCon.addRow([
+      '', '', '',
+      'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
+      'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
+      'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
+      '', ''
+    ]);
+    subHdr.height = 26;
+
+    [grpRow, subHdr].forEach((r, rIdx) => {
+      r.eachCell({ includeEmpty: true }, (c, col) => {
+        if (col > 23) return;
+        const isDue = col >= 4 && col <= 9;
+        const isDrawn = col >= 10 && col <= 15;
+        const isDiff = (col >= 16 && col <= 21) || col === 23;
+        c.font = {
+          bold: true,
+          size: 16,
+          color: { argb: rIdx === 1 && isDiff ? 'FFDC2626' : rIdx === 0 && (isDue || isDiff) ? 'FF0F172A' : rIdx === 1 ? 'FF0F172A' : 'FFFFFFFF' }
+        };
+        c.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: {
+            argb: rIdx === 1
+              ? (col === 23 || col <= 3 || col === 22 ? (col === 23 ? 'FFFECACA' : 'FF0F294A') : 'FFF1F5F9')
+              : (isDiff ? 'FFFECACA' : isDrawn ? 'FF1D4ED8' : isDue ? 'FFFEF08A' : 'FF0F294A')
+          }
+        };
+        c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+      });
     });
 
-    const dataStartRow = 5;
+    const dataStartRow = 6;
     calculatedRows.forEach((r, idx) => {
       const rowNum = dataStartRow + idx;
       const excelRow = wsCon.addRow([
@@ -741,15 +730,19 @@ export default function IdaArrearClaimView({ employees = [] }) {
         { formula: `=ROUND(MAX(0,(P${rowNum}+Q${rowNum})*${cpsPct}),0)` },
         { formula: `=U${rowNum}-V${rowNum}` }
       ]);
+      excelRow.height = 24;
       excelRow.eachCell((c, col) => {
         c.border = { top: { style: 'thin', color: { argb: 'FFCBD5E1' } }, left: { style: 'thin', color: { argb: 'FFCBD5E1' } }, bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } }, right: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
-        if (col <= 3) c.alignment = { horizontal: 'center' };
-        if (col >= 4) {
+        c.font = {
+          bold: true,
+          size: 16,
+          color: { argb: (col >= 16 && col <= 21) || col === 23 ? 'FFDC2626' : 'FF0F172A' }
+        };
+        if (col <= 3) {
+          c.alignment = { horizontal: 'center', vertical: 'middle' };
+        } else {
           c.numFmt = zeroBlankNumFmt;
-          c.alignment = { horizontal: 'right' };
-        }
-        if ((col >= 16 && col <= 21) || col === 23) {
-          c.font = { bold: col === 21 || col === 23, color: { argb: 'FFDC2626' }, size: 9 };
+          c.alignment = { horizontal: 'right', vertical: 'middle' };
         }
       });
     });
@@ -778,13 +771,17 @@ export default function IdaArrearClaimView({ employees = [] }) {
       { formula: `=SUM(V${dataStartRow}:V${lastRow})` },
       { formula: `=SUM(W${dataStartRow}:W${lastRow})` }
     ]);
+    totRow.height = 26;
     totRow.eachCell((c, col) => {
-      c.font = { bold: true, color: { argb: (col >= 16 && col <= 21) || col === 23 ? 'FFDC2626' : 'FF0F172A' } };
+      c.font = { bold: true, size: 16, color: { argb: (col >= 16 && col <= 21) || col === 23 ? 'FFDC2626' : 'FF0F172A' } };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: col === 23 ? 'FFFEE2E2' : 'FFDCFCE7' } };
       c.border = { top: { style: 'medium' }, left: { style: 'thin' }, bottom: { style: 'medium' }, right: { style: 'thin' } };
+      c.alignment = { horizontal: col <= 3 ? 'center' : 'right', vertical: 'middle' };
       if (col >= 4) c.numFmt = zeroBlankNumFmt;
     });
-    wsCon.columns.forEach((col, i) => { col.width = i === 1 ? 10 : i === 0 ? 7 : 10.5; });
+    wsCon.columns.forEach((col, i) => {
+      col.width = i === 0 ? 11 : i === 1 ? 15 : i === 2 ? 12 : i === 8 || i === 14 || i === 20 || i === 22 ? 20 : 17;
+    });
 
     // 3-7. Individual Allowance Worksheets
     const allowanceConfigs = [
