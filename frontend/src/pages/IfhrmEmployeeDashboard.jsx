@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import {
@@ -15,7 +15,8 @@ import {
   Trash2,
   Printer,
   Download,
-  Search
+  Search,
+  Eye
 } from 'lucide-react';
 import GpfPartFinalView from './accounts/GpfPartFinalView';
 import IdaArrearClaimView from '../components/ifhrm/IdaArrearClaimView';
@@ -75,8 +76,35 @@ export default function IfhrmEmployeeDashboard() {
   }, [employees]);
 
   const [empSearch, setEmpSearch] = useState('');
-  const [masterEntryMode, setMasterEntryMode] = useState('BULK'); // 'BULK' | 'SINGLE'
+  const [masterEntryMode, setMasterEntryMode] = useState('BULK'); // 'BULK' | 'SINGLE' | 'LIST'
   const [singleAddError, setSingleAddError] = useState('');
+  const [viewDetailEmp, setViewDetailEmp] = useState(null);
+  const masterTableScrollRef = useRef(null);
+  const [masterScrollPos, setMasterScrollPos] = useState(0);
+  const [masterMaxScroll, setMasterMaxScroll] = useState(100);
+
+  useEffect(() => {
+    if (masterEntryMode !== 'LIST') return;
+    const updateBounds = () => {
+      const el = masterTableScrollRef.current;
+      if (!el) return;
+      const max = Math.max(0, el.scrollWidth - el.clientWidth);
+      setMasterMaxScroll(max);
+      setMasterScrollPos(el.scrollLeft);
+    };
+    const timer = setTimeout(updateBounds, 50);
+    window.addEventListener('resize', updateBounds);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', updateBounds);
+    };
+  }, [masterEntryMode, employees.length, empSearch]);
+
+  const handleScrollMasterTable = (delta) => {
+    const el = masterTableScrollRef.current;
+    if (!el) return;
+    el.scrollBy({ left: delta, behavior: 'smooth' });
+  };
   const [newEmp, setNewEmp] = useState({
     employeeNo: '',
     name: '',
@@ -422,7 +450,80 @@ export default function IfhrmEmployeeDashboard() {
                     <input value={empSearch} onChange={(e) => setEmpSearch(e.target.value)} placeholder="Search Employee..." style={{ width: '100%', padding: '0.35rem 0.5rem 0.35rem 1.75rem', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.8rem' }} />
                   </div>
                 </div>
-                <div style={{ overflowX: 'auto' }}>
+                {/* Horizontal Scroll Left / Slider / Scroll Right Bar */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    marginBottom: '0.75rem',
+                    padding: '0.45rem 0.65rem',
+                    backgroundColor: '#f8fafc',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '10px'
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleScrollMasterTable(-420)}
+                    style={{
+                      backgroundColor: '#1d4ed8',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '9999px',
+                      padding: '0.4rem 0.95rem',
+                      fontWeight: 900,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    ◀ Scroll Left
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={masterMaxScroll || 1}
+                    value={Math.min(masterScrollPos, masterMaxScroll || 1)}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setMasterScrollPos(val);
+                      if (masterTableScrollRef.current) {
+                        masterTableScrollRef.current.scrollLeft = val;
+                      }
+                    }}
+                    style={{ flex: 1, cursor: 'pointer', accentColor: '#1d4ed8' }}
+                    aria-label="Scroll Employee Master Table Horizontally"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleScrollMasterTable(420)}
+                    style={{
+                      backgroundColor: '#1d4ed8',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '9999px',
+                      padding: '0.4rem 0.95rem',
+                      fontWeight: 900,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    Scroll Right ▶
+                  </button>
+                </div>
+
+                <div
+                  ref={masterTableScrollRef}
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    setMasterScrollPos(el.scrollLeft);
+                    const max = Math.max(0, el.scrollWidth - el.clientWidth);
+                    if (max !== masterMaxScroll) setMasterMaxScroll(max);
+                  }}
+                  style={{ overflowX: 'auto' }}
+                >
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
                     <thead>
                       <tr style={{ backgroundColor: '#ffffff', color: '#1d4ed8' }}>
@@ -529,9 +630,30 @@ export default function IfhrmEmployeeDashboard() {
                             <td style={{ padding: '6px 8px', textAlign: 'left', border: '1px solid #cbd5e1' }}>{emp.branch || '—'}</td>
                             <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.bankCategory || '—'}</td>
                             <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                              <button type="button" onClick={() => setEmployees((p) => p.filter((x) => x.id !== emp.id))} style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}>
-                                <Trash2 size={15} />
-                              </button>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => setViewDetailEmp(emp)}
+                                  style={{
+                                    backgroundColor: '#eff6ff',
+                                    color: '#1d4ed8',
+                                    border: '1px solid #93c5fd',
+                                    borderRadius: '6px',
+                                    padding: '3px 8px',
+                                    fontWeight: 800,
+                                    fontSize: '0.74rem',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px'
+                                  }}
+                                >
+                                  <Eye size={13} /> View Details
+                                </button>
+                                <button type="button" onClick={() => setEmployees((p) => p.filter((x) => x.id !== emp.id))} style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }} title="Delete">
+                                  <Trash2 size={15} />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -724,6 +846,86 @@ export default function IfhrmEmployeeDashboard() {
               </p>
               <div style={{ textAlign: 'right', fontWeight: 900, marginTop: '2rem' }}>
                 Chief Civil Surgeon &amp; Medical Officer<br />Government Hospital, Virudhachalam
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Employee Full Details Modal (View Details button) */}
+        {viewDetailEmp && (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(15, 23, 42, 0.55)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '1rem',
+              zIndex: 1100
+            }}
+          >
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', maxWidth: '900px', width: '100%', maxHeight: '88vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '2px solid #93c5fd' }}>
+              <div style={{ background: 'linear-gradient(90deg, #0f294a 0%, #1e3a8a 100%)', color: '#ffffff', padding: '0.85rem 1.15rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div style={{ fontWeight: 900, fontSize: '1rem' }}>Employee Master Details — {viewDetailEmp.name}</div>
+                  <div style={{ fontSize: '0.78rem', color: '#fde047', fontWeight: 800 }}>Emp Number: {viewDetailEmp.employeeNo}</div>
+                </div>
+                <button type="button" onClick={() => setViewDetailEmp(null)} style={{ background: 'none', border: 'none', color: '#ffffff', fontSize: '1.15rem', fontWeight: 900, cursor: 'pointer' }}>
+                  ✕
+                </button>
+              </div>
+              <div style={{ padding: '1rem', overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '0.65rem', fontSize: '0.82rem' }}>
+                {[
+                  ['Emp Number', viewDetailEmp.employeeNo, true],
+                  ['Emp Name', viewDetailEmp.name],
+                  ['District', viewDetailEmp.district],
+                  ['Treasury', viewDetailEmp.treasury],
+                  ['Hod Code', viewDetailEmp.hodCode],
+                  ['Hod Name', viewDetailEmp.hodName],
+                  ['DDO Code', viewDetailEmp.ddoCode],
+                  ['DDO Name', viewDetailEmp.ddoName],
+                  ['Office', viewDetailEmp.office || viewDetailEmp.department],
+                  ['Gender', viewDetailEmp.gender],
+                  ['DOJ', viewDetailEmp.doj],
+                  ['DOB', viewDetailEmp.dob],
+                  ['DOR', viewDetailEmp.dor],
+                  ['Employee category', viewDetailEmp.employeeCategory],
+                  ['PF Type', viewDetailEmp.pfType],
+                  ['GBM ID', viewDetailEmp.gbmId],
+                  ['PF Number', viewDetailEmp.pfNumber || viewDetailEmp.gpfNo],
+                  ['Assignment Status', viewDetailEmp.assignmentStatus],
+                  ['Phone Number', viewDetailEmp.phone],
+                  ['Email ID', viewDetailEmp.emailId],
+                  ['Post Type', viewDetailEmp.postType],
+                  ['Post Name', viewDetailEmp.postName || viewDetailEmp.designation],
+                  ['Pay Group', viewDetailEmp.payGroup],
+                  ['Pay Scale', viewDetailEmp.payScale],
+                  ['Basic Pay', viewDetailEmp.basicPay],
+                  ['Bank Account Number', viewDetailEmp.bankAccountNo],
+                  ['IFSC', viewDetailEmp.ifsc],
+                  ['Bank Name', viewDetailEmp.bankName],
+                  ['Bank Branch Name', viewDetailEmp.branch],
+                  ['Bank Category', viewDetailEmp.bankCategory]
+                ].map(([label, val, highlight]) => (
+                  <div
+                    key={label}
+                    style={{
+                      padding: '0.5rem 0.65rem',
+                      borderRadius: '8px',
+                      border: '1px solid #cbd5e1',
+                      backgroundColor: highlight ? '#fef08a' : '#f8fafc'
+                    }}
+                  >
+                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#475569' }}>{label}</div>
+                    <div style={{ fontWeight: 900, color: '#0f172a', wordBreak: 'break-word' }}>{val || '—'}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{ padding: '0.75rem 1.15rem', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', backgroundColor: '#f8fafc' }}>
+                <button type="button" onClick={() => setViewDetailEmp(null)} style={{ padding: '0.45rem 1.1rem', borderRadius: '8px', border: 'none', backgroundColor: '#1e3a8a', color: '#ffffff', fontWeight: 800, cursor: 'pointer' }}>
+                  Close
+                </button>
               </div>
             </div>
           </div>
