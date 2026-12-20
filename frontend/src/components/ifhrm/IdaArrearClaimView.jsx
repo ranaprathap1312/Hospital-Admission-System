@@ -235,7 +235,10 @@ export default function IdaArrearClaimView({ employees = [] }) {
     department: employees[0]?.department || employees[0]?.office || 'Government Hospital, Virudhachalam',
     claimFrom: '2015-01-01',
     claimTo: '2026-12-31',
-    cpsRate: 10
+    cpsRate: 10,
+    refNo: '523/OS/2026',
+    refDate: new Date().toISOString().slice(0, 10),
+    subject: 'Arrear claim of Pay, DA, HRA, Other Allowance and Medical Allowance for the period from 01-01-2015 to 31-12-2026 (144 Months) – Regarding.'
   });
 
   const [inputDataRows, setInputDataRows] = useState(DEFAULT_INPUT_DATA_ROWS);
@@ -274,7 +277,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
     }));
   };
 
-  const handleSaveArrearInputs = () => {
+  const handleSaveArrearInputs = (isUpdate = false) => {
     try {
       const payload = {
         empDetails,
@@ -283,9 +286,11 @@ export default function IdaArrearClaimView({ employees = [] }) {
         savedAt: new Date().toISOString()
       };
       localStorage.setItem(`ghvdm_ifhrm_arrear_saved_${empDetails.employeeNo || 'default'}`, JSON.stringify(payload));
-      setSaveMessage(`Saved successfully for ${empDetails.name} (${empDetails.employeeNo})!`);
+      setSaveMessage(
+        `${isUpdate ? 'Updated' : 'Saved'} successfully for ${empDetails.name} (${empDetails.employeeNo}) — Ref: ${empDetails.refNo || '—'}`
+      );
     } catch {
-      setSaveMessage('Saved in current session.');
+      setSaveMessage(`${isUpdate ? 'Updated' : 'Saved'} in current session.`);
     }
   };
 
@@ -393,8 +398,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
     setCalcOptions({ pay: true, da: true, hra: true, other: true, medical: true });
   };
 
-  // A4 Landscape PDF Export: 16pt Bold everywhere, clean group-aligned horizontal page breaks,
-  // repeating Report Heading + Sl.No/Month/DA% on every page, blanked zeros, and Page X of N
+  // A4 Landscape PDF Export: Page 1 shows full Ref No + Subject header; Page 2+ repeats compact header + Column Headings + Sl.No/Month
   const handleDownloadPdf = () => {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const pageWidth = doc.internal.pageSize.getWidth(); // 297mm
@@ -402,46 +406,64 @@ export default function IdaArrearClaimView({ employees = [] }) {
     const marginX = 4;
     const claimFromStr = isoToDdmmyyyy(empDetails.claimFrom);
     const claimToStr = isoToDdmmyyyy(empDetails.claimTo);
+    const refDateStr = isoToDdmmyyyy(empDetails.refDate);
 
-    const drawPageHeader = () => {
+    const drawPageHeader = (pageNumber) => {
       doc.setDrawColor(20, 83, 45);
       doc.setLineWidth(0.5);
-      doc.line(marginX, 4, pageWidth - marginX, 4);
+      doc.line(marginX, 3.5, pageWidth - marginX, 3.5);
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(13);
       doc.setTextColor(15, 23, 42);
-      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageWidth / 2, 9.2, { align: 'center' });
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageWidth / 2, 8.5, { align: 'center' });
 
-      doc.setLineWidth(0.3);
-      doc.line(marginX, 11, pageWidth - marginX, 11);
+      doc.setFontSize(10.5);
+      doc.text('MONTH-WISE ARREAR CALCULATION (PAY, DA, HRA, OTHER & MEDICAL ALLOWANCE)', pageWidth / 2, 13, { align: 'center' });
 
-      doc.setFontSize(11.5);
-      doc.text('MONTH-WISE ARREAR CALCULATION', pageWidth / 2, 15.6, { align: 'center' });
+      if (pageNumber === 1) {
+        // Part 2: Ref No & Date (Left) | Subject up to 3 lines (Right)
+        doc.setDrawColor(148, 163, 184);
+        doc.setLineWidth(0.25);
+        doc.rect(marginX, 15, 105, 15);
+        doc.rect(marginX + 105, 15, pageWidth - marginX * 2 - 105, 15);
 
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9.5);
-      doc.text('(PAY, DA, HRA, OTHER & MEDICAL ALLOWANCE)', pageWidth / 2, 19.8, { align: 'center' });
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.text(`Ref. No. : ${empDetails.refNo || '—'}`, marginX + 3, 20.5);
+        doc.text(`Dated   : ${refDateStr || '—'}`, marginX + 3, 26);
 
-      doc.text(
-        `Employee : ${empDetails.name} (${empDetails.employeeNo})  |  Designation : ${empDetails.designation}  |  CPS : ${empDetails.cpsRate}%`,
-        pageWidth / 2,
-        24,
-        { align: 'center' }
-      );
-      doc.text(
-        `Claim Period : ${claimFromStr} to ${claimToStr} (${calculatedRows.length} Months)`,
-        pageWidth / 2,
-        28.2,
-        { align: 'center' }
-      );
+        doc.text('Subject :', marginX + 108, 19.5);
+        doc.setFont('helvetica', 'normal');
+        const subjLines = doc.splitTextToSize(empDetails.subject || '—', pageWidth - marginX * 2 - 127).slice(0, 3);
+        doc.text(subjLines, marginX + 123, 19.5);
+
+        // Part 3: Employee Details
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.text(
+          `Employee : ${empDetails.name} (${empDetails.employeeNo})  |  Designation : ${empDetails.designation}  |  CPS : ${empDetails.cpsRate}%  |  Claim Period : ${claimFromStr} to ${claimToStr} (${calculatedRows.length} Months)`,
+          pageWidth / 2,
+          34.5,
+          { align: 'center' }
+        );
+      } else {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.5);
+        doc.text(
+          `Employee : ${empDetails.name} (${empDetails.employeeNo})  |  Designation : ${empDetails.designation}  |  Claim Period : ${claimFromStr} to ${claimToStr}`,
+          pageWidth / 2,
+          17.5,
+          { align: 'center' }
+        );
+      }
     };
 
     const head = [
       [
         { content: 'Sl.\nNo.', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
         { content: 'Month', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
-        { content: 'DA %', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+        { content: 'DA\n%', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
         { content: 'DUE (Entitlement)', colSpan: 6, styles: { halign: 'center', fillColor: [254, 240, 138], textColor: [15, 23, 42] } },
         { content: 'DRAWN (Already Received)', colSpan: 6, styles: { halign: 'center', fillColor: [29, 78, 216], textColor: 255 } },
         { content: 'DIFFERENCE / ARREAR', colSpan: 6, styles: { halign: 'center', fillColor: [254, 202, 202], textColor: [153, 27, 27] } },
@@ -449,9 +471,9 @@ export default function IdaArrearClaimView({ employees = [] }) {
         { content: 'NET\nArrear', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [254, 202, 202], textColor: [153, 27, 27] } }
       ],
       [
-        'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
-        'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
-        'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total'
+        'Pay', 'DA', 'HRA', 'OA', 'MA', 'Total',
+        'Pay', 'DA', 'HRA', 'OA', 'MA', 'Total',
+        'Pay', 'DA', 'HRA', 'OA', 'MA', 'Total'
       ].map((lbl, idx) => ({
         content: lbl,
         styles: {
@@ -508,10 +530,6 @@ export default function IdaArrearClaimView({ employees = [] }) {
       { content: formatReportAmount(summary.netArrear), styles: { halign: 'right', fontStyle: 'bold', fillColor: [254, 226, 226], textColor: [220, 38, 38] } }
     ]);
 
-    // Group-aligned widths at 16pt bold:
-    // Slice 1: Sl.No(16)+Month(26)+DA%(21) [63mm] + DUE(38+38+32+30+30+44 = 212mm) = 275mm <= 289mm
-    // Slice 2: Repeated [63mm] + DRAWN(38+38+32+30+30+44 = 212mm) = 275mm <= 289mm
-    // Slice 3: Repeated [63mm] + DIFF(28+28+24+23+23+32 = 158mm) + CPS(26mm) + NET(34mm) = 281mm <= 289mm
     const exactWidths = [
       16, 26, 21,
       38, 38, 32, 30, 30, 44,
@@ -534,8 +552,8 @@ export default function IdaArrearClaimView({ employees = [] }) {
     autoTable(doc, {
       head,
       body,
-      startY: 31,
-      margin: { top: 31, left: marginX, right: marginX, bottom: 11 },
+      startY: 37,
+      margin: { top: 21, left: marginX, right: marginX, bottom: 11 },
       theme: 'grid',
       showHead: 'everyPage',
       horizontalPageBreak: true,
@@ -552,24 +570,27 @@ export default function IdaArrearClaimView({ employees = [] }) {
         overflow: 'visible'
       },
       headStyles: {
-        fontSize: 16,
+        fontSize: 12,
         fontStyle: 'bold',
-        minCellHeight: 11.5,
-        valign: 'middle'
+        minCellHeight: 10,
+        valign: 'middle',
+        overflow: 'linebreak'
       },
       columnStyles,
-      didDrawPage: () => {
-        drawPageHeader();
+      didDrawPage: (data) => {
+        drawPageHeader(data.pageNumber);
       }
     });
 
     const totalPages = doc.internal.getNumberOfPages();
+    const genTimestamp = `${isoToDdmmyyyy(new Date().toISOString().slice(0, 10))} ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`;
     for (let i = 1; i <= totalPages; i++) {
       doc.setPage(i);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9);
+      doc.setFontSize(8.5);
       doc.setTextColor(71, 85, 105);
-      doc.text(`Page ${i} of ${totalPages}`, pageWidth / 2, pageHeight - 4, { align: 'center' });
+      doc.text(`Generated on : ${genTimestamp}`, marginX, pageHeight - 4);
+      doc.text(`Page ${i} of ${totalPages}`, pageWidth - marginX, pageHeight - 4, { align: 'right' });
     }
 
     doc.save(`Month_Wise_Arrear_Report_${empDetails.employeeNo || 'Employee'}.pdf`);
@@ -633,14 +654,14 @@ export default function IdaArrearClaimView({ employees = [] }) {
     });
     wsSum.columns = [{ width: 10 }, { width: 30 }, { width: 20 }, { width: 20 }, { width: 24 }];
 
-    // 2. Consolidated DUE / DRAWN / DIFFERENCE Sheet (23 columns, 16pt Bold, A4 Landscape with repeating headers & A:C columns)
+    // 2. Consolidated DUE / DRAWN / DIFFERENCE Sheet (23 columns, 16pt Bold data, Ref No + Subject header, safe SUM() formulas preventing #VALUE!)
     const wsCon = wb.addWorksheet('Consolidated_Arrear', {
       pageSetup: {
         paperSize: 9,
         orientation: 'landscape',
         fitToPage: false,
         scale: 100,
-        printTitlesRow: '1:5',
+        printTitlesRow: '5:6',
         printTitlesColumn: 'A:C',
         margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0.2, footer: 0.2 }
       }
@@ -649,19 +670,30 @@ export default function IdaArrearClaimView({ employees = [] }) {
     wsCon.getCell('A1').value = 'GOVERNMENT HOSPITAL, VIRUDHACHALAM';
     wsCon.getCell('A1').font = { bold: true, size: 16, color: { argb: 'FF0F172A' } };
     wsCon.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
-    wsCon.getRow(1).height = 26;
+    wsCon.getRow(1).height = 24;
 
     wsCon.mergeCells('A2:W2');
     wsCon.getCell('A2').value = 'MONTH-WISE ARREAR CALCULATION (PAY, DA, HRA, OTHER & MEDICAL ALLOWANCE)';
-    wsCon.getCell('A2').font = { bold: true, size: 16, color: { argb: 'FF1E3A8A' } };
+    wsCon.getCell('A2').font = { bold: true, size: 14, color: { argb: 'FF1E3A8A' } };
     wsCon.getCell('A2').alignment = { horizontal: 'center', vertical: 'middle' };
-    wsCon.getRow(2).height = 26;
+    wsCon.getRow(2).height = 22;
 
-    wsCon.mergeCells('A3:W3');
-    wsCon.getCell('A3').value = `Employee : ${empDetails.name} (${empDetails.employeeNo}) | Designation : ${empDetails.designation} | CPS : ${empDetails.cpsRate}% | Claim Period : ${isoToDdmmyyyy(empDetails.claimFrom)} to ${isoToDdmmyyyy(empDetails.claimTo)} (${calculatedRows.length} Months)`;
-    wsCon.getCell('A3').font = { bold: true, size: 16 };
-    wsCon.getCell('A3').alignment = { horizontal: 'center', vertical: 'middle' };
-    wsCon.getRow(3).height = 26;
+    wsCon.mergeCells('A3:I3');
+    wsCon.getCell('A3').value = `Ref. No. : ${empDetails.refNo || '—'}   Dated : ${isoToDdmmyyyy(empDetails.refDate)}`;
+    wsCon.getCell('A3').font = { bold: true, size: 12 };
+    wsCon.getCell('A3').alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+
+    wsCon.mergeCells('J3:W3');
+    wsCon.getCell('J3').value = `Subject : ${empDetails.subject || '—'}`;
+    wsCon.getCell('J3').font = { bold: true, size: 12 };
+    wsCon.getCell('J3').alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+    wsCon.getRow(3).height = 42;
+
+    wsCon.mergeCells('A4:W4');
+    wsCon.getCell('A4').value = `Employee : ${empDetails.name} (${empDetails.employeeNo}) | Designation : ${empDetails.designation} | CPS : ${empDetails.cpsRate}% | Claim Period : ${isoToDdmmyyyy(empDetails.claimFrom)} to ${isoToDdmmyyyy(empDetails.claimTo)} (${calculatedRows.length} Months)`;
+    wsCon.getCell('A4').font = { bold: true, size: 12 };
+    wsCon.getCell('A4').alignment = { horizontal: 'center', vertical: 'middle' };
+    wsCon.getRow(4).height = 22;
 
     const grpRow = wsCon.addRow([
       'Sl. No.', 'Month', 'DA %',
@@ -670,24 +702,24 @@ export default function IdaArrearClaimView({ employees = [] }) {
       'DIFFERENCE / ARREAR', '', '', '', '', '',
       'CPS Ded.', 'NET Arrear'
     ]);
-    wsCon.mergeCells('A4:A5');
-    wsCon.mergeCells('B4:B5');
-    wsCon.mergeCells('C4:C5');
-    wsCon.mergeCells('D4:I4');
-    wsCon.mergeCells('J4:O4');
-    wsCon.mergeCells('P4:U4');
-    wsCon.mergeCells('V4:V5');
-    wsCon.mergeCells('W4:W5');
-    grpRow.height = 26;
+    wsCon.mergeCells('A5:A6');
+    wsCon.mergeCells('B5:B6');
+    wsCon.mergeCells('C5:C6');
+    wsCon.mergeCells('D5:I5');
+    wsCon.mergeCells('J5:O5');
+    wsCon.mergeCells('P5:U5');
+    wsCon.mergeCells('V5:V6');
+    wsCon.mergeCells('W5:W6');
+    grpRow.height = 24;
 
     const subHdr = wsCon.addRow([
       '', '', '',
-      'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
-      'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
-      'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
+      'Pay', 'DA', 'HRA', 'OA', 'MA', 'Total',
+      'Pay', 'DA', 'HRA', 'OA', 'MA', 'Total',
+      'Pay', 'DA', 'HRA', 'OA', 'MA', 'Total',
       '', ''
     ]);
-    subHdr.height = 26;
+    subHdr.height = 24;
 
     [grpRow, subHdr].forEach((r, rIdx) => {
       r.eachCell({ includeEmpty: true }, (c, col) => {
@@ -697,7 +729,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
         const isDiff = (col >= 16 && col <= 21) || col === 23;
         c.font = {
           bold: true,
-          size: 16,
+          size: 12,
           color: { argb: rIdx === 1 && isDiff ? 'FFDC2626' : rIdx === 0 && (isDue || isDiff) ? 'FF0F172A' : rIdx === 1 ? 'FF0F172A' : 'FFFFFFFF' }
         };
         c.fill = {
@@ -714,21 +746,33 @@ export default function IdaArrearClaimView({ employees = [] }) {
       });
     });
 
-    const dataStartRow = 6;
+    const dataStartRow = 7;
     calculatedRows.forEach((r, idx) => {
       const rowNum = dataStartRow + idx;
       const excelRow = wsCon.addRow([
-        r.slNo, r.label, `${r.daRate}%`,
-        r.duePay, r.dueDa, r.dueHra, r.dueOther, r.dueMed, { formula: `=SUM(D${rowNum}:H${rowNum})` },
-        r.drawnPay, r.drawnDa, r.drawnHra, r.drawnOther, r.drawnMed, { formula: `=SUM(J${rowNum}:N${rowNum})` },
-        { formula: `=D${rowNum}-J${rowNum}` },
-        { formula: `=E${rowNum}-K${rowNum}` },
-        { formula: `=F${rowNum}-L${rowNum}` },
-        { formula: `=G${rowNum}-M${rowNum}` },
-        { formula: `=H${rowNum}-N${rowNum}` },
-        { formula: `=I${rowNum}-O${rowNum}` },
-        { formula: `=ROUND(MAX(0,(P${rowNum}+Q${rowNum})*${cpsPct}),0)` },
-        { formula: `=U${rowNum}-V${rowNum}` }
+        Number(r.slNo) || 0,
+        r.label,
+        `${Number(r.daRate) || 0}%`,
+        Number(r.duePay) || 0,
+        Number(r.dueDa) || 0,
+        Number(r.dueHra) || 0,
+        Number(r.dueOther) || 0,
+        Number(r.dueMed) || 0,
+        { formula: `=SUM(D${rowNum}:H${rowNum})` },
+        Number(r.drawnPay) || 0,
+        Number(r.drawnDa) || 0,
+        Number(r.drawnHra) || 0,
+        Number(r.drawnOther) || 0,
+        Number(r.drawnMed) || 0,
+        { formula: `=SUM(J${rowNum}:N${rowNum})` },
+        { formula: `=SUM(D${rowNum})-SUM(J${rowNum})` },
+        { formula: `=SUM(E${rowNum})-SUM(K${rowNum})` },
+        { formula: `=SUM(F${rowNum})-SUM(L${rowNum})` },
+        { formula: `=SUM(G${rowNum})-SUM(M${rowNum})` },
+        { formula: `=SUM(H${rowNum})-SUM(N${rowNum})` },
+        { formula: `=SUM(I${rowNum})-SUM(O${rowNum})` },
+        { formula: `=ROUND(MAX(0,(SUM(P${rowNum})+SUM(Q${rowNum}))*${cpsPct}),0)` },
+        { formula: `=SUM(U${rowNum})-SUM(V${rowNum})` }
       ]);
       excelRow.height = 24;
       excelRow.eachCell((c, col) => {
@@ -1069,6 +1113,53 @@ export default function IdaArrearClaimView({ employees = [] }) {
       {/* STEP 3: PAY INPUT */}
       {activeStep === 'PAY' && (
         <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          {/* 0. Reference Number & Subject Entry */}
+          <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '10px', overflow: 'hidden' }}>
+            <div style={{ backgroundColor: '#0f294a', color: '#ffffff', padding: '0.5rem 0.85rem', fontWeight: 900, fontSize: '0.86rem' }}>
+              A1. REFERENCE NUMBER &amp; SUBJECT ENTRY (குறிப்பு எண் &amp; பொருள்)
+            </div>
+            <div style={{ padding: '0.85rem', display: 'grid', gridTemplateColumns: 'minmax(260px, 1fr) minmax(360px, 2fr)', gap: '0.85rem', fontSize: '0.82rem' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                <div>
+                  <label style={{ fontWeight: 800, display: 'block', marginBottom: '2px' }}>Reference Number (குறிப்பு எண்)</label>
+                  <input
+                    type="text"
+                    value={empDetails.refNo || ''}
+                    onChange={(e) => {
+                      setSaveMessage('');
+                      setEmpDetails((p) => ({ ...p, refNo: e.target.value }));
+                    }}
+                    placeholder="e.g. 523/OS/2026"
+                    style={{ width: '100%', padding: '0.42rem 0.55rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 800 }}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontWeight: 800, display: 'block', marginBottom: '2px' }}>Reference Date (நாள் - DD-MM-YYYY)</label>
+                  <DdmmyyyyDateInput
+                    value={empDetails.refDate}
+                    onChange={(iso) => {
+                      setSaveMessage('');
+                      setEmpDetails((p) => ({ ...p, refDate: iso }));
+                    }}
+                  />
+                </div>
+              </div>
+              <div>
+                <label style={{ fontWeight: 800, display: 'block', marginBottom: '2px' }}>Subject (பொருள் — Up to 3 Lines)</label>
+                <textarea
+                  rows={3}
+                  value={empDetails.subject || ''}
+                  onChange={(e) => {
+                    setSaveMessage('');
+                    setEmpDetails((p) => ({ ...p, subject: e.target.value }));
+                  }}
+                  placeholder="Enter Subject (up to 3 lines)..."
+                  style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.82rem', resize: 'vertical', lineHeight: 1.45 }}
+                />
+              </div>
+            </div>
+          </div>
+
           {/* A. Employee Details */}
           <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '10px', overflow: 'hidden' }}>
             <div style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.5rem 0.85rem', fontWeight: 900, fontSize: '0.86rem' }}>
@@ -1298,16 +1389,27 @@ export default function IdaArrearClaimView({ employees = [] }) {
             </div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.55rem' }}>
             <button type="button" onClick={() => setActiveStep('DA')} style={{ backgroundColor: '#f1f5f9', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
               <ChevronLeft size={16} /> Back: 2. DA TABLE INPUT
             </button>
-            <button type="button" onClick={handleSaveArrearInputs} style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '9999px', padding: '0.55rem 1.8rem', fontWeight: 900, fontSize: '0.9rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 4px 10px rgba(29, 78, 216, 0.25)' }}>
-              <Save size={16} /> SAVE
-            </button>
-            <button type="button" onClick={() => setActiveStep('CALC')} style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.35rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Calculator size={16} /> Calculate &amp; View 4. MONTH-WISE ARREAR CALCULATION <ChevronRight size={16} />
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <button type="button" onClick={() => handleSaveArrearInputs(false)} style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.15rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                <Save size={15} /> Save
+              </button>
+              <button type="button" onClick={() => handleSaveArrearInputs(true)} style={{ backgroundColor: '#0f766e', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.15rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                <Save size={15} /> Update
+              </button>
+              <button type="button" onClick={() => setActiveStep('CALC')} style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.15rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                <Calculator size={15} /> Preview Report <ChevronRight size={15} />
+              </button>
+              <button type="button" onClick={handleDownloadPdf} style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                <FileText size={15} /> Download PDF
+              </button>
+              <button type="button" onClick={handleDownloadExcel} style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                <Download size={15} /> Download Excel
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1393,18 +1495,20 @@ export default function IdaArrearClaimView({ employees = [] }) {
               <div style={{ fontWeight: 900, fontSize: '1.15rem', color: '#0f172a', letterSpacing: '0.4px' }}>
                 GOVERNMENT HOSPITAL, VIRUDHACHALAM
               </div>
-              <div style={{ borderTop: '1.5px solid #14532d', margin: '0.35rem -1rem 0.4rem' }} />
-              <div style={{ fontWeight: 900, fontSize: '1rem', color: '#0f172a' }}>
-                MONTH-WISE ARREAR CALCULATION
+              <div style={{ fontWeight: 900, fontSize: '0.98rem', color: '#0f172a', marginTop: '2px' }}>
+                MONTH-WISE ARREAR CALCULATION (PAY, DA, HRA, OTHER &amp; MEDICAL ALLOWANCE)
               </div>
-              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginTop: '2px' }}>
-                (PAY, DA, HRA, OTHER &amp; MEDICAL ALLOWANCE)
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr', border: '1px solid #94a3b8', marginTop: '0.45rem', textAlign: 'left', fontSize: '0.82rem' }}>
+                <div style={{ padding: '0.4rem 0.65rem', borderRight: '1px solid #94a3b8', fontWeight: 800 }}>
+                  <div>Ref. No. : {empDetails.refNo || '—'}</div>
+                  <div style={{ marginTop: '2px' }}>Dated &nbsp;&nbsp;: {isoToDdmmyyyy(empDetails.refDate) || '—'}</div>
+                </div>
+                <div style={{ padding: '0.4rem 0.65rem', fontWeight: 700, whiteSpace: 'pre-line', backgroundColor: '#f8fafc' }}>
+                  <strong>Subject :</strong> {empDetails.subject || '—'}
+                </div>
               </div>
-              <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
-                Employee : <strong>{empDetails.name} ({empDetails.employeeNo})</strong> &nbsp;|&nbsp; Designation : <strong>{empDetails.designation}</strong> &nbsp;|&nbsp; CPS : <strong>{empDetails.cpsRate}%</strong>
-              </div>
-              <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
-                Claim Period : <strong>{isoToDdmmyyyy(empDetails.claimFrom)} to {isoToDdmmyyyy(empDetails.claimTo)} ({calculatedRows.length} Months)</strong>
+              <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a', marginTop: '6px' }}>
+                Employee : <strong>{empDetails.name} ({empDetails.employeeNo})</strong> &nbsp;|&nbsp; Designation : <strong>{empDetails.designation}</strong> &nbsp;|&nbsp; CPS : <strong>{empDetails.cpsRate}%</strong> &nbsp;|&nbsp; Claim Period : <strong>{isoToDdmmyyyy(empDetails.claimFrom)} to {isoToDdmmyyyy(empDetails.claimTo)} ({calculatedRows.length} Months)</strong>
               </div>
             </div>
 
@@ -1422,7 +1526,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
                     <th rowSpan={2} style={{ padding: '6px 5px', border: '1px solid #475569', backgroundColor: '#fecaca', color: '#991b1b', fontWeight: 900 }}>NET<br />Arrear</th>
                   </tr>
                   <tr style={{ backgroundColor: '#f8fafc', color: '#0f172a', textAlign: 'center', fontWeight: 800 }}>
-                    {['Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total', 'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total', 'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total'].map((h, i) => (
+                    {['Pay', 'DA', 'HRA', 'OA', 'MA', 'Total', 'Pay', 'DA', 'HRA', 'OA', 'MA', 'Total', 'Pay', 'DA', 'HRA', 'OA', 'MA', 'Total'].map((h, i) => (
                       <th key={i} style={{ padding: '4px 5px', border: '1px solid #94a3b8', color: i >= 12 ? '#dc2626' : '#0f172a' }}>{h}</th>
                     ))}
                   </tr>
