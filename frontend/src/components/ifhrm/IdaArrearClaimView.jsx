@@ -1,43 +1,41 @@
 import React, { useState, useMemo } from 'react';
 import ExcelJS from 'exceljs';
-import { Calculator, Download, Printer, RotateCcw, Plus, Trash2 } from 'lucide-react';
+import {
+  Calculator,
+  Download,
+  Printer,
+  RotateCcw,
+  Plus,
+  Trash2,
+  Home,
+  Percent,
+  IndianRupee,
+  Table2,
+  ChevronRight,
+  ChevronLeft
+} from 'lucide-react';
+import {
+  DEFAULT_HRA_SLABS_2000,
+  DEFAULT_HRA_SLABS_2016,
+  buildDefaultMonthlyDaRates,
+  lookupHraAmount,
+  lookupDaRate
+} from './arrearRatesData';
 
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-const DEFAULT_PAY_REVISIONS = [
-  { id: 1, from: '2015-01-01', to: '2016-03-31', payRate: 11410, label: '₹ 9,300 – 34,800 + G.P. 4,450' },
-  { id: 2, from: '2016-04-01', to: '2019-03-31', payRate: 12900, label: '₹ 9,900 – 37,100 + G.P. 4,600' },
-  { id: 3, from: '2019-04-01', to: '2022-03-31', payRate: 15200, label: '₹ 11,100 – 41,900 + G.P. 4,800' },
-  { id: 4, from: '2022-04-01', to: '2026-12-31', payRate: 17850, label: '₹ 12,100 – 45,700 + G.P. 5,000' }
+const WORKFLOW_STEPS = [
+  { key: 'HRA', step: 1, title: 'HRA TABLE INPUT', subtitle: 'Revised HRA Slabs (2000 & 2016)', icon: Home },
+  { key: 'DA', step: 2, title: 'DA TABLE INPUT', subtitle: 'Monthly DA Rates (Jan-2000 – Dec-2026)', icon: Percent },
+  { key: 'PAY', step: 3, title: 'PAY INPUT', subtitle: 'Employee, Due Pay & Drawn Pay', icon: IndianRupee },
+  { key: 'CALC', step: 4, title: 'MONTH-WISE ARREAR CALCULATION', subtitle: 'Summary, Table & Excel Export', icon: Table2 }
 ];
 
-const DEFAULT_DA_RATES = [
-  { id: 1, from: '2015-01-01', to: '2015-06-30', rate: 100 },
-  { id: 2, from: '2015-07-01', to: '2016-12-31', rate: 107 },
-  { id: 3, from: '2017-01-01', to: '2017-12-31', rate: 112 },
-  { id: 4, from: '2018-01-01', to: '2018-12-31', rate: 118 },
-  { id: 5, from: '2019-01-01', to: '2020-12-31', rate: 124 },
-  { id: 6, from: '2021-01-01', to: '2021-12-31', rate: 132 },
-  { id: 7, from: '2022-01-01', to: '2023-12-31', rate: 142 },
-  { id: 8, from: '2024-01-01', to: '2026-12-31', rate: 150 }
-];
-
-const DEFAULT_HRA_RATES = [
-  { id: 1, from: '2015-01-01', to: '2019-03-31', rate: 6.0 },
-  { id: 2, from: '2019-04-01', to: '2022-03-31', rate: 7.0 },
-  { id: 3, from: '2022-04-01', to: '2026-12-31', rate: 8.0 }
-];
-
-const DEFAULT_OTHER_ALLOWANCES = [
-  { id: 1, from: '2015-01-01', to: '2019-03-31', amount: 300 },
-  { id: 2, from: '2019-04-01', to: '2022-03-31', amount: 400 },
-  { id: 3, from: '2022-04-01', to: '2026-12-31', amount: 500 }
-];
-
-const DEFAULT_MEDICAL_ALLOWANCES = [
-  { id: 1, from: '2015-01-01', to: '2019-03-31', amount: 600 },
-  { id: 2, from: '2019-04-01', to: '2022-03-31', amount: 800 },
-  { id: 3, from: '2022-04-01', to: '2026-12-31', amount: 1000 }
+const DEFAULT_INPUT_DATA_ROWS = [
+  { id: 1, effectDate: '2015-01-01', duePay: 11410, dueOa: 300, dueMa: 600, drawnPay: 7856, drawnOa: 300, drawnMa: 600 },
+  { id: 2, effectDate: '2016-01-01', duePay: 35400, dueOa: 400, dueMa: 800, drawnPay: 28000, drawnOa: 300, drawnMa: 600 },
+  { id: 3, effectDate: '2019-04-01', duePay: 41100, dueOa: 400, dueMa: 800, drawnPay: 32000, drawnOa: 300, drawnMa: 600 },
+  { id: 4, effectDate: '2022-04-01', duePay: 45000, dueOa: 500, dueMa: 1000, drawnPay: 35400, drawnOa: 400, drawnMa: 800 }
 ];
 
 function formatInr(n) {
@@ -61,11 +59,13 @@ function generateMonthList(fromIso, toIso) {
 
   while (y < endY || (y === endY && m <= endM)) {
     const days = getMonthDays(y, m);
-    const midIso = `${y}-${String(m + 1).padStart(2, '0')}-15`;
+    const ym = `${y}-${String(m + 1).padStart(2, '0')}`;
+    const midIso = `${ym}-15`;
     list.push({
       slNo: list.length + 1,
       year: y,
       monthIndex: m,
+      yearMonth: ym,
       label: `${MONTHS_SHORT[m]}-${String(y).slice(-2)}`,
       midIso,
       monthDays: days,
@@ -81,38 +81,47 @@ function generateMonthList(fromIso, toIso) {
   return list;
 }
 
-function findMatchingValue(rows, midIso, field, fallback = 0) {
-  const found = (rows || []).find((r) => midIso >= (r.from || '') && midIso <= (r.to || '9999-12-31'));
-  return found ? Number(found[field]) || 0 : fallback;
+function findEffectiveInputRow(rows, yearMonth) {
+  const sorted = [...(rows || [])]
+    .filter((r) => r.effectDate)
+    .sort((a, b) => a.effectDate.localeCompare(b.effectDate));
+  let active = null;
+  for (let i = 0; i < sorted.length; i++) {
+    if (sorted[i].effectDate.slice(0, 7) <= yearMonth) {
+      active = sorted[i];
+    } else {
+      break;
+    }
+  }
+  return active;
 }
 
 export default function IdaArrearClaimView({ employees = [] }) {
+  const [activeStep, setActiveStep] = useState('PAY');
+
+  // Step 1: HRA Table Input
+  const [hraSlabs2000, setHraSlabs2000] = useState(DEFAULT_HRA_SLABS_2000);
+  const [hraSlabs2016, setHraSlabs2016] = useState(DEFAULT_HRA_SLABS_2016);
+  const [hraTestPay, setHraTestPay] = useState(35400);
+  const [hraTestDate, setHraTestDate] = useState('2020-01-15');
+
+  // Step 2: DA Table Input
+  const [monthlyDaRates, setMonthlyDaRates] = useState(() => buildDefaultMonthlyDaRates());
+  const [daYearFilter, setDaYearFilter] = useState('2024');
+
+  // Step 3: Pay Input (Employee + Due Pay + Drawn Pay)
   const [empDetails, setEmpDetails] = useState({
-    name: 'Tmt. R. Tamilchelvi',
-    designation: 'Staff Nurse',
-    employeeNo: '123456',
-    payScale: '₹ 9,300 – 34,800 + G.P. 4,450',
-    department: 'Health & Family Welfare',
+    name: employees[0]?.name || 'Tmt. R. Tamilchelvi',
+    designation: employees[0]?.designation || employees[0]?.postName || 'Staff Nurse',
+    employeeNo: employees[0]?.employeeNo || '123456',
+    payScale: employees[0]?.payScale || '₹ 9,300 – 34,800 + G.P. 4,450',
+    department: employees[0]?.department || employees[0]?.office || 'Government Hospital, Virudhachalam',
     claimFrom: '2015-01-01',
     claimTo: '2026-12-31',
     cpsRate: 10
   });
 
-  const [payRevisions, setPayRevisions] = useState(DEFAULT_PAY_REVISIONS);
-  const [daRates, setDaRates] = useState(DEFAULT_DA_RATES);
-  const [hraRates, setHraRates] = useState(DEFAULT_HRA_RATES);
-  const [otherAllowances, setOtherAllowances] = useState(DEFAULT_OTHER_ALLOWANCES);
-  const [medicalAllowances, setMedicalAllowances] = useState(DEFAULT_MEDICAL_ALLOWANCES);
-
-  const [drawnInput, setDrawnInput] = useState({
-    from: '2015-01-01',
-    to: '2026-12-31',
-    pay: 7856,
-    da: 7856,
-    hra: 640,
-    other: 300,
-    medical: 600
-  });
+  const [inputDataRows, setInputDataRows] = useState(DEFAULT_INPUT_DATA_ROWS);
 
   const [calcOptions, setCalcOptions] = useState({
     pay: true,
@@ -122,46 +131,46 @@ export default function IdaArrearClaimView({ employees = [] }) {
     medical: true
   });
 
-  const [calcVersion, setCalcVersion] = useState(1);
-
   const handleSelectMasterEmployee = (empId) => {
     const found = employees.find((e) => String(e.id) === String(empId));
     if (!found) return;
     setEmpDetails((p) => ({
       ...p,
       name: found.name || p.name,
-      designation: found.designation || p.designation,
+      designation: found.postName || found.designation || p.designation,
       employeeNo: found.employeeNo || p.employeeNo,
       payScale: found.payScale || p.payScale,
-      department: found.department || p.department
+      department: found.office || found.department || p.department
     }));
   };
 
+  // Step 4: Month-wise calculation using HRA Table Input, DA Table Input, and Pay Input
   const calculatedRows = useMemo(() => {
     const months = generateMonthList(empDetails.claimFrom, empDetails.claimTo);
     const cpsPct = Math.max(0, Number(empDetails.cpsRate) || 0) / 100;
 
     return months.map((m) => {
-      const payRate = findMatchingValue(payRevisions, m.midIso, 'payRate', 0);
-      const daRate = findMatchingValue(daRates, m.midIso, 'rate', 0);
-      const hraRate = findMatchingValue(hraRates, m.midIso, 'rate', 0);
-      const otherDueAmt = findMatchingValue(otherAllowances, m.midIso, 'amount', 0);
-      const medDueAmt = findMatchingValue(medicalAllowances, m.midIso, 'amount', 0);
+      const activeRow = findEffectiveInputRow(inputDataRows, m.yearMonth);
 
+      const daRate = lookupDaRate(m.yearMonth, monthlyDaRates);
+      const payRate = activeRow ? Number(activeRow.duePay) || 0 : 0;
       const ratio = m.monthDays > 0 ? m.claimDays / m.monthDays : 1;
+
       const duePay = calcOptions.pay ? Math.round(payRate * ratio) : 0;
       const dueDa = calcOptions.da ? Math.round(duePay * (daRate / 100)) : 0;
-      const dueHra = calcOptions.hra ? Math.round(duePay * (hraRate / 100)) : 0;
-      const dueOther = calcOptions.other ? Math.round(otherDueAmt * ratio) : 0;
-      const dueMed = calcOptions.medical ? Math.round(medDueAmt * ratio) : 0;
+      const dueHraSlab = lookupHraAmount(duePay, m.midIso, hraSlabs2000, hraSlabs2016);
+      const dueHra = calcOptions.hra ? Math.round(dueHraSlab * ratio) : 0;
+      const dueOther = calcOptions.other ? Math.round((activeRow ? Number(activeRow.dueOa) || 0 : 0) * ratio) : 0;
+      const dueMed = calcOptions.medical ? Math.round((activeRow ? Number(activeRow.dueMa) || 0 : 0) * ratio) : 0;
       const dueTotal = duePay + dueDa + dueHra + dueOther + dueMed;
 
-      const inDrawnRange = m.midIso >= (drawnInput.from || '') && m.midIso <= (drawnInput.to || '9999-12-31');
-      const drawnPay = inDrawnRange && calcOptions.pay ? Number(drawnInput.pay) || 0 : 0;
-      const drawnDa = inDrawnRange && calcOptions.da ? Number(drawnInput.da) || 0 : 0;
-      const drawnHra = inDrawnRange && calcOptions.hra ? Number(drawnInput.hra) || 0 : 0;
-      const drawnOther = inDrawnRange && calcOptions.other ? Number(drawnInput.other) || 0 : 0;
-      const drawnMed = inDrawnRange && calcOptions.medical ? Number(drawnInput.medical) || 0 : 0;
+      const drawnPayRate = activeRow ? Number(activeRow.drawnPay) || 0 : 0;
+      const drawnPay = calcOptions.pay && activeRow ? Math.round(drawnPayRate * ratio) : 0;
+      const drawnDa = calcOptions.da && activeRow ? Math.round(drawnPay * (daRate / 100)) : 0;
+      const drawnHraSlab = lookupHraAmount(drawnPay, m.midIso, hraSlabs2000, hraSlabs2016);
+      const drawnHra = calcOptions.hra && activeRow ? Math.round(drawnHraSlab * ratio) : 0;
+      const drawnOther = calcOptions.other && activeRow ? Math.round((Number(activeRow.drawnOa) || 0) * ratio) : 0;
+      const drawnMed = calcOptions.medical && activeRow ? Math.round((Number(activeRow.drawnMa) || 0) * ratio) : 0;
       const drawnTotal = drawnPay + drawnDa + drawnHra + drawnOther + drawnMed;
 
       const diffPay = duePay - drawnPay;
@@ -177,7 +186,6 @@ export default function IdaArrearClaimView({ employees = [] }) {
       return {
         ...m,
         daRate,
-        hraRate,
         payRate,
         duePay,
         dueDa,
@@ -201,7 +209,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
         netArrear
       };
     });
-  }, [empDetails, payRevisions, daRates, hraRates, otherAllowances, medicalAllowances, drawnInput, calcOptions, calcVersion]);
+  }, [empDetails, inputDataRows, monthlyDaRates, hraSlabs2000, hraSlabs2016, calcOptions]);
 
   const summary = useMemo(() => {
     const sumField = (k) => calculatedRows.reduce((acc, r) => acc + (Number(r[k]) || 0), 0);
@@ -229,15 +237,12 @@ export default function IdaArrearClaimView({ employees = [] }) {
     };
   }, [calculatedRows]);
 
-  const handleReset = () => {
-    setPayRevisions(DEFAULT_PAY_REVISIONS);
-    setDaRates(DEFAULT_DA_RATES);
-    setHraRates(DEFAULT_HRA_RATES);
-    setOtherAllowances(DEFAULT_OTHER_ALLOWANCES);
-    setMedicalAllowances(DEFAULT_MEDICAL_ALLOWANCES);
-    setDrawnInput({ from: '2015-01-01', to: '2026-12-31', pay: 7856, da: 7856, hra: 640, other: 300, medical: 600 });
+  const handleResetAll = () => {
+    setHraSlabs2000(DEFAULT_HRA_SLABS_2000);
+    setHraSlabs2016(DEFAULT_HRA_SLABS_2016);
+    setMonthlyDaRates(buildDefaultMonthlyDaRates());
+    setInputDataRows(DEFAULT_INPUT_DATA_ROWS);
     setCalcOptions({ pay: true, da: true, hra: true, other: true, medical: true });
-    setCalcVersion((v) => v + 1);
   };
 
   // Multi-Sheet Print-Ready A4 Landscape Excel Export with Live Formulas
@@ -249,7 +254,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
     const wsSum = wb.addWorksheet('Summary', {
       pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1 }
     });
-    wsSum.addRow(['IDA ARREAR CLAIM – GRAND SUMMARY (JAN 2015 – DEC 2026)']).font = { bold: true, size: 14, color: { argb: 'FF1E3A8A' } };
+    wsSum.addRow([`IDA ARREAR CLAIM – GRAND SUMMARY (${empDetails.claimFrom} to ${empDetails.claimTo})`]).font = { bold: true, size: 14, color: { argb: 'FF1E3A8A' } };
     wsSum.addRow([`Employee: ${empDetails.name}`, `Designation: ${empDetails.designation}`, `Employee No: ${empDetails.employeeNo}`, `Department: ${empDetails.department}`]).font = { bold: true, size: 10 };
     wsSum.addRow([]);
     const sumHeader = wsSum.addRow(['Sl. No.', 'Particulars', 'Due Amount (₹)', 'Drawn Amount (₹)', 'Arrear / Difference (₹)']);
@@ -371,13 +376,13 @@ export default function IdaArrearClaimView({ employees = [] }) {
     });
     wsCon.columns.forEach((col, i) => { col.width = i === 1 ? 10 : i === 0 ? 7 : 11; });
 
-    // 3-7. Individual Allowance Worksheets (Pay, DA, HRA, Other Allowances, Medical Allowance)
+    // 3-7. Individual Allowance Worksheets
     const allowanceConfigs = [
-      { sheet: 'Pay_Arrear', title: 'PAY ARREAR (JAN 2015 – DEC 2026)', dueKey: 'duePay', drawnKey: 'drawnPay' },
-      { sheet: 'DA_Arrear', title: 'DA ARREAR (JAN 2015 – DEC 2026)', dueKey: 'dueDa', drawnKey: 'drawnDa' },
-      { sheet: 'HRA_Arrear', title: 'HRA ARREAR (JAN 2015 – DEC 2026)', dueKey: 'dueHra', drawnKey: 'drawnHra' },
-      { sheet: 'Other_Allowances_Arrear', title: 'OTHER ALLOWANCES ARREAR (JAN 2015 – DEC 2026)', dueKey: 'dueOther', drawnKey: 'drawnOther' },
-      { sheet: 'Medical_Allowance_Arrear', title: 'MEDICAL ALLOWANCE ARREAR (JAN 2015 – DEC 2026)', dueKey: 'dueMed', drawnKey: 'drawnMed' }
+      { sheet: 'Pay_Arrear', dueKey: 'duePay', drawnKey: 'drawnPay' },
+      { sheet: 'DA_Arrear', dueKey: 'dueDa', drawnKey: 'drawnDa' },
+      { sheet: 'HRA_Arrear', dueKey: 'dueHra', drawnKey: 'drawnHra' },
+      { sheet: 'Other_Allowances_Arrear', dueKey: 'dueOther', drawnKey: 'drawnOther' },
+      { sheet: 'Medical_Allowance_Arrear', dueKey: 'dueMed', drawnKey: 'drawnMed' }
     ];
 
     allowanceConfigs.forEach((cfg) => {
@@ -418,21 +423,36 @@ export default function IdaArrearClaimView({ employees = [] }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `IDA_Arrear_Claim_${empDetails.employeeNo || 'Employee'}_2015_2026.xlsx`;
+    a.download = `IDA_Arrear_Claim_${empDetails.employeeNo || 'Employee'}.xlsx`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
 
+  const filteredDaRates = useMemo(() => {
+    if (daYearFilter === 'ALL') return monthlyDaRates;
+    return monthlyDaRates.filter((r) => String(r.year) === String(daYearFilter));
+  }, [monthlyDaRates, daYearFilter]);
+
+  const testedHra = lookupHraAmount(hraTestPay, hraTestDate, hraSlabs2000, hraSlabs2016);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-      {/* Header */}
+      {/* Top Banner */}
       <div style={{ background: 'linear-gradient(90deg, #0f294a 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.75rem 1.1rem', borderRadius: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
-        <div style={{ fontWeight: 900, fontSize: '1.1rem', letterSpacing: '0.02em' }}>
-          IDA ARREAR CLAIM – INPUT &amp; CALCULATION SHEET (JAN 2015 – DEC 2026)
+        <div>
+          <div style={{ fontWeight: 900, fontSize: '1.08rem', letterSpacing: '0.02em' }}>
+            IDA ARREAR CLAIM – WORKFLOW &amp; CALCULATION SHEET (JAN 2000 – DEC 2026)
+          </div>
+          <div style={{ fontSize: '0.75rem', color: '#fde047', fontWeight: 700 }}>
+            {empDetails.name} ({empDetails.employeeNo}) • Net Payable Arrear: ₹ {formatInr(summary.netArrear)} ({calculatedRows.length} Months)
+          </div>
         </div>
         <div className="no-print" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <button type="button" onClick={handleResetAll} style={{ backgroundColor: '#ffffff', color: '#1e3a8a', border: 'none', borderRadius: '7px', padding: '0.45rem 0.85rem', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <RotateCcw size={14} /> Reset Defaults
+          </button>
           <button type="button" onClick={handleDownloadExcel} style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.45rem 0.9rem', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
             <Download size={15} /> Download Multi-Sheet Excel
           </button>
@@ -442,273 +462,500 @@ export default function IdaArrearClaimView({ employees = [] }) {
         </div>
       </div>
 
-      {/* Top 3 Panels: A. Employee Details | B. Revision History | C. Input Drawn */}
-      <div className="no-print" style={{ display: 'grid', gridTemplateColumns: '1fr 1.25fr 1fr', gap: '0.75rem' }}>
-        {/* A. Employee Details */}
-        <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '10px', overflow: 'hidden' }}>
-          <div style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.45rem 0.75rem', fontWeight: 900, fontSize: '0.84rem' }}>
-            A. EMPLOYEE DETAILS
-          </div>
-          <div style={{ padding: '0.65rem', display: 'flex', flexDirection: 'column', gap: '0.4rem', fontSize: '0.78rem' }}>
-            {employees.length > 0 && (
-              <select onChange={(e) => handleSelectMasterEmployee(e.target.value)} defaultValue="" style={{ padding: '0.32rem', borderRadius: '6px', border: '1px solid #93c5fd', fontWeight: 700, backgroundColor: '#eff6ff' }}>
-                <option value="">-- Load from Employee Master --</option>
-                {employees.map((em) => <option key={em.id} value={em.id}>{em.employeeNo} - {em.name}</option>)}
-              </select>
-            )}
-            {[
-              ['Name', 'name', 'text'],
-              ['Designation', 'designation', 'text'],
-              ['Employee No.', 'employeeNo', 'text'],
-              ['Pay Scale', 'payScale', 'text'],
-              ['Department', 'department', 'text'],
-              ['Claim From', 'claimFrom', 'date'],
-              ['Claim To', 'claimTo', 'date'],
-              ['CPS %', 'cpsRate', 'number']
-            ].map(([lbl, key, type]) => (
-              <div key={key} style={{ display: 'grid', gridTemplateColumns: '105px 1fr', alignItems: 'center', gap: '0.4rem' }}>
-                <label style={{ fontWeight: 800, color: '#0f172a' }}>{lbl}:</label>
-                <input
-                  type={type}
-                  value={empDetails[key]}
-                  onChange={(e) => setEmpDetails((p) => ({ ...p, [key]: e.target.value }))}
-                  style={{ padding: '0.28rem 0.45rem', border: '1px solid #cbd5e1', borderRadius: '5px', fontWeight: 700, fontSize: '0.78rem', backgroundColor: '#fefce8' }}
-                />
+      {/* 4-Step Workflow Navigation Bar */}
+      <div className="no-print" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.65rem' }}>
+        {WORKFLOW_STEPS.map((s) => {
+          const Icon = s.icon;
+          const isActive = activeStep === s.key;
+          return (
+            <button
+              key={s.key}
+              type="button"
+              onClick={() => setActiveStep(s.key)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.65rem',
+                padding: '0.65rem 0.85rem',
+                borderRadius: '10px',
+                border: isActive ? '2px solid #1d4ed8' : '1.5px solid #cbd5e1',
+                backgroundColor: isActive ? '#1e3a8a' : '#ffffff',
+                color: isActive ? '#ffffff' : '#0f172a',
+                cursor: 'pointer',
+                textAlign: 'left',
+                boxShadow: isActive ? '0 4px 12px rgba(29, 78, 216, 0.25)' : 'none'
+              }}
+            >
+              <div style={{ width: '34px', height: '34px', borderRadius: '8px', backgroundColor: isActive ? '#3b82f6' : '#eff6ff', color: isActive ? '#ffffff' : '#1d4ed8', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <Icon size={18} />
               </div>
-            ))}
-          </div>
-        </div>
-
-        {/* B. Revision / Change History */}
-        <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '10px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-          <div style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.45rem 0.75rem', fontWeight: 900, fontSize: '0.84rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span>B. REVISION / CHANGE HISTORY (PAY / IDA RATE)</span>
-            <button type="button" onClick={() => setPayRevisions((p) => [...p, { id: Date.now(), from: '2026-01-01', to: '2026-12-31', payRate: 17850, label: '' }])} style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '4px', padding: '2px 7px', fontWeight: 800, fontSize: '0.72rem', cursor: 'pointer' }}>
-              <Plus size={12} />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: 900, color: isActive ? '#fde047' : '#2563eb' }}>STEP {s.step}</div>
+                <div style={{ fontSize: '0.84rem', fontWeight: 900 }}>{s.title}</div>
+                <div style={{ fontSize: '0.71rem', fontWeight: 600, color: isActive ? '#cbd5e1' : '#64748b' }}>{s.subtitle}</div>
+              </div>
             </button>
-          </div>
-          <div style={{ padding: '0.5rem', overflowY: 'auto', flex: 1 }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.74rem' }}>
-              <thead>
-                <tr style={{ backgroundColor: '#eff6ff', color: '#0f2d5c' }}>
-                  <th style={{ padding: '4px' }}>From</th>
-                  <th style={{ padding: '4px' }}>To</th>
-                  <th style={{ padding: '4px' }}>Pay Rate (₹)</th>
-                  <th style={{ padding: '4px' }}>Del</th>
-                </tr>
-              </thead>
-              <tbody>
-                {payRevisions.map((r) => (
-                  <tr key={r.id}>
-                    <td style={{ padding: '2px' }}><input type="date" value={r.from} onChange={(e) => setPayRevisions((p) => p.map((x) => x.id === r.id ? { ...x, from: e.target.value } : x))} style={{ width: '100%', fontSize: '0.72rem', padding: '2px' }} /></td>
-                    <td style={{ padding: '2px' }}><input type="date" value={r.to} onChange={(e) => setPayRevisions((p) => p.map((x) => x.id === r.id ? { ...x, to: e.target.value } : x))} style={{ width: '100%', fontSize: '0.72rem', padding: '2px' }} /></td>
-                    <td style={{ padding: '2px' }}><input type="number" value={r.payRate} onChange={(e) => setPayRevisions((p) => p.map((x) => x.id === r.id ? { ...x, payRate: e.target.value } : x))} style={{ width: '85px', fontSize: '0.74rem', padding: '2px', fontWeight: 800 }} /></td>
-                    <td style={{ padding: '2px', textAlign: 'center' }}><button type="button" onClick={() => setPayRevisions((p) => p.filter((x) => x.id !== r.id))} style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}><Trash2 size={13} /></button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* C. Input - Drawn (Actual Received) */}
-        <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '10px', overflow: 'hidden' }}>
-          <div style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.45rem 0.75rem', fontWeight: 900, fontSize: '0.84rem' }}>
-            C. INPUT – DRAWN (ACTUAL RECEIVED)
-          </div>
-          <div style={{ padding: '0.65rem', display: 'flex', flexDirection: 'column', gap: '0.42rem', fontSize: '0.78rem' }}>
-            {[
-              ['Drawn From', 'from', 'date'],
-              ['Drawn To', 'to', 'date'],
-              ['Pay (Monthly)', 'pay', 'number'],
-              ['DA (Monthly)', 'da', 'number'],
-              ['HRA (Monthly)', 'hra', 'number'],
-              ['Other Allow.', 'other', 'number'],
-              ['Medical Allow.', 'medical', 'number']
-            ].map(([lbl, key, type]) => (
-              <div key={key} style={{ display: 'grid', gridTemplateColumns: '110px 1fr', alignItems: 'center', gap: '0.4rem' }}>
-                <label style={{ fontWeight: 800, color: '#0f172a' }}>{lbl}:</label>
-                <input
-                  type={type}
-                  value={drawnInput[key]}
-                  onChange={(e) => setDrawnInput((p) => ({ ...p, [key]: e.target.value }))}
-                  style={{ padding: '0.28rem 0.45rem', border: '1px solid #cbd5e1', borderRadius: '5px', fontWeight: 800, fontSize: '0.78rem', backgroundColor: '#eff6ff' }}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
+          );
+        })}
       </div>
 
-      {/* Rate Tables D, E, F, G */}
-      <div className="no-print" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.65rem' }}>
-        {[
-          { title: 'D. DA RATE TABLE (%)', rows: daRates, setter: setDaRates, field: 'rate', defVal: 150 },
-          { title: 'E. HRA RATE TABLE (%)', rows: hraRates, setter: setHraRates, field: 'rate', defVal: 8 },
-          { title: 'F. OTHER ALLOWANCE (₹)', rows: otherAllowances, setter: setOtherAllowances, field: 'amount', defVal: 500 },
-          { title: 'G. MEDICAL ALLOWANCE (₹)', rows: medicalAllowances, setter: setMedicalAllowances, field: 'amount', defVal: 1000 }
-        ].map((tbl) => (
-          <div key={tbl.title} style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '10px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.38rem 0.65rem', fontWeight: 900, fontSize: '0.78rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>{tbl.title}</span>
-              <button type="button" onClick={() => tbl.setter((p) => [...p, { id: Date.now(), from: '2024-01-01', to: '2026-12-31', [tbl.field]: tbl.defVal }])} style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '4px', padding: '1px 6px', fontWeight: 800, cursor: 'pointer' }}>+</button>
+      {/* STEP 1: HRA TABLE INPUT */}
+      {activeStep === 'HRA' && (
+        <div className="no-print" style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '12px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', borderBottom: '1.5px solid #e2e8f0', paddingBottom: '0.65rem' }}>
+            <div>
+              <div style={{ fontWeight: 900, fontSize: '1rem', color: '#1e3a8a' }}>REVISED RATE OF HOUSE RENT ALLOWANCE (HRA)</div>
+              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569' }}>Amount of House Rent Allowance – Rupees per month (Automatically applied based on Pay &amp; Month)</div>
             </div>
-            <div style={{ padding: '0.4rem', maxHeight: '165px', overflowY: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.7rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#eff6ff', padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid #bfdbfe', fontSize: '0.8rem', fontWeight: 800 }}>
+              <span>Test Pay (₹):</span>
+              <input type="number" value={hraTestPay} onChange={(e) => setHraTestPay(e.target.value)} style={{ width: '90px', padding: '3px 6px', borderRadius: '5px', border: '1px solid #93c5fd', fontWeight: 800 }} />
+              <span>Date:</span>
+              <input type="date" value={hraTestDate} onChange={(e) => setHraTestDate(e.target.value)} style={{ padding: '3px 6px', borderRadius: '5px', border: '1px solid #93c5fd', fontWeight: 700 }} />
+              <span style={{ color: '#15803d', fontWeight: 900 }}>HRA = ₹ {formatInr(testedHra)}</span>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1rem' }}>
+            {/* Table 1: w.e.f 01.01.2000 */}
+            <div style={{ border: '1.5px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden' }}>
+              <div style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.5rem 0.75rem', fontWeight: 900, fontSize: '0.84rem' }}>
+                HRA Rate Table — w.e.f 01.01.2000 (Up to Dec 2015)
+              </div>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#eff6ff', color: '#0f172a' }}>
+                    <th style={{ padding: '6px 8px', borderBottom: '1px solid #cbd5e1' }}>Sl.No.</th>
+                    <th style={{ padding: '6px 8px', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>Pay Range (Pay Band + Grade Pay) ₹</th>
+                    <th style={{ padding: '6px 8px', borderBottom: '1px solid #cbd5e1', textAlign: 'right' }}>w.e.f 01.01.2000 (₹)</th>
+                  </tr>
+                </thead>
                 <tbody>
-                  {tbl.rows.map((r) => (
-                    <tr key={r.id}>
-                      <td><input type="date" value={r.from} onChange={(e) => tbl.setter((p) => p.map((x) => x.id === r.id ? { ...x, from: e.target.value } : x))} style={{ width: '92px', fontSize: '0.68rem' }} /></td>
-                      <td><input type="date" value={r.to} onChange={(e) => tbl.setter((p) => p.map((x) => x.id === r.id ? { ...x, to: e.target.value } : x))} style={{ width: '92px', fontSize: '0.68rem' }} /></td>
-                      <td><input type="number" value={r[tbl.field]} onChange={(e) => tbl.setter((p) => p.map((x) => x.id === r.id ? { ...x, [tbl.field]: e.target.value } : x))} style={{ width: '48px', fontSize: '0.7rem', fontWeight: 800 }} /></td>
-                      <td><button type="button" onClick={() => tbl.setter((p) => p.filter((x) => x.id !== r.id))} style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}>×</button></td>
+                  {hraSlabs2000.map((s, idx) => (
+                    <tr key={s.slNo} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                      <td style={{ padding: '4px 8px', textAlign: 'center', fontWeight: 800 }}>{s.slNo}</td>
+                      <td style={{ padding: '4px 8px', fontWeight: 700 }}>{s.label}</td>
+                      <td style={{ padding: '4px 8px', textAlign: 'right' }}>
+                        <input
+                          type="number"
+                          value={s.hra}
+                          onChange={(e) => setHraSlabs2000((prev) => prev.map((x) => (x.slNo === s.slNo ? { ...x, hra: Number(e.target.value) || 0 } : x)))}
+                          style={{ width: '80px', textAlign: 'right', padding: '2px 5px', borderRadius: '4px', border: '1px solid #cbd5e1', fontWeight: 800 }}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Table 2: w.e.f 01.01.2016 */}
+            <div style={{ border: '1.5px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden' }}>
+              <div style={{ backgroundColor: '#15803d', color: '#ffffff', padding: '0.5rem 0.75rem', fontWeight: 900, fontSize: '0.84rem' }}>
+                HRA Rate Table — w.e.f 01.01.2016 (Jan 2016 Onwards)
+              </div>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f0fdf4', color: '#0f172a' }}>
+                    <th style={{ padding: '6px 8px', borderBottom: '1px solid #cbd5e1' }}>Sl.No.</th>
+                    <th style={{ padding: '6px 8px', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>Pay Range (Pay Band + Grade Pay) ₹</th>
+                    <th style={{ padding: '6px 8px', borderBottom: '1px solid #cbd5e1', textAlign: 'right' }}>w.e.f 01.01.2016 (₹)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {hraSlabs2016.map((s, idx) => (
+                    <tr key={s.slNo} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                      <td style={{ padding: '4px 8px', textAlign: 'center', fontWeight: 800 }}>{s.slNo}</td>
+                      <td style={{ padding: '4px 8px', fontWeight: 700 }}>{s.label}</td>
+                      <td style={{ padding: '4px 8px', textAlign: 'right' }}>
+                        <input
+                          type="number"
+                          value={s.hra}
+                          onChange={(e) => setHraSlabs2016((prev) => prev.map((x) => (x.slNo === s.slNo ? { ...x, hra: Number(e.target.value) || 0 } : x)))}
+                          style={{ width: '80px', textAlign: 'right', padding: '2px 5px', borderRadius: '4px', border: '1px solid #cbd5e1', fontWeight: 800 }}
+                        />
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           </div>
-        ))}
-      </div>
 
-      {/* Summary + Calculation Options */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '0.85rem' }}>
-        <div style={{ backgroundColor: '#ffffff', border: '2px solid #1e3a8a', borderRadius: '10px', overflow: 'hidden' }}>
-          <div style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.45rem 0.75rem', fontWeight: 900, fontSize: '0.88rem' }}>
-            SUMMARY OF ARREAR CLAIM (₹) — ({calculatedRows.length} Months)
-          </div>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
-            <thead>
-              <tr style={{ backgroundColor: '#eff6ff', color: '#0f2d5c' }}>
-                <th style={{ padding: '6px 8px', textAlign: 'center', borderBottom: '1px solid #cbd5e1' }}>Sl.No</th>
-                <th style={{ padding: '6px 8px', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Particulars</th>
-                <th style={{ padding: '6px 8px', textAlign: 'right', borderBottom: '1px solid #cbd5e1' }}>Due Amount (₹)</th>
-                <th style={{ padding: '6px 8px', textAlign: 'right', borderBottom: '1px solid #cbd5e1' }}>Drawn Amount (₹)</th>
-                <th style={{ padding: '6px 8px', textAlign: 'right', borderBottom: '1px solid #cbd5e1', color: '#dc2626' }}>Arrear Amount (₹)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[
-                [1, 'Pay Arrear', summary.duePay, summary.drawnPay, summary.diffPay],
-                [2, 'DA Arrear', summary.dueDa, summary.drawnDa, summary.diffDa],
-                [3, 'HRA Arrear', summary.dueHra, summary.drawnHra, summary.diffHra],
-                [4, 'Other Allowances Arrear', summary.dueOther, summary.drawnOther, summary.diffOther],
-                [5, 'Medical Allowance Arrear', summary.dueMed, summary.drawnMed, summary.diffMed]
-              ].map(([sl, name, due, drawn, diff]) => (
-                <tr key={sl} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                  <td style={{ padding: '5px 8px', textAlign: 'center', fontWeight: 800 }}>{sl}</td>
-                  <td style={{ padding: '5px 8px', fontWeight: 800 }}>{name}</td>
-                  <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 700 }}>{formatInr(due)}</td>
-                  <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 700 }}>{formatInr(drawn)}</td>
-                  <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 900, color: '#dc2626' }}>{formatInr(diff)}</td>
-                </tr>
-              ))}
-              <tr style={{ backgroundColor: '#fee2e2', fontWeight: 900 }}>
-                <td colSpan={2} style={{ padding: '6px 8px', textAlign: 'center', color: '#991b1b' }}>Grand Total (Gross Arrear)</td>
-                <td style={{ padding: '6px 8px', textAlign: 'right' }}>{formatInr(summary.dueTotal)}</td>
-                <td style={{ padding: '6px 8px', textAlign: 'right' }}>{formatInr(summary.drawnTotal)}</td>
-                <td style={{ padding: '6px 8px', textAlign: 'right', color: '#dc2626', fontSize: '0.94rem' }}>{formatInr(summary.diffTotal)}</td>
-              </tr>
-              <tr style={{ backgroundColor: '#fef9c3', fontWeight: 900 }}>
-                <td colSpan={4} style={{ padding: '6px 8px', textAlign: 'right', color: '#78350f' }}>
-                  Less CPS Deduction ({empDetails.cpsRate}%): {formatInr(summary.cpsDed)} | NET PAYABLE ARREAR:
-                </td>
-                <td style={{ padding: '6px 8px', textAlign: 'right', color: '#dc2626', fontSize: '0.98rem' }}>
-                  ₹ {formatInr(summary.netArrear)}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div className="no-print" style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '10px', padding: '0.85rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '0.65rem' }}>
-          <div style={{ fontWeight: 900, fontSize: '0.88rem', color: '#1e3a8a' }}>CALCULATION OPTIONS</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.82rem', fontWeight: 800 }}>
-            {[
-              ['pay', 'Pay Arrear'],
-              ['da', 'DA Arrear'],
-              ['hra', 'HRA Arrear'],
-              ['other', 'Other Allowances Arrear'],
-              ['medical', 'Medical Allowance Arrear']
-            ].map(([k, lbl]) => (
-              <label key={k} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer' }}>
-                <input type="checkbox" checked={calcOptions[k]} onChange={(e) => setCalcOptions((p) => ({ ...p, [k]: e.target.checked }))} />
-                <span>{lbl}</span>
-              </label>
-            ))}
-          </div>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <button type="button" onClick={() => setCalcVersion((v) => v + 1)} style={{ flex: 1, backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.5rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
-              <Calculator size={15} /> Calculate
-            </button>
-            <button type="button" onClick={handleReset} style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.5rem 0.85rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-              <RotateCcw size={15} /> Reset
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="button" onClick={() => setActiveStep('DA')} style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.15rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+              Next: 2. DA TABLE INPUT <ChevronRight size={16} />
             </button>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Month-wise Arrear Calculation Table (Jan-15 to Dec-26) */}
-      <div style={{ backgroundColor: '#ffffff', border: '2px solid #1e3a8a', borderRadius: '10px', overflow: 'hidden' }}>
-        <div style={{ backgroundColor: '#0f294a', color: '#ffffff', padding: '0.55rem 0.9rem', fontWeight: 900, fontSize: '0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span>MONTH-WISE ARREAR CALCULATION (PAY, DA, HRA, OTHER &amp; MEDICAL ALLOWANCE)</span>
-          <span style={{ fontSize: '0.76rem' }}>{calculatedRows.length} Months</span>
-        </div>
-        <div style={{ overflowX: 'auto', maxHeight: '420px', overflowY: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.72rem', minWidth: '1400px' }}>
-            <thead style={{ position: 'sticky', top: 0, zIndex: 4 }}>
-              <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff', textAlign: 'center' }}>
-                <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>Sl.</th>
-                <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>Month</th>
-                <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>DA %</th>
-                <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>Days</th>
-                <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>Pay Rate</th>
-                <th colSpan={6} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#fef08a', color: '#0f172a' }}>DUE (Entitlement)</th>
-                <th colSpan={6} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#2563eb' }}>DRAWN (Already Received)</th>
-                <th colSpan={6} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#fecaca', color: '#991b1b' }}>DIFFERENCE / ARREAR</th>
-                <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#ffffff', color: '#0f172a' }}>CPS Ded.</th>
-                <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#fecaca', color: '#991b1b' }}>NET Arrear</th>
-              </tr>
-              <tr style={{ backgroundColor: '#eff6ff', color: '#0f172a', textAlign: 'center', fontWeight: 900 }}>
-                {['Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total', 'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total', 'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total'].map((h, i) => (
-                  <th key={i} style={{ padding: '3px 4px', border: '1px solid #cbd5e1', color: i >= 12 ? '#dc2626' : '#0f172a' }}>{h}</th>
+      {/* STEP 2: DA TABLE INPUT */}
+      {activeStep === 'DA' && (
+        <div className="no-print" style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '12px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', borderBottom: '1.5px solid #e2e8f0', paddingBottom: '0.65rem' }}>
+            <div>
+              <div style={{ fontWeight: 900, fontSize: '1rem', color: '#1e3a8a' }}>MONTHLY DA RATES (JAN-2000 TO DEC-2026)</div>
+              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569' }}>324 Months Official Dearness Allowance Schedule • Edit any month&apos;s DA % if needed</div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <label style={{ fontSize: '0.82rem', fontWeight: 800 }}>Filter Year:</label>
+              <select value={daYearFilter} onChange={(e) => setDaYearFilter(e.target.value)} style={{ padding: '0.35rem 0.65rem', borderRadius: '6px', border: '1px solid #93c5fd', fontWeight: 800 }}>
+                <option value="ALL">All Years (2000 – 2026)</option>
+                {Array.from({ length: 27 }, (_, i) => 2000 + i).map((yr) => (
+                  <option key={yr} value={yr}>{yr}</option>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {calculatedRows.map((r, idx) => (
-                <tr key={r.label} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', textAlign: 'right' }}>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{r.slNo}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, whiteSpace: 'nowrap' }}>{r.label}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', textAlign: 'center' }}>{r.daRate}%</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', textAlign: 'center' }}>{r.claimDays}/{r.monthDays}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', fontWeight: 700 }}>{formatInr(r.payRate)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.duePay)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.dueDa)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.dueHra)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.dueOther)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.dueMed)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', fontWeight: 900 }}>{formatInr(r.dueTotal)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnPay)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnDa)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnHra)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnOther)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnMed)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', fontWeight: 900 }}>{formatInr(r.drawnTotal)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffPay)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffDa)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffHra)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffOther)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffMed)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 900 }}>{formatInr(r.diffTotal)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', fontWeight: 800 }}>{formatInr(r.cpsDed)}</td>
-                  <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 900 }}>{formatInr(r.netArrear)}</td>
+              </select>
+              <button type="button" onClick={() => setMonthlyDaRates(buildDefaultMonthlyDaRates())} style={{ padding: '0.35rem 0.75rem', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', fontWeight: 800, fontSize: '0.78rem', cursor: 'pointer' }}>
+                Reset DA Table
+              </button>
+            </div>
+          </div>
+
+          <div style={{ maxHeight: '420px', overflowY: 'auto', border: '1px solid #cbd5e1', borderRadius: '8px' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+              <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
+                <tr style={{ backgroundColor: '#1f4e78', color: '#ffffff' }}>
+                  <th style={{ padding: '7px 10px', textAlign: 'center' }}>Sl.No.</th>
+                  <th style={{ padding: '7px 10px', textAlign: 'center' }}>Month</th>
+                  <th style={{ padding: '7px 10px', textAlign: 'center' }}>DA Rate (%)</th>
+                  <th style={{ padding: '7px 10px', textAlign: 'center' }}>Rate W.E.F.</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filteredDaRates.map((r, idx) => (
+                  <tr key={r.yearMonth} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                    <td style={{ padding: '5px 10px', textAlign: 'center', fontWeight: 800 }}>{r.slNo}</td>
+                    <td style={{ padding: '5px 10px', textAlign: 'center', fontWeight: 800 }}>{r.month}</td>
+                    <td style={{ padding: '5px 10px', textAlign: 'center' }}>
+                      <input
+                        type="number"
+                        value={r.daRate}
+                        onChange={(e) => setMonthlyDaRates((prev) => prev.map((x) => (x.yearMonth === r.yearMonth ? { ...x, daRate: Number(e.target.value) || 0 } : x)))}
+                        style={{ width: '75px', textAlign: 'center', padding: '2px 6px', borderRadius: '5px', border: '1px solid #cbd5e1', fontWeight: 900, color: '#1d4ed8' }}
+                      />
+                      <span style={{ marginLeft: '3px', fontWeight: 800 }}>%</span>
+                    </td>
+                    <td style={{ padding: '5px 10px', textAlign: 'center', fontWeight: 700, color: '#475569' }}>{r.wef}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <button type="button" onClick={() => setActiveStep('HRA')} style={{ backgroundColor: '#f1f5f9', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+              <ChevronLeft size={16} /> Back: 1. HRA TABLE INPUT
+            </button>
+            <button type="button" onClick={() => setActiveStep('PAY')} style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.15rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+              Next: 3. PAY INPUT <ChevronRight size={16} />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* STEP 3: PAY INPUT */}
+      {activeStep === 'PAY' && (
+        <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          {/* A. Employee Details */}
+          <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '10px', overflow: 'hidden' }}>
+            <div style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.5rem 0.85rem', fontWeight: 900, fontSize: '0.86rem' }}>
+              A. EMPLOYEE DETAILS &amp; CLAIM PERIOD
+            </div>
+            <div style={{ padding: '0.85rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.65rem', fontSize: '0.8rem' }}>
+              {employees.length > 0 && (
+                <div>
+                  <label style={{ fontWeight: 800, display: 'block', marginBottom: '2px' }}>Select from Employee Master</label>
+                  <select onChange={(e) => handleSelectMasterEmployee(e.target.value)} style={{ width: '100%', padding: '0.38rem', borderRadius: '6px', border: '1.5px solid #2563eb', fontWeight: 800 }}>
+                    <option value="">-- Select Employee --</option>
+                    {employees.map((e) => (
+                      <option key={e.id} value={e.id}>{e.employeeNo} — {e.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {[
+                ['Employee Name', 'name', 'text'],
+                ['Designation', 'designation', 'text'],
+                ['Employee No.', 'employeeNo', 'text'],
+                ['Pay Scale', 'payScale', 'text'],
+                ['Department / Office', 'department', 'text'],
+                ['Claim From', 'claimFrom', 'date'],
+                ['Claim To', 'claimTo', 'date'],
+                ['CPS %', 'cpsRate', 'number']
+              ].map(([lbl, k, type]) => (
+                <div key={k}>
+                  <label style={{ fontWeight: 800, display: 'block', marginBottom: '2px' }}>{lbl}</label>
+                  <input
+                    type={type}
+                    value={empDetails[k]}
+                    onChange={(e) => setEmpDetails((p) => ({ ...p, [k]: e.target.value }))}
+                    style={{ width: '100%', padding: '0.38rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 700 }}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* B. Unified Input Data Table */}
+          <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '10px', overflow: 'hidden' }}>
+            <div style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.55rem 0.9rem', fontWeight: 900, fontSize: '0.92rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <span>Input Data (Due &amp; Drawn Pay, OA, MA — HRA &amp; DA Auto-Calculated)</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setInputDataRows((p) => [
+                    ...p,
+                    { id: Date.now(), effectDate: '2026-01-01', duePay: 0, dueOa: 0, dueMa: 0, drawnPay: 0, drawnOa: 0, drawnMa: 0 }
+                  ])
+                }
+                style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontWeight: 800, fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+              >
+                <Plus size={14} /> Add Row
+              </button>
+            </div>
+            <div style={{ overflowX: 'auto', padding: '0.75rem' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', minWidth: '980px' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#cbd5e1', color: '#0f172a', textAlign: 'center', fontWeight: 900 }}>
+                    <th rowSpan={2} style={{ padding: '7px 8px', border: '1px solid #475569' }}>Effect Date</th>
+                    <th style={{ padding: '5px 8px', border: '1px solid #475569', backgroundColor: '#dbeafe', color: '#1e3a8a' }}>Due</th>
+                    <th style={{ padding: '5px 8px', border: '1px solid #475569', backgroundColor: '#dbeafe', color: '#1e3a8a' }}>Due</th>
+                    <th style={{ padding: '5px 8px', border: '1px solid #475569', backgroundColor: '#dbeafe', color: '#1e3a8a' }}>Due</th>
+                    <th style={{ padding: '5px 8px', border: '1px solid #475569', backgroundColor: '#dbeafe', color: '#1e3a8a' }}>Due</th>
+                    <th style={{ padding: '5px 8px', border: '1px solid #475569', backgroundColor: '#dbeafe', color: '#1e3a8a' }}>Due</th>
+                    <th style={{ padding: '5px 8px', border: '1px solid #475569', backgroundColor: '#dcfce7', color: '#166534' }}>Drawn</th>
+                    <th style={{ padding: '5px 8px', border: '1px solid #475569', backgroundColor: '#dcfce7', color: '#166534' }}>Drawn</th>
+                    <th style={{ padding: '5px 8px', border: '1px solid #475569', backgroundColor: '#dcfce7', color: '#166534' }}>Drawn</th>
+                    <th style={{ padding: '5px 8px', border: '1px solid #475569', backgroundColor: '#dcfce7', color: '#166534' }}>Drawn</th>
+                    <th style={{ padding: '5px 8px', border: '1px solid #475569', backgroundColor: '#dcfce7', color: '#166534' }}>Drawn</th>
+                    <th rowSpan={2} style={{ padding: '7px 8px', border: '1px solid #475569' }}>Del</th>
+                  </tr>
+                  <tr style={{ backgroundColor: '#e2e8f0', color: '#0f172a', textAlign: 'center', fontWeight: 800 }}>
+                    <th style={{ padding: '6px', border: '1px solid #475569' }}>Pay</th>
+                    <th style={{ padding: '6px', border: '1px solid #475569' }}>OA</th>
+                    <th style={{ padding: '6px', border: '1px solid #475569' }}>MA</th>
+                    <th style={{ padding: '6px', border: '1px solid #475569' }}>HRA (Auto Calculate)</th>
+                    <th style={{ padding: '6px', border: '1px solid #475569' }}>DA (Auto Calculate)</th>
+                    <th style={{ padding: '6px', border: '1px solid #475569' }}>Pay</th>
+                    <th style={{ padding: '6px', border: '1px solid #475569' }}>OA</th>
+                    <th style={{ padding: '6px', border: '1px solid #475569' }}>MA</th>
+                    <th style={{ padding: '6px', border: '1px solid #475569' }}>HRA (Auto Calculate)</th>
+                    <th style={{ padding: '6px', border: '1px solid #475569' }}>DA (Auto Calculate)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {inputDataRows.map((row) => {
+                    const ym = (row.effectDate || '2015-01-01').slice(0, 7);
+                    const midIso = `${ym}-15`;
+                    const daRate = lookupDaRate(ym, monthlyDaRates);
+                    const dueHraAuto = lookupHraAmount(row.duePay, midIso, hraSlabs2000, hraSlabs2016);
+                    const dueDaAuto = Math.round((Number(row.duePay) || 0) * (daRate / 100));
+                    const drawnHraAuto = lookupHraAmount(row.drawnPay, midIso, hraSlabs2000, hraSlabs2016);
+                    const drawnDaAuto = Math.round((Number(row.drawnPay) || 0) * (daRate / 100));
+
+                    return (
+                      <tr key={row.id} style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: '#ffffff' }}>
+                        <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
+                          <input
+                            type="date"
+                            value={row.effectDate}
+                            onChange={(e) => setInputDataRows((p) => p.map((x) => (x.id === row.id ? { ...x, effectDate: e.target.value } : x)))}
+                            style={{ padding: '3px 5px', borderRadius: '4px', border: '1px solid #94a3b8', fontWeight: 700 }}
+                          />
+                        </td>
+                        <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
+                          <input type="number" value={row.duePay} onChange={(e) => setInputDataRows((p) => p.map((x) => (x.id === row.id ? { ...x, duePay: e.target.value } : x)))} style={{ width: '82px', padding: '3px 5px', borderRadius: '4px', border: '1px solid #94a3b8', fontWeight: 800, textAlign: 'right' }} />
+                        </td>
+                        <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
+                          <input type="number" value={row.dueOa} onChange={(e) => setInputDataRows((p) => p.map((x) => (x.id === row.id ? { ...x, dueOa: e.target.value } : x)))} style={{ width: '64px', padding: '3px 5px', borderRadius: '4px', border: '1px solid #94a3b8', textAlign: 'right' }} />
+                        </td>
+                        <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
+                          <input type="number" value={row.dueMa} onChange={(e) => setInputDataRows((p) => p.map((x) => (x.id === row.id ? { ...x, dueMa: e.target.value } : x)))} style={{ width: '64px', padding: '3px 5px', borderRadius: '4px', border: '1px solid #94a3b8', textAlign: 'right' }} />
+                        </td>
+                        <td style={{ padding: '4px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#eff6ff', fontWeight: 800, color: '#1e3a8a' }}>
+                          {formatInr(dueHraAuto)}
+                        </td>
+                        <td style={{ padding: '4px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#eff6ff', fontWeight: 800, color: '#1e3a8a' }}>
+                          {formatInr(dueDaAuto)} <span style={{ fontSize: '0.68rem', color: '#475569' }}>({daRate}%)</span>
+                        </td>
+                        <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
+                          <input type="number" value={row.drawnPay} onChange={(e) => setInputDataRows((p) => p.map((x) => (x.id === row.id ? { ...x, drawnPay: e.target.value } : x)))} style={{ width: '82px', padding: '3px 5px', borderRadius: '4px', border: '1px solid #94a3b8', fontWeight: 800, textAlign: 'right' }} />
+                        </td>
+                        <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
+                          <input type="number" value={row.drawnOa} onChange={(e) => setInputDataRows((p) => p.map((x) => (x.id === row.id ? { ...x, drawnOa: e.target.value } : x)))} style={{ width: '64px', padding: '3px 5px', borderRadius: '4px', border: '1px solid #94a3b8', textAlign: 'right' }} />
+                        </td>
+                        <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
+                          <input type="number" value={row.drawnMa} onChange={(e) => setInputDataRows((p) => p.map((x) => (x.id === row.id ? { ...x, drawnMa: e.target.value } : x)))} style={{ width: '64px', padding: '3px 5px', borderRadius: '4px', border: '1px solid #94a3b8', textAlign: 'right' }} />
+                        </td>
+                        <td style={{ padding: '4px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#f0fdf4', fontWeight: 800, color: '#166534' }}>
+                          {formatInr(drawnHraAuto)}
+                        </td>
+                        <td style={{ padding: '4px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#f0fdf4', fontWeight: 800, color: '#166534' }}>
+                          {formatInr(drawnDaAuto)} <span style={{ fontSize: '0.68rem', color: '#475569' }}>({daRate}%)</span>
+                        </td>
+                        <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                          <button type="button" onClick={() => setInputDataRows((p) => p.filter((x) => x.id !== row.id))} style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}>
+                            <Trash2 size={15} />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <button type="button" onClick={() => setActiveStep('DA')} style={{ backgroundColor: '#f1f5f9', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+              <ChevronLeft size={16} /> Back: 2. DA TABLE INPUT
+            </button>
+            <button type="button" onClick={() => setActiveStep('CALC')} style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.35rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Calculator size={16} /> Calculate &amp; View 4. MONTH-WISE ARREAR CALCULATION <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* STEP 4: MONTH-WISE ARREAR CALCULATION */}
+      {activeStep === 'CALC' && (
+        <>
+          {/* Summary + Calculation Options */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '0.75rem' }}>
+            <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '10px', overflow: 'hidden' }}>
+              <div style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.45rem 0.85rem', fontWeight: 900, fontSize: '0.86rem' }}>
+                SUMMARY OF ARREAR CLAIM (₹) — ({calculatedRows.length} Months)
+              </div>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#eff6ff', color: '#0f2d5c' }}>
+                    <th style={{ padding: '6px 8px', textAlign: 'center', borderBottom: '1px solid #cbd5e1' }}>Sl.No</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Particulars</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'right', borderBottom: '1px solid #cbd5e1' }}>Due Amount (₹)</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'right', borderBottom: '1px solid #cbd5e1' }}>Drawn Amount (₹)</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'right', borderBottom: '1px solid #cbd5e1', color: '#dc2626' }}>Arrear Amount (₹)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    [1, 'Pay Arrear', summary.duePay, summary.drawnPay, summary.diffPay],
+                    [2, 'DA Arrear', summary.dueDa, summary.drawnDa, summary.diffDa],
+                    [3, 'HRA Arrear', summary.dueHra, summary.drawnHra, summary.diffHra],
+                    [4, 'Other Allowances Arrear', summary.dueOther, summary.drawnOther, summary.diffOther],
+                    [5, 'Medical Allowance Arrear', summary.dueMed, summary.drawnMed, summary.diffMed]
+                  ].map(([sl, name, due, drawn, diff]) => (
+                    <tr key={sl} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '5px 8px', textAlign: 'center', fontWeight: 800 }}>{sl}</td>
+                      <td style={{ padding: '5px 8px', fontWeight: 800 }}>{name}</td>
+                      <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 700 }}>{formatInr(due)}</td>
+                      <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 700 }}>{formatInr(drawn)}</td>
+                      <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 900, color: '#dc2626' }}>{formatInr(diff)}</td>
+                    </tr>
+                  ))}
+                  <tr style={{ backgroundColor: '#fee2e2', fontWeight: 900 }}>
+                    <td colSpan={2} style={{ padding: '6px 8px', textAlign: 'center', color: '#991b1b' }}>Grand Total (Gross Arrear)</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>{formatInr(summary.dueTotal)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>{formatInr(summary.drawnTotal)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right', color: '#dc2626', fontSize: '0.94rem' }}>{formatInr(summary.diffTotal)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#fef9c3', fontWeight: 900 }}>
+                    <td colSpan={4} style={{ padding: '6px 8px', textAlign: 'right', color: '#78350f' }}>
+                      Less CPS Deduction ({empDetails.cpsRate}%): {formatInr(summary.cpsDed)} | NET PAYABLE ARREAR:
+                    </td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right', color: '#dc2626', fontSize: '0.98rem' }}>
+                      ₹ {formatInr(summary.netArrear)}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="no-print" style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd', borderRadius: '10px', padding: '0.85rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '0.65rem' }}>
+              <div style={{ fontWeight: 900, fontSize: '0.88rem', color: '#1e3a8a' }}>CALCULATION OPTIONS</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.82rem', fontWeight: 800 }}>
+                {[
+                  ['pay', 'Pay Arrear'],
+                  ['da', 'DA Arrear (from DA Table)'],
+                  ['hra', 'HRA Arrear (from HRA Slabs)'],
+                  ['other', 'Other Allowances Arrear'],
+                  ['medical', 'Medical Allowance Arrear']
+                ].map(([k, lbl]) => (
+                  <label key={k} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={calcOptions[k]} onChange={(e) => setCalcOptions((p) => ({ ...p, [k]: e.target.checked }))} />
+                    <span>{lbl}</span>
+                  </label>
+                ))}
+              </div>
+              <button type="button" onClick={() => setActiveStep('PAY')} style={{ backgroundColor: '#f1f5f9', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '7px', padding: '0.45rem 0.85rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                <ChevronLeft size={15} /> Back to Pay Input
+              </button>
+            </div>
+          </div>
+
+          {/* Month-wise Arrear Calculation Table */}
+          <div style={{ backgroundColor: '#ffffff', border: '2px solid #1e3a8a', borderRadius: '10px', overflow: 'hidden' }}>
+            <div style={{ backgroundColor: '#0f294a', color: '#ffffff', padding: '0.55rem 0.9rem', fontWeight: 900, fontSize: '0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>MONTH-WISE ARREAR CALCULATION (PAY, DA, HRA, OTHER &amp; MEDICAL ALLOWANCE)</span>
+              <span style={{ fontSize: '0.76rem' }}>{calculatedRows.length} Months</span>
+            </div>
+            <div style={{ overflowX: 'auto', maxHeight: '460px', overflowY: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.72rem', minWidth: '1400px' }}>
+                <thead style={{ position: 'sticky', top: 0, zIndex: 4 }}>
+                  <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff', textAlign: 'center' }}>
+                    <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>Sl.</th>
+                    <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>Month</th>
+                    <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>DA %</th>
+                    <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>Days</th>
+                    <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>Pay Rate</th>
+                    <th colSpan={6} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#fef08a', color: '#0f172a' }}>DUE (Entitlement)</th>
+                    <th colSpan={6} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#2563eb' }}>DRAWN (Already Received)</th>
+                    <th colSpan={6} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#fecaca', color: '#991b1b' }}>DIFFERENCE / ARREAR</th>
+                    <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#ffffff', color: '#0f172a' }}>CPS Ded.</th>
+                    <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#fecaca', color: '#991b1b' }}>NET Arrear</th>
+                  </tr>
+                  <tr style={{ backgroundColor: '#eff6ff', color: '#0f172a', textAlign: 'center', fontWeight: 900 }}>
+                    {['Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total', 'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total', 'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total'].map((h, i) => (
+                      <th key={i} style={{ padding: '3px 4px', border: '1px solid #cbd5e1', color: i >= 12 ? '#dc2626' : '#0f172a' }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {calculatedRows.map((r, idx) => (
+                    <tr key={r.label} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', textAlign: 'right' }}>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{r.slNo}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, whiteSpace: 'nowrap' }}>{r.label}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', textAlign: 'center' }}>{r.daRate}%</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', textAlign: 'center' }}>{r.claimDays}/{r.monthDays}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', fontWeight: 700 }}>{formatInr(r.payRate)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.duePay)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.dueDa)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.dueHra)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.dueOther)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.dueMed)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', fontWeight: 900 }}>{formatInr(r.dueTotal)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnPay)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnDa)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnHra)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnOther)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnMed)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', fontWeight: 900 }}>{formatInr(r.drawnTotal)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffPay)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffDa)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffHra)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffOther)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffMed)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 900 }}>{formatInr(r.diffTotal)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', fontWeight: 800 }}>{formatInr(r.cpsDed)}</td>
+                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 900 }}>{formatInr(r.netArrear)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
