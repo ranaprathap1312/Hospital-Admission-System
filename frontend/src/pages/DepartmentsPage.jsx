@@ -323,13 +323,13 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
 
-              <div className="dept-item-card" onClick={() => navigate('/gpf')} style={{ border: '2px solid #9333ea' }}>
+              <div className="dept-item-card" onClick={() => navigate('/ifhrm-employee')} style={{ border: '2px solid #9333ea' }}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#f3e8ff', color: '#7e22ce' }}>
                   <FileSpreadsheet size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title" style={{ color: '#6b21a8' }}>GPF</h3>
-                  <p className="dept-item-subtitle">Part Final / Temporary Advance (Auto Fill PDF)</p>
+                  <h3 className="dept-item-title" style={{ color: '#6b21a8' }}>IFHRM EMPLOYEE</h3>
+                  <p className="dept-item-subtitle">Master, Profile, Bank, GPF, Arrear, SPF &amp; FPF</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>

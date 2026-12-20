@@ -7,6 +7,7 @@ import OfficialLoginPage from './pages/OfficialLoginPage';
 import OfficialDashboard from './pages/OfficialDashboard';
 import AccountsDashboard from './pages/accounts/AccountsDashboard';
 import GpfPartFinalView from './pages/accounts/GpfPartFinalView';
+import IfhrmEmployeeDashboard from './pages/IfhrmEmployeeDashboard';
 import ErrorBoundary from './components/ErrorBoundary';
 import AccountsLoginPage from './pages/AccountsLoginPage';
 import AccountsRegisterPage from './pages/AccountsRegisterPage';
@@ -530,6 +531,9 @@ function AppLayout() {
           <Route path="/cash-balance-tally" element={<CashBalanceTallyDashboard />} />
           <Route path="/accounts-map" element={<AccountsDashboard initialTab="Plan Map" />} />
           <Route path="/plan-map" element={<AccountsDashboard initialTab="Plan Map" />} />
+          <Route path="/ifhrm-employee" element={
+            <ErrorBoundary><IfhrmEmployeeDashboard /></ErrorBoundary>
+          } />
           <Route path="/gpf" element={
             <ErrorBoundary>
               <div style={{ minHeight: '100vh', backgroundColor: '#f1f5f9', padding: '1rem 1.25rem' }}>
