@@ -624,7 +624,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
         fitToPage: true,
         fitToWidth: 1,
         fitToHeight: 2,
-        printTitlesRow: '5:6',
+        printTitlesRow: '6:7',
         printTitlesColumn: 'A:C',
         margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0.2, footer: 0.2 }
       }
@@ -658,6 +658,9 @@ export default function IdaArrearClaimView({ employees = [] }) {
     wsCon.getCell('A4').alignment = { horizontal: 'center', vertical: 'middle' };
     wsCon.getRow(4).height = 22;
 
+    const spacerRow = wsCon.addRow([]);
+    spacerRow.height = 8;
+
     const grpRow = wsCon.addRow([
       'Sl. No.', 'Month', 'DA %',
       'DUE (Entitlement)', '', '', '', '', '',
@@ -665,14 +668,14 @@ export default function IdaArrearClaimView({ employees = [] }) {
       'DIFFERENCE / ARREAR', '', '', '', '', '',
       'CPS Ded.', 'NET Arrear'
     ]);
-    wsCon.mergeCells('A5:A6');
-    wsCon.mergeCells('B5:B6');
-    wsCon.mergeCells('C5:C6');
-    wsCon.mergeCells('D5:I5');
-    wsCon.mergeCells('J5:O5');
-    wsCon.mergeCells('P5:U5');
-    wsCon.mergeCells('V5:V6');
-    wsCon.mergeCells('W5:W6');
+    wsCon.mergeCells('A6:A7');
+    wsCon.mergeCells('B6:B7');
+    wsCon.mergeCells('C6:C7');
+    wsCon.mergeCells('D6:I6');
+    wsCon.mergeCells('J6:O6');
+    wsCon.mergeCells('P6:U6');
+    wsCon.mergeCells('V6:V7');
+    wsCon.mergeCells('W6:W7');
     grpRow.height = 24;
 
     const subHdr = wsCon.addRow([
@@ -709,7 +712,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
       });
     });
 
-    const dataStartRow = 7;
+    const dataStartRow = 8;
     calculatedRows.forEach((r, idx) => {
       const rowNum = dataStartRow + idx;
       const excelRow = wsCon.addRow([
