@@ -398,7 +398,9 @@ export default function IdaArrearClaimView({ employees = [] }) {
     setCalcOptions({ pay: true, da: true, hra: true, other: true, medical: true });
   };
 
-  // A4 Landscape PDF Export: Page 1 shows full Ref No + Subject header; Page 2+ repeats compact header + Column Headings + Sl.No/Month
+  // A4 Landscape PDF Export: "Over, then down" (Z-order) — for each batch of rows:
+  // Slice 1 (DUE) -> Slice 2 (DRAWN) -> Slice 3 (DIFFERENCE/CPS/NET), then next batch of rows.
+  // 16pt Bold data, wrapped column headings, continuous Sl.No & Month, Page X of N.
   const handleDownloadPdf = () => {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const pageWidth = doc.internal.pageSize.getWidth(); // 297mm
@@ -408,7 +410,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
     const claimToStr = isoToDdmmyyyy(empDetails.claimTo);
     const refDateStr = isoToDdmmyyyy(empDetails.refDate);
 
-    const drawPageHeader = (pageNumber) => {
+    const drawPageHeader = (isFirstBatch) => {
       doc.setDrawColor(20, 83, 45);
       doc.setLineWidth(0.5);
       doc.line(marginX, 3.5, pageWidth - marginX, 3.5);
@@ -421,8 +423,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
       doc.setFontSize(10.5);
       doc.text('MONTH-WISE ARREAR CALCULATION (PAY, DA, HRA, OTHER & MEDICAL ALLOWANCE)', pageWidth / 2, 13, { align: 'center' });
 
-      if (pageNumber === 1) {
-        // Part 2: Ref No & Date (Left) | Subject up to 3 lines (Right)
+      if (isFirstBatch) {
         doc.setDrawColor(148, 163, 184);
         doc.setLineWidth(0.25);
         doc.rect(marginX, 15, 105, 15);
@@ -438,7 +439,6 @@ export default function IdaArrearClaimView({ employees = [] }) {
         const subjLines = doc.splitTextToSize(empDetails.subject || '—', pageWidth - marginX * 2 - 127).slice(0, 3);
         doc.text(subjLines, marginX + 123, 19.5);
 
-        // Part 3: Employee Details
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9);
         doc.text(
@@ -459,127 +459,226 @@ export default function IdaArrearClaimView({ employees = [] }) {
       }
     };
 
-    const head = [
-      [
-        { content: 'Sl.\nNo.', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
-        { content: 'Month', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
-        { content: 'DA\n%', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
-        { content: 'DUE (Entitlement)', colSpan: 6, styles: { halign: 'center', fillColor: [254, 240, 138], textColor: [15, 23, 42] } },
-        { content: 'DRAWN (Already Received)', colSpan: 6, styles: { halign: 'center', fillColor: [29, 78, 216], textColor: 255 } },
-        { content: 'DIFFERENCE / ARREAR', colSpan: 6, styles: { halign: 'center', fillColor: [254, 202, 202], textColor: [153, 27, 27] } },
-        { content: 'CPS\nDed.', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
-        { content: 'NET\nArrear', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [254, 202, 202], textColor: [153, 27, 27] } }
+    const allBodyRows = calculatedRows.map((r) => ({
+      base: [r.slNo, r.label, `${r.daRate}%`],
+      due: [
+        formatReportAmount(r.duePay),
+        formatReportAmount(r.dueDa),
+        formatReportAmount(r.dueHra),
+        formatReportAmount(r.dueOther),
+        formatReportAmount(r.dueMed),
+        formatReportAmount(r.dueTotal)
       ],
-      [
-        'Pay', 'DA', 'HRA', 'OA', 'MA', 'Total',
-        'Pay', 'DA', 'HRA', 'OA', 'MA', 'Total',
-        'Pay', 'DA', 'HRA', 'OA', 'MA', 'Total'
-      ].map((lbl, idx) => ({
-        content: lbl,
-        styles: {
-          halign: 'center',
-          fillColor: [241, 245, 249],
-          textColor: idx >= 12 ? [185, 28, 28] : [15, 23, 42],
-          fontStyle: 'bold'
-        }
-      }))
-    ];
+      drawn: [
+        formatReportAmount(r.drawnPay),
+        formatReportAmount(r.drawnDa),
+        formatReportAmount(r.drawnHra),
+        formatReportAmount(r.drawnOther),
+        formatReportAmount(r.drawnMed),
+        formatReportAmount(r.drawnTotal)
+      ],
+      diff: [
+        formatReportAmount(r.diffPay),
+        formatReportAmount(r.diffDa),
+        formatReportAmount(r.diffHra),
+        formatReportAmount(r.diffOther),
+        formatReportAmount(r.diffMed),
+        formatReportAmount(r.diffTotal),
+        formatReportAmount(r.cpsDed),
+        formatReportAmount(r.netArrear)
+      ],
+      isTotal: false
+    }));
 
-    const body = calculatedRows.map((r) => [
-      r.slNo,
-      r.label,
-      `${r.daRate}%`,
-      formatReportAmount(r.duePay),
-      formatReportAmount(r.dueDa),
-      formatReportAmount(r.dueHra),
-      formatReportAmount(r.dueOther),
-      formatReportAmount(r.dueMed),
-      formatReportAmount(r.dueTotal),
-      formatReportAmount(r.drawnPay),
-      formatReportAmount(r.drawnDa),
-      formatReportAmount(r.drawnHra),
-      formatReportAmount(r.drawnOther),
-      formatReportAmount(r.drawnMed),
-      formatReportAmount(r.drawnTotal),
-      formatReportAmount(r.diffPay),
-      formatReportAmount(r.diffDa),
-      formatReportAmount(r.diffHra),
-      formatReportAmount(r.diffOther),
-      formatReportAmount(r.diffMed),
-      formatReportAmount(r.diffTotal),
-      formatReportAmount(r.cpsDed),
-      formatReportAmount(r.netArrear)
-    ]);
-
-    body.push([
-      { content: 'Total', colSpan: 3, styles: { halign: 'center', fontStyle: 'bold', fillColor: [220, 252, 231], textColor: [15, 23, 42] } },
-      ...[
-        summary.duePay, summary.dueDa, summary.dueHra, summary.dueOther, summary.dueMed, summary.dueTotal,
-        summary.drawnPay, summary.drawnDa, summary.drawnHra, summary.drawnOther, summary.drawnMed, summary.drawnTotal
-      ].map((v) => ({
-        content: formatReportAmount(v),
-        styles: { halign: 'right', fontStyle: 'bold', fillColor: [220, 252, 231], textColor: [15, 23, 42] }
-      })),
-      ...[
-        summary.diffPay, summary.diffDa, summary.diffHra, summary.diffOther, summary.diffMed, summary.diffTotal
-      ].map((v) => ({
-        content: formatReportAmount(v),
-        styles: { halign: 'right', fontStyle: 'bold', fillColor: [220, 252, 231], textColor: [220, 38, 38] }
-      })),
-      { content: formatReportAmount(summary.cpsDed), styles: { halign: 'right', fontStyle: 'bold', fillColor: [220, 252, 231], textColor: [15, 23, 42] } },
-      { content: formatReportAmount(summary.netArrear), styles: { halign: 'right', fontStyle: 'bold', fillColor: [254, 226, 226], textColor: [220, 38, 38] } }
-    ]);
-
-    const exactWidths = [
-      16, 26, 21,
-      38, 38, 32, 30, 30, 44,
-      38, 38, 32, 30, 30, 44,
-      28, 28, 24, 23, 23, 32,
-      26, 34
-    ];
-
-    const columnStyles = {};
-    exactWidths.forEach((w, idx) => {
-      columnStyles[idx] = {
-        cellWidth: w,
-        halign: idx <= 2 ? 'center' : 'right',
-        fontStyle: 'bold',
-        ...(idx >= 15 && idx <= 20 ? { textColor: [220, 38, 38] } : {}),
-        ...(idx === 22 ? { textColor: [220, 38, 38], fillColor: [254, 242, 242] } : {})
-      };
+    allBodyRows.push({
+      base: ['Total', '', ''],
+      due: [
+        formatReportAmount(summary.duePay),
+        formatReportAmount(summary.dueDa),
+        formatReportAmount(summary.dueHra),
+        formatReportAmount(summary.dueOther),
+        formatReportAmount(summary.dueMed),
+        formatReportAmount(summary.dueTotal)
+      ],
+      drawn: [
+        formatReportAmount(summary.drawnPay),
+        formatReportAmount(summary.drawnDa),
+        formatReportAmount(summary.drawnHra),
+        formatReportAmount(summary.drawnOther),
+        formatReportAmount(summary.drawnMed),
+        formatReportAmount(summary.drawnTotal)
+      ],
+      diff: [
+        formatReportAmount(summary.diffPay),
+        formatReportAmount(summary.diffDa),
+        formatReportAmount(summary.diffHra),
+        formatReportAmount(summary.diffOther),
+        formatReportAmount(summary.diffMed),
+        formatReportAmount(summary.diffTotal),
+        formatReportAmount(summary.cpsDed),
+        formatReportAmount(summary.netArrear)
+      ],
+      isTotal: true
     });
 
-    autoTable(doc, {
-      head,
-      body,
-      startY: 37,
-      margin: { top: 21, left: marginX, right: marginX, bottom: 11 },
-      theme: 'grid',
-      showHead: 'everyPage',
-      horizontalPageBreak: true,
-      horizontalPageBreakRepeat: [0, 1, 2],
-      styles: {
-        fontSize: 16,
-        fontStyle: 'bold',
-        minCellHeight: 10.5,
-        cellPadding: { top: 2, right: 2, bottom: 2, left: 2 },
-        lineColor: [148, 163, 184],
-        lineWidth: 0.25,
-        halign: 'right',
-        valign: 'middle',
-        overflow: 'visible'
+    // Split rows into vertical chunks: 12 rows on first batch (taller Ref/Subject header), 14 rows on later batches
+    const rowBatches = [];
+    let cursor = 0;
+    while (cursor < allBodyRows.length) {
+      const batchSize = rowBatches.length === 0 ? 12 : 14;
+      rowBatches.push(allBodyRows.slice(cursor, cursor + batchSize));
+      cursor += batchSize;
+    }
+
+    const baseColStyles = {
+      0: { cellWidth: 16, halign: 'center', fontStyle: 'bold' },
+      1: { cellWidth: 26, halign: 'center', fontStyle: 'bold' },
+      2: { cellWidth: 21, halign: 'center', fontStyle: 'bold' }
+    };
+
+    const slices = [
+      {
+        key: 'due',
+        head: [
+          [
+            { content: 'Sl.\nNo.', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+            { content: 'Month', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+            { content: 'DA\n%', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+            { content: 'DUE (Entitlement)', colSpan: 6, styles: { halign: 'center', fillColor: [254, 240, 138], textColor: [15, 23, 42] } }
+          ],
+          ['Pay', 'DA', 'HRA', 'OA', 'MA', 'Total'].map((lbl) => ({
+            content: lbl,
+            styles: { halign: 'center', fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' }
+          }))
+        ],
+        colStyles: {
+          ...baseColStyles,
+          3: { cellWidth: 38, halign: 'right', fontStyle: 'bold' },
+          4: { cellWidth: 38, halign: 'right', fontStyle: 'bold' },
+          5: { cellWidth: 32, halign: 'right', fontStyle: 'bold' },
+          6: { cellWidth: 30, halign: 'right', fontStyle: 'bold' },
+          7: { cellWidth: 30, halign: 'right', fontStyle: 'bold' },
+          8: { cellWidth: 44, halign: 'right', fontStyle: 'bold' }
+        }
       },
-      headStyles: {
-        fontSize: 12,
-        fontStyle: 'bold',
-        minCellHeight: 10,
-        valign: 'middle',
-        overflow: 'linebreak'
+      {
+        key: 'drawn',
+        head: [
+          [
+            { content: 'Sl.\nNo.', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+            { content: 'Month', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+            { content: 'DA\n%', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+            { content: 'DRAWN (Already Received)', colSpan: 6, styles: { halign: 'center', fillColor: [29, 78, 216], textColor: 255 } }
+          ],
+          ['Pay', 'DA', 'HRA', 'OA', 'MA', 'Total'].map((lbl) => ({
+            content: lbl,
+            styles: { halign: 'center', fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' }
+          }))
+        ],
+        colStyles: {
+          ...baseColStyles,
+          3: { cellWidth: 38, halign: 'right', fontStyle: 'bold' },
+          4: { cellWidth: 38, halign: 'right', fontStyle: 'bold' },
+          5: { cellWidth: 32, halign: 'right', fontStyle: 'bold' },
+          6: { cellWidth: 30, halign: 'right', fontStyle: 'bold' },
+          7: { cellWidth: 30, halign: 'right', fontStyle: 'bold' },
+          8: { cellWidth: 44, halign: 'right', fontStyle: 'bold' }
+        }
       },
-      columnStyles,
-      didDrawPage: (data) => {
-        drawPageHeader(data.pageNumber);
+      {
+        key: 'diff',
+        head: [
+          [
+            { content: 'Sl.\nNo.', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+            { content: 'Month', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+            { content: 'DA\n%', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+            { content: 'DIFFERENCE / ARREAR', colSpan: 6, styles: { halign: 'center', fillColor: [254, 202, 202], textColor: [153, 27, 27] } },
+            { content: 'CPS\nDed.', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+            { content: 'NET\nArrear', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [254, 202, 202], textColor: [153, 27, 27] } }
+          ],
+          ['Pay', 'DA', 'HRA', 'OA', 'MA', 'Total'].map((lbl) => ({
+            content: lbl,
+            styles: { halign: 'center', fillColor: [241, 245, 249], textColor: [185, 28, 28], fontStyle: 'bold' }
+          }))
+        ],
+        colStyles: {
+          ...baseColStyles,
+          3: { cellWidth: 28, halign: 'right', fontStyle: 'bold', textColor: [220, 38, 38] },
+          4: { cellWidth: 28, halign: 'right', fontStyle: 'bold', textColor: [220, 38, 38] },
+          5: { cellWidth: 24, halign: 'right', fontStyle: 'bold', textColor: [220, 38, 38] },
+          6: { cellWidth: 23, halign: 'right', fontStyle: 'bold', textColor: [220, 38, 38] },
+          7: { cellWidth: 23, halign: 'right', fontStyle: 'bold', textColor: [220, 38, 38] },
+          8: { cellWidth: 32, halign: 'right', fontStyle: 'bold', textColor: [220, 38, 38] },
+          9: { cellWidth: 26, halign: 'right', fontStyle: 'bold' },
+          10: { cellWidth: 34, halign: 'right', fontStyle: 'bold', textColor: [220, 38, 38], fillColor: [254, 242, 242] }
+        }
       }
+    ];
+
+    let isFirstPage = true;
+    rowBatches.forEach((batch, batchIdx) => {
+      const isFirstBatch = batchIdx === 0;
+      const startY = isFirstBatch ? 37 : 21;
+
+      slices.forEach((slice) => {
+        if (!isFirstPage) {
+          doc.addPage('a4', 'landscape');
+        }
+        isFirstPage = false;
+
+        const sliceBody = batch.map((row) => {
+          if (row.isTotal) {
+            return [
+              { content: 'Total', colSpan: 3, styles: { halign: 'center', fontStyle: 'bold', fillColor: [220, 252, 231], textColor: [15, 23, 42] } },
+              ...row[slice.key].map((v, vIdx) => {
+                const isNetCol = slice.key === 'diff' && vIdx === row[slice.key].length - 1;
+                const isRedCol = slice.key === 'diff' && vIdx <= 5;
+                return {
+                  content: v,
+                  styles: {
+                    halign: 'right',
+                    fontStyle: 'bold',
+                    fillColor: isNetCol ? [254, 226, 226] : [220, 252, 231],
+                    textColor: isNetCol || isRedCol ? [220, 38, 38] : [15, 23, 42]
+                  }
+                };
+              })
+            ];
+          }
+          return [...row.base, ...row[slice.key]];
+        });
+
+        autoTable(doc, {
+          head: slice.head,
+          body: sliceBody,
+          startY,
+          margin: { top: startY, left: marginX, right: marginX, bottom: 10 },
+          theme: 'grid',
+          showHead: 'everyPage',
+          styles: {
+            fontSize: 16,
+            fontStyle: 'bold',
+            minCellHeight: 10,
+            cellPadding: { top: 1.8, right: 1.8, bottom: 1.8, left: 1.8 },
+            lineColor: [148, 163, 184],
+            lineWidth: 0.25,
+            halign: 'right',
+            valign: 'middle',
+            overflow: 'visible'
+          },
+          headStyles: {
+            fontSize: 12,
+            fontStyle: 'bold',
+            minCellHeight: 9.5,
+            valign: 'middle',
+            overflow: 'linebreak'
+          },
+          columnStyles: slice.colStyles,
+          didDrawPage: () => {
+            drawPageHeader(isFirstBatch);
+          }
+        });
+      });
     });
 
     const totalPages = doc.internal.getNumberOfPages();
@@ -659,6 +758,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
       pageSetup: {
         paperSize: 9,
         orientation: 'landscape',
+        pageOrder: 'overThenDown',
         fitToPage: false,
         scale: 100,
         printTitlesRow: '5:6',
