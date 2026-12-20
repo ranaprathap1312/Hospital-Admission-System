@@ -133,6 +133,7 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
   const [fileError, setFileError] = useState('');
   const [validationState, setValidationState] = useState(null);
   const [showDuplicateModal, setShowDuplicateModal] = useState(false);
+  const [resultMessageModal, setResultMessageModal] = useState(null); // { type: 'success' | 'error', title, text }
 
   const handleDownloadTemplate = () => {
     const sampleRow = [
@@ -282,13 +283,34 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
         return values;
       };
 
+      const isFooterOrMetadataRow = (row) => {
+        const joined = row.map((c) => cleanCellText(c)).filter(Boolean).join(' ').toLowerCase();
+        if (!joined) return true;
+        if (
+          joined.includes('kalanjiyam') ||
+          joined.includes('ifhrms 2.0') ||
+          joined.includes('generated on:') ||
+          /\bpage\s+\d+\s+of\s+\d+\b/i.test(joined)
+        ) {
+          return true;
+        }
+        // Skip repeated header rows if multi-page export repeats column headers
+        const empNoIdx = Object.entries(colFieldMap).find(([, f]) => f === 'employeeNo')?.[0];
+        const empNameIdx = Object.entries(colFieldMap).find(([, f]) => f === 'name')?.[0];
+        if (
+          empNoIdx !== undefined &&
+          empNameIdx !== undefined &&
+          normalizeHeader(row[Number(empNoIdx)]) === 'empnumber' &&
+          normalizeHeader(row[Number(empNameIdx)]) === 'empname'
+        ) {
+          return true;
+        }
+        return false;
+      };
+
       for (let r = headerRowIdx + 1; r < rows.length; r++) {
         const row = rows[r] || [];
-        const isEmptyRow = row.every((cell) => cleanCellText(cell) === '');
-        if (isEmptyRow) continue;
-
-        totalRecords += 1;
-        const excelRowNo = r + 1; // 1-based Excel row number
+        if (isFooterOrMetadataRow(row)) continue;
 
         const record = {};
         Object.entries(colFieldMap).forEach(([colIdxStr, field]) => {
@@ -297,38 +319,20 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
         });
 
         const empNo = record.employeeNo || '';
-        const empName = record.name || '—';
+        const empName = record.name || '';
 
-        if (!empNo) {
-          duplicateRecords.push({
-            slNo: duplicateRecords.length + 1,
-            rowNo: excelRowNo,
-            employeeNo: '(Missing)',
-            name: empName,
-            reason: 'Missing mandatory Employee Number (Primary Key).',
-            excelData: extractAllTemplateValues(row, totalRecords, '', empName)
-          });
-          continue;
-        }
+        // Skip rows without an Employee Number (e.g., footer/summary/non-data rows)
+        if (!empNo) continue;
 
-        if (!record.name) {
-          duplicateRecords.push({
-            slNo: duplicateRecords.length + 1,
-            rowNo: excelRowNo,
-            employeeNo: empNo,
-            name: '(Missing)',
-            reason: 'Missing mandatory Employee Name.',
-            excelData: extractAllTemplateValues(row, totalRecords, empNo, '')
-          });
-          continue;
-        }
+        totalRecords += 1;
+        const excelRowNo = r + 1; // 1-based Excel row number
 
         if (existingEmpMap.has(empNo)) {
           duplicateRecords.push({
             slNo: duplicateRecords.length + 1,
             rowNo: excelRowNo,
             employeeNo: empNo,
-            name: empName,
+            name: empName || '—',
             reason: 'Duplicate Employee Number – Already exists in the Employee Master.',
             excelData: extractAllTemplateValues(row, totalRecords, empNo, empName)
           });
@@ -341,7 +345,7 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
             slNo: duplicateRecords.length + 1,
             rowNo: excelRowNo,
             employeeNo: empNo,
-            name: empName,
+            name: empName || '—',
             reason: `Duplicate Employee Number – Repeated in Excel file (first seen at Row ${first.rowNo}).`,
             excelData: extractAllTemplateValues(row, totalRecords, empNo, empName)
           });
@@ -353,7 +357,7 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
         validRecords.push({
           id: `${Date.now()}_${excelRowNo}_${empNo}`,
           employeeNo: empNo,
-          name: record.name,
+          name: empName || '—',
           designation: record.postName || 'Staff',
           department: record.office || record.ddoName || 'Government Hospital, Virudhachalam',
           payScale: record.payScale || '',
@@ -406,6 +410,11 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
           pendingCount: validRecords.length,
           duplicates: duplicateRecords
         });
+        setResultMessageModal({
+          type: 'error',
+          title: 'Upload Stopped – Duplicate / Invalid Record(s) Found',
+          text: `${duplicateRecords.length} duplicate or invalid record(s) found out of ${totalRecords} records. The entire upload has been stopped and 0 records were saved. Please review the Duplicate Records table, download the Error Report, correct the Excel file, and upload again.`
+        });
       } else {
         onSaveEmployees(validRecords);
         setValidationState({
@@ -417,6 +426,11 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
           recordsUploaded: validRecords.length,
           pendingCount: 0,
           duplicates: []
+        });
+        setResultMessageModal({
+          type: 'success',
+          title: 'Upload Successful',
+          text: `${validRecords.length} employee record(s) validated with 0 duplicates and saved to Employee Master.`
         });
       }
     } catch (err) {
@@ -472,6 +486,7 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
     setFileError('');
     setValidationState(null);
     setShowDuplicateModal(false);
+    setResultMessageModal(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -747,6 +762,32 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
               </div>
             )}
 
+            {validationState && (
+              <div
+                style={{
+                  padding: '0.75rem 1rem',
+                  borderRadius: '10px',
+                  backgroundColor: isStopped ? '#fef2f2' : '#f0fdf4',
+                  border: `1.5px solid ${isStopped ? '#f87171' : '#4ade80'}`,
+                  color: isStopped ? '#991b1b' : '#166534',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.75rem',
+                  flexWrap: 'wrap'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontWeight: 800, fontSize: '0.86rem' }}>
+                  {isStopped ? <XCircle size={20} color="#dc2626" /> : <CheckCircle2 size={20} color="#16a34a" />}
+                  <span>
+                    {isStopped
+                      ? `Message: Upload Stopped — ${validationState.duplicateCount} duplicate/invalid record(s) found. 0 records saved.`
+                      : `Message: ${validationState.recordsUploaded} employee record(s) validated and saved successfully!`}
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* Validation Rules + Validation Result */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.9rem' }}>
               {/* Validation Rules */}
@@ -771,8 +812,7 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
                     'Employee Number is the Primary Key.',
                     'Employee Number must be unique.',
                     'If a duplicate Employee Number exists, the upload stops and zero records are saved.',
-                    'Existing employee records are never overwritten.',
-                    'All mandatory fields (Emp Number, Emp Name) must be filled as per template.'
+                    'Existing employee records are never overwritten.'
                   ].map((rule) => (
                     <div key={rule} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.45rem' }}>
                       <CheckCircle2 size={15} color="#16a34a" style={{ flexShrink: 0, marginTop: '2px' }} />
@@ -1128,6 +1168,83 @@ export default function EmployeeMasterBulkUpload({ existingEmployees = [], onSav
           </div>
         </div>
       </div>
+
+      {/* Result Message Modal (shown after clicking Upload & Validate) */}
+      {resultMessageModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            zIndex: 1100
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              maxWidth: '480px',
+              width: '100%',
+              overflow: 'hidden',
+              border: `2px solid ${resultMessageModal.type === 'error' ? '#fca5a5' : '#86efac'}`,
+              boxShadow: '0 16px 36px rgba(15, 23, 42, 0.25)'
+            }}
+          >
+            <div
+              style={{
+                backgroundColor: resultMessageModal.type === 'error' ? '#fee2e2' : '#dcfce7',
+                color: resultMessageModal.type === 'error' ? '#b91c1c' : '#15803d',
+                padding: '0.85rem 1.1rem',
+                fontWeight: 900,
+                fontSize: '0.96rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.55rem'
+              }}
+            >
+              {resultMessageModal.type === 'error' ? <XCircle size={20} /> : <CheckCircle2 size={20} />}
+              <span>{resultMessageModal.title}</span>
+            </div>
+            <div style={{ padding: '1rem 1.15rem', fontSize: '0.88rem', fontWeight: 700, color: '#1e293b', lineHeight: 1.55 }}>
+              {resultMessageModal.text}
+            </div>
+            <div style={{ padding: '0.75rem 1.15rem', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', backgroundColor: '#f8fafc' }}>
+              {resultMessageModal.type === 'error' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleDownloadErrorReport();
+                    setResultMessageModal(null);
+                  }}
+                  style={{ padding: '0.45rem 0.95rem', borderRadius: '8px', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer' }}
+                >
+                  Download Error Report
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setResultMessageModal(null)}
+                style={{
+                  padding: '0.45rem 1.1rem',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: resultMessageModal.type === 'error' ? '#dc2626' : '#15803d',
+                  color: '#ffffff',
+                  fontWeight: 800,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer'
+                }}
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Duplicate Records Modal (for View Duplicate Records button) */}
       {showDuplicateModal && validationState?.duplicates?.length > 0 && (
