@@ -393,49 +393,47 @@ export default function IdaArrearClaimView({ employees = [] }) {
     setCalcOptions({ pay: true, da: true, hra: true, other: true, medical: true });
   };
 
-  // A4 Landscape PDF Export: fits all 23 columns across full printable width with auto-scaled bold font,
-  // repeating header/column headings on every page, blanked zeros, and Page X of N
+  // A4 Landscape PDF Export: fits all 23 columns across full printable width (292mm) with
+  // content-proportional column widths and largest bold font (up to 16pt) without clipping
   const handleDownloadPdf = () => {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const pageWidth = doc.internal.pageSize.getWidth(); // 297mm
     const pageHeight = doc.internal.pageSize.getHeight(); // 210mm
-    const marginX = 4;
-    const usableWidth = pageWidth - marginX * 2; // 289mm
+    const marginX = 2.5;
+    const usableWidth = pageWidth - marginX * 2; // 292mm
     const claimFromStr = isoToDdmmyyyy(empDetails.claimFrom);
     const claimToStr = isoToDdmmyyyy(empDetails.claimTo);
 
     const drawPageHeader = () => {
       doc.setDrawColor(20, 83, 45);
       doc.setLineWidth(0.5);
-      doc.line(marginX, 4, pageWidth - marginX, 4);
+      doc.line(marginX, 3.5, pageWidth - marginX, 3.5);
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(11.5);
       doc.setTextColor(15, 23, 42);
-      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageWidth / 2, 8.8, { align: 'center' });
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageWidth / 2, 8.2, { align: 'center' });
 
       doc.setLineWidth(0.3);
-      doc.line(marginX, 10.5, pageWidth - marginX, 10.5);
+      doc.line(marginX, 10, pageWidth - marginX, 10);
 
       doc.setFontSize(10);
-      doc.text('MONTH-WISE ARREAR CALCULATION', pageWidth / 2, 14.8, { align: 'center' });
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.text('(PAY, DA, HRA, OTHER & MEDICAL ALLOWANCE)', pageWidth / 2, 18.6, { align: 'center' });
+      doc.text('MONTH-WISE ARREAR CALCULATION', pageWidth / 2, 14.2, { align: 'center' });
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
+      doc.text('(PAY, DA, HRA, OTHER & MEDICAL ALLOWANCE)', pageWidth / 2, 18, { align: 'center' });
+
       doc.text(
         `Employee : ${empDetails.name} (${empDetails.employeeNo})  |  Designation : ${empDetails.designation}  |  CPS : ${empDetails.cpsRate}%`,
         pageWidth / 2,
-        22.6,
+        22,
         { align: 'center' }
       );
       doc.text(
         `Claim Period : ${claimFromStr} to ${claimToStr} (${calculatedRows.length} Months)`,
         pageWidth / 2,
-        26.5,
+        25.8,
         { align: 'center' }
       );
     };
@@ -503,19 +501,6 @@ export default function IdaArrearClaimView({ employees = [] }) {
       formatReportAmount(summary.cpsDed), formatReportAmount(summary.netArrear)
     ];
 
-    // Proportional column widths summing to usableWidth (289mm) so all 23 columns fit without clipping
-    const baseWeights = [
-      7.5, 12.5, 9.5,
-      14.5, 14, 11, 10, 10, 16,
-      14.5, 14, 11, 10, 10, 16,
-      14, 13.5, 11, 10, 10, 15.5,
-      12, 16.5
-    ];
-    const weightSum = baseWeights.reduce((a, b) => a + b, 0);
-    const colWidths = baseWeights.map((w) => Number(((w / weightSum) * usableWidth).toFixed(2)));
-
-    // Auto-calculate largest bold font size (up to 16pt) that fits all values inside colWidths
-    doc.setFont('helvetica', 'bold');
     const subHeaders = [
       'Sl.', 'Month', 'DA %',
       'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
@@ -524,13 +509,32 @@ export default function IdaArrearClaimView({ employees = [] }) {
       'Ded.', 'Arrear'
     ];
     const allRowsToMeasure = [subHeaders, ...body, totalRowRaw];
+
+    // Measure actual widest text per column at 10pt bold, then distribute usableWidth (292mm) proportionally
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    const padPerCol = 1.2; // 0.6mm left + 0.6mm right
+    const measuredWidths = Array.from({ length: 23 }, (_, c) => {
+      let maxW = 6;
+      for (let rIdx = 0; rIdx < allRowsToMeasure.length; rIdx++) {
+        const txt = String(allRowsToMeasure[rIdx][c] ?? '');
+        if (txt) {
+          const w = doc.getTextWidth(txt) + padPerCol;
+          if (w > maxW) maxW = w;
+        }
+      }
+      return maxW;
+    });
+    const measuredSum = measuredWidths.reduce((a, b) => a + b, 0);
+    const colWidths = measuredWidths.map((w) => Number(((w / measuredSum) * usableWidth).toFixed(2)));
+
+    // Find largest bold font size (up to 16pt) that fits all values inside colWidths
     let fittedFontSize = 16;
     while (fittedFontSize > 6.5) {
       doc.setFontSize(fittedFontSize);
-      const cellPadX = 1.8; // left + right padding in mm
       let fitsAll = true;
       for (let c = 0; c < 23; c++) {
-        const availW = colWidths[c] - cellPadX;
+        const availW = colWidths[c] - padPerCol;
         for (let rIdx = 0; rIdx < allRowsToMeasure.length; rIdx++) {
           const txt = String(allRowsToMeasure[rIdx][c] ?? '');
           if (txt && doc.getTextWidth(txt) > availW) {
@@ -577,16 +581,16 @@ export default function IdaArrearClaimView({ employees = [] }) {
     autoTable(doc, {
       head,
       body,
-      startY: 29,
+      startY: 28,
       tableWidth: usableWidth,
-      margin: { top: 29, left: marginX, right: marginX, bottom: 10 },
+      margin: { top: 28, left: marginX, right: marginX, bottom: 9 },
       theme: 'grid',
       showHead: 'everyPage',
       styles: {
         fontSize: fittedFontSize,
         fontStyle: 'bold',
-        minCellHeight: 5.5,
-        cellPadding: { top: 1.1, right: 0.9, bottom: 1.1, left: 0.9 },
+        minCellHeight: 6,
+        cellPadding: { top: 1.1, right: 0.6, bottom: 1.1, left: 0.6 },
         lineColor: [148, 163, 184],
         lineWidth: 0.2,
         halign: 'right',
@@ -596,7 +600,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
       headStyles: {
         fontSize: fittedFontSize,
         fontStyle: 'bold',
-        minCellHeight: 6,
+        minCellHeight: 6.5,
         valign: 'middle'
       },
       columnStyles,
@@ -611,7 +615,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
       doc.setTextColor(71, 85, 105);
-      doc.text(`Page ${i} of ${totalPages}`, pageWidth / 2, pageHeight - 4, { align: 'center' });
+      doc.text(`Page ${i} of ${totalPages}`, pageWidth / 2, pageHeight - 3.5, { align: 'center' });
     }
 
     doc.save(`Month_Wise_Arrear_Report_${empDetails.employeeNo || 'Employee'}.pdf`);
