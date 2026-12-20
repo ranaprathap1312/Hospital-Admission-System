@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import GpfPartFinalView from './accounts/GpfPartFinalView';
 import IdaArrearClaimView from '../components/ifhrm/IdaArrearClaimView';
+import EmployeeMasterBulkUpload from '../components/ifhrm/EmployeeMasterBulkUpload';
 
 const EMP_STORAGE_KEY = 'ghvdm_ifhrm_employees_v1';
 
@@ -74,6 +75,8 @@ export default function IfhrmEmployeeDashboard() {
   }, [employees]);
 
   const [empSearch, setEmpSearch] = useState('');
+  const [masterEntryMode, setMasterEntryMode] = useState('BULK'); // 'BULK' | 'SINGLE'
+  const [singleAddError, setSingleAddError] = useState('');
   const [newEmp, setNewEmp] = useState({
     employeeNo: '',
     name: '',
@@ -115,8 +118,19 @@ export default function IfhrmEmployeeDashboard() {
 
   const handleAddEmployee = (e) => {
     e.preventDefault();
-    if (!newEmp.employeeNo.trim() || !newEmp.name.trim()) return;
-    const item = { ...newEmp, id: Date.now() };
+    const empNo = newEmp.employeeNo.trim();
+    const empName = newEmp.name.trim();
+    if (!empNo || !empName) {
+      setSingleAddError('Employee Number and Employee Name are mandatory.');
+      return;
+    }
+    const exists = employees.some((emp) => String(emp.employeeNo || '').trim() === empNo);
+    if (exists) {
+      setSingleAddError(`Duplicate Employee Number (${empNo}) – Already exists in Employee Master. Existing records cannot be overwritten.`);
+      return;
+    }
+    setSingleAddError('');
+    const item = { ...newEmp, employeeNo: empNo, name: empName, id: Date.now() };
     setEmployees((prev) => [...prev, item]);
     setSelectedEmpId(item.id);
     setNewEmp({
@@ -286,38 +300,99 @@ export default function IfhrmEmployeeDashboard() {
         {/* 1. EMPLOYEE MASTER */}
         {activeModule === 'MASTER' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <form onSubmit={handleAddEmployee} style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '1rem' }}>
-              <div style={{ fontWeight: 900, color: '#1e3a8a', marginBottom: '0.75rem' }}>Add Employee to Master</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.65rem', fontSize: '0.8rem' }}>
-                {[
-                  ['Employee No. *', 'employeeNo', 'text'],
-                  ['Employee Name *', 'name', 'text'],
-                  ['Designation', 'designation', 'text'],
-                  ['Department', 'department', 'text'],
-                  ['Pay Scale', 'payScale', 'text'],
-                  ['Basic Pay (₹)', 'basicPay', 'number'],
-                  ['GPF / CPS No.', 'gpfNo', 'text'],
-                  ['Bank Account No.', 'bankAccountNo', 'text'],
-                  ['Bank Name', 'bankName', 'text'],
-                  ['Branch', 'branch', 'text'],
-                  ['IFSC Code', 'ifsc', 'text'],
-                  ['Phone', 'phone', 'text']
-                ].map(([lbl, key, type]) => (
-                  <div key={key}>
-                    <label style={{ display: 'block', fontWeight: 800, marginBottom: '3px', color: '#334155' }}>{lbl}</label>
-                    <input
-                      type={type}
-                      value={newEmp[key]}
-                      onChange={(e) => setNewEmp((p) => ({ ...p, [key]: e.target.value }))}
-                      style={{ width: '100%', padding: '0.4rem 0.55rem', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 700 }}
-                    />
-                  </div>
-                ))}
-              </div>
-              <button type="submit" style={{ marginTop: '0.8rem', backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.2rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                <Plus size={16} /> Add Employee
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setMasterEntryMode('BULK')}
+                style={{
+                  padding: '0.5rem 1.1rem',
+                  borderRadius: '8px',
+                  border: masterEntryMode === 'BULK' ? 'none' : '1.5px solid #93c5fd',
+                  backgroundColor: masterEntryMode === 'BULK' ? '#1d4ed8' : '#ffffff',
+                  color: masterEntryMode === 'BULK' ? '#ffffff' : '#1e3a8a',
+                  fontWeight: 900,
+                  fontSize: '0.84rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+              >
+                <FileSpreadsheet size={16} /> Bulk Upload (Excel)
               </button>
-            </form>
+              <button
+                type="button"
+                onClick={() => setMasterEntryMode('SINGLE')}
+                style={{
+                  padding: '0.5rem 1.1rem',
+                  borderRadius: '8px',
+                  border: masterEntryMode === 'SINGLE' ? 'none' : '1.5px solid #93c5fd',
+                  backgroundColor: masterEntryMode === 'SINGLE' ? '#1d4ed8' : '#ffffff',
+                  color: masterEntryMode === 'SINGLE' ? '#ffffff' : '#1e3a8a',
+                  fontWeight: 900,
+                  fontSize: '0.84rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+              >
+                <Plus size={16} /> Add Single Employee
+              </button>
+            </div>
+
+            {masterEntryMode === 'BULK' && (
+              <EmployeeMasterBulkUpload
+                existingEmployees={employees}
+                onSaveEmployees={(newRecords) => {
+                  setEmployees((prev) => {
+                    const existingSet = new Set(prev.map((emp) => String(emp.employeeNo || '').trim()));
+                    const uniqueNew = newRecords.filter((rec) => !existingSet.has(String(rec.employeeNo || '').trim()));
+                    return [...prev, ...uniqueNew];
+                  });
+                }}
+              />
+            )}
+
+            {masterEntryMode === 'SINGLE' && (
+              <form onSubmit={handleAddEmployee} style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '1rem' }}>
+                <div style={{ fontWeight: 900, color: '#1e3a8a', marginBottom: '0.75rem' }}>Add Employee to Master</div>
+                {singleAddError && (
+                  <div style={{ marginBottom: '0.75rem', padding: '0.55rem 0.8rem', borderRadius: '8px', backgroundColor: '#fef2f2', border: '1px solid #fca5a5', color: '#b91c1c', fontWeight: 800, fontSize: '0.82rem' }}>
+                    {singleAddError}
+                  </div>
+                )}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.65rem', fontSize: '0.8rem' }}>
+                  {[
+                    ['Employee No. *', 'employeeNo', 'text'],
+                    ['Employee Name *', 'name', 'text'],
+                    ['Designation', 'designation', 'text'],
+                    ['Department', 'department', 'text'],
+                    ['Pay Scale', 'payScale', 'text'],
+                    ['Basic Pay (₹)', 'basicPay', 'number'],
+                    ['GPF / CPS No.', 'gpfNo', 'text'],
+                    ['Bank Account No.', 'bankAccountNo', 'text'],
+                    ['Bank Name', 'bankName', 'text'],
+                    ['Branch', 'branch', 'text'],
+                    ['IFSC Code', 'ifsc', 'text'],
+                    ['Phone', 'phone', 'text']
+                  ].map(([lbl, key, type]) => (
+                    <div key={key}>
+                      <label style={{ display: 'block', fontWeight: 800, marginBottom: '3px', color: '#334155' }}>{lbl}</label>
+                      <input
+                        type={type}
+                        value={newEmp[key]}
+                        onChange={(e) => setNewEmp((p) => ({ ...p, [key]: e.target.value }))}
+                        style={{ width: '100%', padding: '0.4rem 0.55rem', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 700 }}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <button type="submit" style={{ marginTop: '0.8rem', backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.2rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                  <Plus size={16} /> Add Employee
+                </button>
+              </form>
+            )}
 
             <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '1rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem', gap: '0.5rem' }}>
