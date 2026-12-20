@@ -668,14 +668,6 @@ export default function IdaArrearClaimView({ employees = [] }) {
       'DIFFERENCE / ARREAR', '', '', '', '', '',
       'CPS Ded.', 'NET Arrear'
     ]);
-    wsCon.mergeCells('A6:A7');
-    wsCon.mergeCells('B6:B7');
-    wsCon.mergeCells('C6:C7');
-    wsCon.mergeCells('D6:I6');
-    wsCon.mergeCells('J6:O6');
-    wsCon.mergeCells('P6:U6');
-    wsCon.mergeCells('V6:V7');
-    wsCon.mergeCells('W6:W7');
     grpRow.height = 24;
 
     const subHdr = wsCon.addRow([
@@ -686,6 +678,18 @@ export default function IdaArrearClaimView({ employees = [] }) {
       '', ''
     ]);
     subHdr.height = 24;
+
+    // Merge AFTER adding subHdr so subHdr stays on Row 7 and data starts on Row 8
+    const grpRowNum = grpRow.number;
+    const subHdrNum = subHdr.number;
+    wsCon.mergeCells(`A${grpRowNum}:A${subHdrNum}`);
+    wsCon.mergeCells(`B${grpRowNum}:B${subHdrNum}`);
+    wsCon.mergeCells(`C${grpRowNum}:C${subHdrNum}`);
+    wsCon.mergeCells(`D${grpRowNum}:I${grpRowNum}`);
+    wsCon.mergeCells(`J${grpRowNum}:O${grpRowNum}`);
+    wsCon.mergeCells(`P${grpRowNum}:U${grpRowNum}`);
+    wsCon.mergeCells(`V${grpRowNum}:V${subHdrNum}`);
+    wsCon.mergeCells(`W${grpRowNum}:W${subHdrNum}`);
 
     [grpRow, subHdr].forEach((r, rIdx) => {
       r.eachCell({ includeEmpty: true }, (c, col) => {
@@ -712,7 +716,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
       });
     });
 
-    const dataStartRow = 8;
+    const dataStartRow = subHdrNum + 1;
     calculatedRows.forEach((r, idx) => {
       const rowNum = dataStartRow + idx;
       const excelRow = wsCon.addRow([
