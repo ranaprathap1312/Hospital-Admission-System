@@ -721,21 +721,21 @@ export default function IdaArrearClaimView({ employees = [] }) {
         Number(r.dueHra) || 0,
         Number(r.dueOther) || 0,
         Number(r.dueMed) || 0,
-        { formula: `=SUM(D${rowNum}:H${rowNum})` },
+        { formula: `=SUM(D${rowNum}:H${rowNum})`, result: Number(r.dueTotal) || 0 },
         Number(r.drawnPay) || 0,
         Number(r.drawnDa) || 0,
         Number(r.drawnHra) || 0,
         Number(r.drawnOther) || 0,
         Number(r.drawnMed) || 0,
-        { formula: `=SUM(J${rowNum}:N${rowNum})` },
-        { formula: `=SUM(D${rowNum})-SUM(J${rowNum})` },
-        { formula: `=SUM(E${rowNum})-SUM(K${rowNum})` },
-        { formula: `=SUM(F${rowNum})-SUM(L${rowNum})` },
-        { formula: `=SUM(G${rowNum})-SUM(M${rowNum})` },
-        { formula: `=SUM(H${rowNum})-SUM(N${rowNum})` },
-        { formula: `=SUM(P${rowNum}:T${rowNum})` },
-        { formula: `=ROUND(MAX(0,(SUM(P${rowNum})+SUM(Q${rowNum}))*${cpsPct}),0)` },
-        { formula: `=U${rowNum}-V${rowNum}` }
+        { formula: `=SUM(J${rowNum}:N${rowNum})`, result: Number(r.drawnTotal) || 0 },
+        { formula: `=SUM(D${rowNum})-SUM(J${rowNum})`, result: Number(r.diffPay) || 0 },
+        { formula: `=SUM(E${rowNum})-SUM(K${rowNum})`, result: Number(r.diffDa) || 0 },
+        { formula: `=SUM(F${rowNum})-SUM(L${rowNum})`, result: Number(r.diffHra) || 0 },
+        { formula: `=SUM(G${rowNum})-SUM(M${rowNum})`, result: Number(r.diffOther) || 0 },
+        { formula: `=SUM(H${rowNum})-SUM(N${rowNum})`, result: Number(r.diffMed) || 0 },
+        { formula: `=SUM(P${rowNum}:T${rowNum})`, result: Number(r.diffTotal) || 0 },
+        { formula: `=ROUND(MAX(0,(SUM(P${rowNum})+SUM(Q${rowNum}))*${cpsPct}),0)`, result: Number(r.cpsDed) || 0 },
+        { formula: `=U${rowNum}-V${rowNum}`, result: Number(r.netArrear) || 0 }
       ]);
       excelRow.height = 24;
       excelRow.eachCell((c, col) => {
