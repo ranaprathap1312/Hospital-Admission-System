@@ -1,5 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import ExcelJS from 'exceljs';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import {
   Calculator,
   Download,
@@ -16,7 +18,8 @@ import {
   Save,
   Pencil,
   Calendar,
-  CheckCircle2
+  CheckCircle2,
+  FileText
 } from 'lucide-react';
 import {
   DEFAULT_HRA_SLABS_2000,
@@ -148,6 +151,12 @@ function DdmmyyyyDateInput({ value, onChange, style = {} }) {
 
 function formatInr(n) {
   return Number(n || 0).toLocaleString('en-IN');
+}
+
+function formatReportAmount(n) {
+  const num = Number(n || 0);
+  if (num === 0) return '';
+  return num.toLocaleString('en-IN');
 }
 
 function getMonthDays(year, monthIndexZero) {
@@ -384,10 +393,173 @@ export default function IdaArrearClaimView({ employees = [] }) {
     setCalcOptions({ pay: true, da: true, hra: true, other: true, medical: true });
   };
 
-  // Multi-Sheet Print-Ready A4 Landscape Excel Export with Live Formulas
+  // A4 Landscape PDF Export with repeating header, table headings, blanked zeros, and Page X of N
+  const handleDownloadPdf = () => {
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const claimFromStr = isoToDdmmyyyy(empDetails.claimFrom);
+    const claimToStr = isoToDdmmyyyy(empDetails.claimTo);
+
+    const drawPageHeader = () => {
+      doc.setDrawColor(20, 83, 45);
+      doc.setLineWidth(0.5);
+      doc.line(6, 5, pageWidth - 6, 5);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(15, 23, 42);
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageWidth / 2, 10, { align: 'center' });
+
+      doc.setLineWidth(0.3);
+      doc.line(6, 12, pageWidth - 6, 12);
+
+      doc.setFontSize(10.5);
+      doc.text('MONTH-WISE ARREAR CALCULATION', pageWidth / 2, 17, { align: 'center' });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.text('(PAY, DA, HRA, OTHER & MEDICAL ALLOWANCE)', pageWidth / 2, 21.5, { align: 'center' });
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.text(
+        `Employee : ${empDetails.name} (${empDetails.employeeNo})  |  Designation : ${empDetails.designation}  |  CPS : ${empDetails.cpsRate}%`,
+        pageWidth / 2,
+        26,
+        { align: 'center' }
+      );
+      doc.text(
+        `Claim Period : ${claimFromStr} to ${claimToStr} (${calculatedRows.length} Months)`,
+        pageWidth / 2,
+        30.5,
+        { align: 'center' }
+      );
+    };
+
+    const head = [
+      [
+        { content: 'Sl.\nNo.', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+        { content: 'Month', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+        { content: 'DA %', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+        { content: 'DUE (Entitlement)', colSpan: 6, styles: { halign: 'center', fillColor: [254, 240, 138], textColor: [15, 23, 42] } },
+        { content: 'DRAWN (Already Received)', colSpan: 6, styles: { halign: 'center', fillColor: [29, 78, 216], textColor: 255 } },
+        { content: 'DIFFERENCE / ARREAR', colSpan: 6, styles: { halign: 'center', fillColor: [254, 202, 202], textColor: [153, 27, 27] } },
+        { content: 'CPS\nDed.', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 41, 74], textColor: 255 } },
+        { content: 'NET\nArrear', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [254, 202, 202], textColor: [153, 27, 27] } }
+      ],
+      [
+        'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
+        'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
+        'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total'
+      ].map((lbl, idx) => ({
+        content: lbl,
+        styles: {
+          halign: 'center',
+          fillColor: [241, 245, 249],
+          textColor: idx >= 12 ? [185, 28, 28] : [15, 23, 42],
+          fontStyle: 'bold'
+        }
+      }))
+    ];
+
+    const body = calculatedRows.map((r) => [
+      r.slNo,
+      r.label,
+      `${r.daRate}%`,
+      formatReportAmount(r.duePay),
+      formatReportAmount(r.dueDa),
+      formatReportAmount(r.dueHra),
+      formatReportAmount(r.dueOther),
+      formatReportAmount(r.dueMed),
+      formatReportAmount(r.dueTotal),
+      formatReportAmount(r.drawnPay),
+      formatReportAmount(r.drawnDa),
+      formatReportAmount(r.drawnHra),
+      formatReportAmount(r.drawnOther),
+      formatReportAmount(r.drawnMed),
+      formatReportAmount(r.drawnTotal),
+      formatReportAmount(r.diffPay),
+      formatReportAmount(r.diffDa),
+      formatReportAmount(r.diffHra),
+      formatReportAmount(r.diffOther),
+      formatReportAmount(r.diffMed),
+      formatReportAmount(r.diffTotal),
+      formatReportAmount(r.cpsDed),
+      formatReportAmount(r.netArrear)
+    ]);
+
+    body.push([
+      { content: 'Total', colSpan: 3, styles: { halign: 'center', fontStyle: 'bold', fillColor: [220, 252, 231], textColor: [15, 23, 42] } },
+      ...[
+        summary.duePay, summary.dueDa, summary.dueHra, summary.dueOther, summary.dueMed, summary.dueTotal,
+        summary.drawnPay, summary.drawnDa, summary.drawnHra, summary.drawnOther, summary.drawnMed, summary.drawnTotal
+      ].map((v) => ({
+        content: formatReportAmount(v),
+        styles: { halign: 'right', fontStyle: 'bold', fillColor: [220, 252, 231], textColor: [15, 23, 42] }
+      })),
+      ...[
+        summary.diffPay, summary.diffDa, summary.diffHra, summary.diffOther, summary.diffMed, summary.diffTotal
+      ].map((v) => ({
+        content: formatReportAmount(v),
+        styles: { halign: 'right', fontStyle: 'bold', fillColor: [220, 252, 231], textColor: [220, 38, 38] }
+      })),
+      { content: formatReportAmount(summary.cpsDed), styles: { halign: 'right', fontStyle: 'bold', fillColor: [220, 252, 231], textColor: [15, 23, 42] } },
+      { content: formatReportAmount(summary.netArrear), styles: { halign: 'right', fontStyle: 'bold', fillColor: [254, 226, 226], textColor: [220, 38, 38] } }
+    ]);
+
+    autoTable(doc, {
+      head,
+      body,
+      startY: 34,
+      margin: { top: 34, left: 6, right: 6, bottom: 12 },
+      theme: 'grid',
+      showHead: 'everyPage',
+      styles: {
+        fontSize: 6.4,
+        cellPadding: { top: 1.2, right: 1.2, bottom: 1.2, left: 1.2 },
+        lineColor: [148, 163, 184],
+        lineWidth: 0.15,
+        halign: 'right',
+        valign: 'middle'
+      },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 8 },
+        1: { halign: 'center', cellWidth: 12.5, fontStyle: 'bold' },
+        2: { halign: 'center', cellWidth: 9.5 },
+        8: { fontStyle: 'bold' },
+        14: { fontStyle: 'bold' },
+        15: { textColor: [220, 38, 38] },
+        16: { textColor: [220, 38, 38] },
+        17: { textColor: [220, 38, 38] },
+        18: { textColor: [220, 38, 38] },
+        19: { textColor: [220, 38, 38] },
+        20: { textColor: [220, 38, 38], fontStyle: 'bold' },
+        21: { fontStyle: 'bold' },
+        22: { textColor: [220, 38, 38], fontStyle: 'bold', fillColor: [254, 242, 242] }
+      },
+      didDrawPage: () => {
+        drawPageHeader();
+      }
+    });
+
+    const totalPages = doc.internal.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`Page ${i} of ${totalPages}`, pageWidth / 2, pageHeight - 5, { align: 'center' });
+    }
+
+    doc.save(`Month_Wise_Arrear_Report_${empDetails.employeeNo || 'Employee'}.pdf`);
+  };
+
+  // Multi-Sheet Print-Ready A4 Landscape Excel Export with Live Formulas & Zero Blank Format
   const handleDownloadExcel = async () => {
     const wb = new ExcelJS.Workbook();
     const cpsPct = Math.max(0, Number(empDetails.cpsRate) || 0) / 100;
+    const zeroBlankNumFmt = '#,##0;-#,##0;""';
 
     // 1. Summary Sheet
     const wsSum = wb.addWorksheet('Summary', {
@@ -420,9 +592,9 @@ export default function IdaArrearClaimView({ employees = [] }) {
         { formula: `=${sheetName}!E${lastMonthRow}` }
       ]);
       r.getCell(5).font = { bold: true, color: { argb: 'FFDC2626' } };
-      r.getCell(3).numFmt = '#,##0';
-      r.getCell(4).numFmt = '#,##0';
-      r.getCell(5).numFmt = '#,##0';
+      r.getCell(3).numFmt = zeroBlankNumFmt;
+      r.getCell(4).numFmt = zeroBlankNumFmt;
+      r.getCell(5).numFmt = zeroBlankNumFmt;
       if (idx % 2 === 1) {
         r.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } }; });
       }
@@ -437,83 +609,116 @@ export default function IdaArrearClaimView({ employees = [] }) {
     grandRow.eachCell((c, col) => {
       c.font = { bold: true, color: { argb: col === 5 ? 'FFDC2626' : 'FF0F172A' } };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
-      if (col >= 3) c.numFmt = '#,##0';
+      if (col >= 3) c.numFmt = zeroBlankNumFmt;
     });
     wsSum.columns = [{ width: 10 }, { width: 30 }, { width: 20 }, { width: 20 }, { width: 24 }];
 
-    // 2. Consolidated DUE / DRAWN / DIFFERENCE Sheet
+    // 2. Consolidated DUE / DRAWN / DIFFERENCE Sheet (23 columns - matching clean report layout)
     const wsCon = wb.addWorksheet('Consolidated_Arrear', {
       pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
     });
-    wsCon.addRow([
-      'Sl. No.', 'Month', 'DA Rate %', 'Claim Days', 'Month Days', 'Pay Rate',
+    wsCon.mergeCells('A1:W1');
+    wsCon.getCell('A1').value = 'GOVERNMENT HOSPITAL, VIRUDHACHALAM';
+    wsCon.getCell('A1').font = { bold: true, size: 14, color: { argb: 'FF0F172A' } };
+    wsCon.getCell('A1').alignment = { horizontal: 'center' };
+
+    wsCon.mergeCells('A2:W2');
+    wsCon.getCell('A2').value = 'MONTH-WISE ARREAR CALCULATION (PAY, DA, HRA, OTHER & MEDICAL ALLOWANCE)';
+    wsCon.getCell('A2').font = { bold: true, size: 11, color: { argb: 'FF1E3A8A' } };
+    wsCon.getCell('A2').alignment = { horizontal: 'center' };
+
+    wsCon.mergeCells('A3:W3');
+    wsCon.getCell('A3').value = `Employee : ${empDetails.name} (${empDetails.employeeNo}) | Designation : ${empDetails.designation} | CPS : ${empDetails.cpsRate}% | Claim Period : ${isoToDdmmyyyy(empDetails.claimFrom)} to ${isoToDdmmyyyy(empDetails.claimTo)} (${calculatedRows.length} Months)`;
+    wsCon.getCell('A3').font = { bold: true, size: 10 };
+    wsCon.getCell('A3').alignment = { horizontal: 'center' };
+
+    const conHdr = wsCon.addRow([
+      'Sl. No.', 'Month', 'DA %',
       'Due Pay', 'Due DA', 'Due HRA', 'Due Other', 'Due Med.', 'Due Total',
       'Drawn Pay', 'Drawn DA', 'Drawn HRA', 'Drawn Other', 'Drawn Med.', 'Drawn Total',
       'Diff Pay', 'Diff DA', 'Diff HRA', 'Diff Other', 'Diff Med.', 'Diff Total',
       'CPS Ded.', 'NET Arrear'
-    ]).eachCell((c, col) => {
-      c.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 9 };
+    ]);
+    conHdr.eachCell((c, col) => {
+      c.font = { bold: true, color: { argb: col >= 16 && col <= 21 || col === 23 ? 'FF991B1B' : col >= 4 && col <= 9 ? 'FF0F172A' : 'FFFFFFFF' }, size: 9 };
       c.fill = {
         type: 'pattern',
         pattern: 'solid',
-        fgColor: { argb: col >= 19 ? 'FF991B1B' : col >= 13 ? 'FF1D4ED8' : 'FF1E3A8A' }
+        fgColor: {
+          argb:
+            col >= 16 && col <= 21 || col === 23
+              ? 'FFFECACA'
+              : col >= 10 && col <= 15
+              ? 'FF1D4ED8'
+              : col >= 4 && col <= 9
+              ? 'FFFEF08A'
+              : 'FF0F294A'
+        }
       };
       c.alignment = { horizontal: 'center', wrapText: true };
+      c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
     });
 
+    const dataStartRow = 5;
     calculatedRows.forEach((r, idx) => {
-      const rowNum = idx + 2;
+      const rowNum = dataStartRow + idx;
       const excelRow = wsCon.addRow([
-        r.slNo, r.label, r.daRate, r.claimDays, r.monthDays, r.payRate,
-        r.duePay, r.dueDa, r.dueHra, r.dueOther, r.dueMed, { formula: `=SUM(G${rowNum}:K${rowNum})` },
-        r.drawnPay, r.drawnDa, r.drawnHra, r.drawnOther, r.drawnMed, { formula: `=SUM(M${rowNum}:Q${rowNum})` },
+        r.slNo, r.label, `${r.daRate}%`,
+        r.duePay, r.dueDa, r.dueHra, r.dueOther, r.dueMed, { formula: `=SUM(D${rowNum}:H${rowNum})` },
+        r.drawnPay, r.drawnDa, r.drawnHra, r.drawnOther, r.drawnMed, { formula: `=SUM(J${rowNum}:N${rowNum})` },
+        { formula: `=D${rowNum}-J${rowNum}` },
+        { formula: `=E${rowNum}-K${rowNum}` },
+        { formula: `=F${rowNum}-L${rowNum}` },
         { formula: `=G${rowNum}-M${rowNum}` },
         { formula: `=H${rowNum}-N${rowNum}` },
         { formula: `=I${rowNum}-O${rowNum}` },
-        { formula: `=J${rowNum}-P${rowNum}` },
-        { formula: `=K${rowNum}-Q${rowNum}` },
-        { formula: `=L${rowNum}-R${rowNum}` },
-        { formula: `=ROUND(MAX(0,(S${rowNum}+T${rowNum})*${cpsPct}),0)` },
-        { formula: `=X${rowNum}-Y${rowNum}` }
+        { formula: `=ROUND(MAX(0,(P${rowNum}+Q${rowNum})*${cpsPct}),0)` },
+        { formula: `=U${rowNum}-V${rowNum}` }
       ]);
-      for (let c = 19; c <= 26; c++) {
-        excelRow.getCell(c).font = { bold: c === 24 || c === 26, color: { argb: 'FFDC2626' }, size: 9 };
-      }
-      for (let c = 6; c <= 26; c++) {
-        excelRow.getCell(c).numFmt = '#,##0';
-      }
+      excelRow.eachCell((c, col) => {
+        c.border = { top: { style: 'thin', color: { argb: 'FFCBD5E1' } }, left: { style: 'thin', color: { argb: 'FFCBD5E1' } }, bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } }, right: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
+        if (col <= 3) c.alignment = { horizontal: 'center' };
+        if (col >= 4) {
+          c.numFmt = zeroBlankNumFmt;
+          c.alignment = { horizontal: 'right' };
+        }
+        if ((col >= 16 && col <= 21) || col === 23) {
+          c.font = { bold: col === 21 || col === 23, color: { argb: 'FFDC2626' }, size: 9 };
+        }
+      });
     });
 
-    const lastRow = calculatedRows.length + 1;
+    const lastRow = dataStartRow + calculatedRows.length - 1;
     const totRow = wsCon.addRow([
-      '', 'GRAND TOTAL', '', '', '', '',
-      { formula: `=SUM(G2:G${lastRow})` },
-      { formula: `=SUM(H2:H${lastRow})` },
-      { formula: `=SUM(I2:I${lastRow})` },
-      { formula: `=SUM(J2:J${lastRow})` },
-      { formula: `=SUM(K2:K${lastRow})` },
-      { formula: `=SUM(L2:L${lastRow})` },
-      { formula: `=SUM(M2:M${lastRow})` },
-      { formula: `=SUM(N2:N${lastRow})` },
-      { formula: `=SUM(O2:O${lastRow})` },
-      { formula: `=SUM(P2:P${lastRow})` },
-      { formula: `=SUM(Q2:Q${lastRow})` },
-      { formula: `=SUM(R2:R${lastRow})` },
-      { formula: `=SUM(S2:S${lastRow})` },
-      { formula: `=SUM(T2:T${lastRow})` },
-      { formula: `=SUM(U2:U${lastRow})` },
-      { formula: `=SUM(V2:V${lastRow})` },
-      { formula: `=SUM(W2:W${lastRow})` },
-      { formula: `=SUM(X2:X${lastRow})` },
-      { formula: `=SUM(Y2:Y${lastRow})` },
-      { formula: `=SUM(Z2:Z${lastRow})` }
+      '', 'Total', '',
+      { formula: `=SUM(D${dataStartRow}:D${lastRow})` },
+      { formula: `=SUM(E${dataStartRow}:E${lastRow})` },
+      { formula: `=SUM(F${dataStartRow}:F${lastRow})` },
+      { formula: `=SUM(G${dataStartRow}:G${lastRow})` },
+      { formula: `=SUM(H${dataStartRow}:H${lastRow})` },
+      { formula: `=SUM(I${dataStartRow}:I${lastRow})` },
+      { formula: `=SUM(J${dataStartRow}:J${lastRow})` },
+      { formula: `=SUM(K${dataStartRow}:K${lastRow})` },
+      { formula: `=SUM(L${dataStartRow}:L${lastRow})` },
+      { formula: `=SUM(M${dataStartRow}:M${lastRow})` },
+      { formula: `=SUM(N${dataStartRow}:N${lastRow})` },
+      { formula: `=SUM(O${dataStartRow}:O${lastRow})` },
+      { formula: `=SUM(P${dataStartRow}:P${lastRow})` },
+      { formula: `=SUM(Q${dataStartRow}:Q${lastRow})` },
+      { formula: `=SUM(R${dataStartRow}:R${lastRow})` },
+      { formula: `=SUM(S${dataStartRow}:S${lastRow})` },
+      { formula: `=SUM(T${dataStartRow}:T${lastRow})` },
+      { formula: `=SUM(U${dataStartRow}:U${lastRow})` },
+      { formula: `=SUM(V${dataStartRow}:V${lastRow})` },
+      { formula: `=SUM(W${dataStartRow}:W${lastRow})` }
     ]);
     totRow.eachCell((c, col) => {
-      c.font = { bold: true, color: { argb: col >= 19 ? 'FFDC2626' : 'FF0F172A' } };
-      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF08A' } };
-      if (col >= 7) c.numFmt = '#,##0';
+      c.font = { bold: true, color: { argb: (col >= 16 && col <= 21) || col === 23 ? 'FFDC2626' : 'FF0F172A' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: col === 23 ? 'FFFEE2E2' : 'FFDCFCE7' } };
+      c.border = { top: { style: 'medium' }, left: { style: 'thin' }, bottom: { style: 'medium' }, right: { style: 'thin' } };
+      if (col >= 4) c.numFmt = zeroBlankNumFmt;
     });
-    wsCon.columns.forEach((col, i) => { col.width = i === 1 ? 10 : i === 0 ? 7 : 11; });
+    wsCon.columns.forEach((col, i) => { col.width = i === 1 ? 10 : i === 0 ? 7 : 10.5; });
 
     // 3-7. Individual Allowance Worksheets
     const allowanceConfigs = [
@@ -537,22 +742,22 @@ export default function IdaArrearClaimView({ employees = [] }) {
         const rn = idx + 2;
         const row = ws.addRow([r.slNo, r.label, r[cfg.dueKey], r[cfg.drawnKey], { formula: `=C${rn}-D${rn}` }]);
         row.getCell(5).font = { bold: true, color: { argb: 'FFDC2626' } };
-        row.getCell(3).numFmt = '#,##0';
-        row.getCell(4).numFmt = '#,##0';
-        row.getCell(5).numFmt = '#,##0';
+        row.getCell(3).numFmt = zeroBlankNumFmt;
+        row.getCell(4).numFmt = zeroBlankNumFmt;
+        row.getCell(5).numFmt = zeroBlankNumFmt;
       });
       const endR = calculatedRows.length + 1;
       const sumR = ws.addRow([
         '',
-        'GRAND TOTAL',
+        'Total',
         { formula: `=SUM(C2:C${endR})` },
         { formula: `=SUM(D2:D${endR})` },
         { formula: `=SUM(E2:E${endR})` }
       ]);
       sumR.eachCell((c, col) => {
         c.font = { bold: true, color: { argb: col === 5 ? 'FFDC2626' : 'FF0F172A' } };
-        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF08A' } };
-        if (col >= 3) c.numFmt = '#,##0';
+        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
+        if (col >= 3) c.numFmt = zeroBlankNumFmt;
       });
       ws.columns = [{ width: 10 }, { width: 14 }, { width: 20 }, { width: 20 }, { width: 24 }];
     });
@@ -592,8 +797,11 @@ export default function IdaArrearClaimView({ employees = [] }) {
           <button type="button" onClick={handleResetAll} style={{ backgroundColor: '#ffffff', color: '#1e3a8a', border: 'none', borderRadius: '7px', padding: '0.45rem 0.85rem', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
             <RotateCcw size={14} /> Reset Defaults
           </button>
+          <button type="button" onClick={handleDownloadPdf} style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.45rem 0.9rem', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <FileText size={15} /> Download PDF (A4 Landscape)
+          </button>
           <button type="button" onClick={handleDownloadExcel} style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.45rem 0.9rem', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-            <Download size={15} /> Download Multi-Sheet Excel
+            <Download size={15} /> Download Excel
           </button>
           <button type="button" onClick={() => window.print()} style={{ backgroundColor: '#4338ca', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.45rem 0.9rem', fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
             <Printer size={15} /> Print (A4 Landscape)
@@ -1116,64 +1324,100 @@ export default function IdaArrearClaimView({ employees = [] }) {
             </div>
           </div>
 
-          {/* Month-wise Arrear Calculation Table */}
-          <div style={{ backgroundColor: '#ffffff', border: '2px solid #1e3a8a', borderRadius: '10px', overflow: 'hidden' }}>
-            <div style={{ backgroundColor: '#0f294a', color: '#ffffff', padding: '0.55rem 0.9rem', fontWeight: 900, fontSize: '0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>MONTH-WISE ARREAR CALCULATION (PAY, DA, HRA, OTHER &amp; MEDICAL ALLOWANCE)</span>
-              <span style={{ fontSize: '0.76rem' }}>{calculatedRows.length} Months</span>
+          {/* Month-wise Arrear Calculation Report (Excel-Style, Clean, Full Width) */}
+          <div style={{ backgroundColor: '#ffffff', border: '2px solid #14532d', borderRadius: '6px', overflow: 'hidden' }}>
+            <div style={{ padding: '0.65rem 1rem', textAlign: 'center', borderBottom: '2px solid #14532d', backgroundColor: '#ffffff' }}>
+              <div style={{ fontWeight: 900, fontSize: '1.15rem', color: '#0f172a', letterSpacing: '0.4px' }}>
+                GOVERNMENT HOSPITAL, VIRUDHACHALAM
+              </div>
+              <div style={{ borderTop: '1.5px solid #14532d', margin: '0.35rem -1rem 0.4rem' }} />
+              <div style={{ fontWeight: 900, fontSize: '1rem', color: '#0f172a' }}>
+                MONTH-WISE ARREAR CALCULATION
+              </div>
+              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginTop: '2px' }}>
+                (PAY, DA, HRA, OTHER &amp; MEDICAL ALLOWANCE)
+              </div>
+              <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
+                Employee : <strong>{empDetails.name} ({empDetails.employeeNo})</strong> &nbsp;|&nbsp; Designation : <strong>{empDetails.designation}</strong> &nbsp;|&nbsp; CPS : <strong>{empDetails.cpsRate}%</strong>
+              </div>
+              <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
+                Claim Period : <strong>{isoToDdmmyyyy(empDetails.claimFrom)} to {isoToDdmmyyyy(empDetails.claimTo)} ({calculatedRows.length} Months)</strong>
+              </div>
             </div>
-            <div style={{ overflowX: 'auto', maxHeight: '460px', overflowY: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.72rem', minWidth: '1400px' }}>
-                <thead style={{ position: 'sticky', top: 0, zIndex: 4 }}>
-                  <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff', textAlign: 'center' }}>
-                    <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>Sl.</th>
-                    <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>Month</th>
-                    <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>DA %</th>
-                    <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>Days</th>
-                    <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6' }}>Pay Rate</th>
-                    <th colSpan={6} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#fef08a', color: '#0f172a' }}>DUE (Entitlement)</th>
-                    <th colSpan={6} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#2563eb' }}>DRAWN (Already Received)</th>
-                    <th colSpan={6} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#fecaca', color: '#991b1b' }}>DIFFERENCE / ARREAR</th>
-                    <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#ffffff', color: '#0f172a' }}>CPS Ded.</th>
-                    <th rowSpan={2} style={{ padding: '4px', border: '1px solid #3b82f6', backgroundColor: '#fecaca', color: '#991b1b' }}>NET Arrear</th>
+
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#0f294a', color: '#ffffff', textAlign: 'center' }}>
+                    <th rowSpan={2} style={{ padding: '6px 5px', border: '1px solid #475569' }}>Sl.<br />No.</th>
+                    <th rowSpan={2} style={{ padding: '6px 6px', border: '1px solid #475569' }}>Month</th>
+                    <th rowSpan={2} style={{ padding: '6px 5px', border: '1px solid #475569' }}>DA %</th>
+                    <th colSpan={6} style={{ padding: '5px', border: '1px solid #475569', backgroundColor: '#fde047', color: '#0f172a', fontWeight: 900 }}>DUE (Entitlement)</th>
+                    <th colSpan={6} style={{ padding: '5px', border: '1px solid #475569', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 900 }}>DRAWN (Already Received)</th>
+                    <th colSpan={6} style={{ padding: '5px', border: '1px solid #475569', backgroundColor: '#fecaca', color: '#0f172a', fontWeight: 900 }}>DIFFERENCE / ARREAR</th>
+                    <th rowSpan={2} style={{ padding: '6px 5px', border: '1px solid #475569', backgroundColor: '#0f294a', color: '#ffffff' }}>CPS<br />Ded.</th>
+                    <th rowSpan={2} style={{ padding: '6px 5px', border: '1px solid #475569', backgroundColor: '#fecaca', color: '#991b1b', fontWeight: 900 }}>NET<br />Arrear</th>
                   </tr>
-                  <tr style={{ backgroundColor: '#eff6ff', color: '#0f172a', textAlign: 'center', fontWeight: 900 }}>
+                  <tr style={{ backgroundColor: '#f8fafc', color: '#0f172a', textAlign: 'center', fontWeight: 800 }}>
                     {['Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total', 'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total', 'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total'].map((h, i) => (
-                      <th key={i} style={{ padding: '3px 4px', border: '1px solid #cbd5e1', color: i >= 12 ? '#dc2626' : '#0f172a' }}>{h}</th>
+                      <th key={i} style={{ padding: '4px 5px', border: '1px solid #94a3b8', color: i >= 12 ? '#dc2626' : '#0f172a' }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {calculatedRows.map((r, idx) => (
                     <tr key={r.label} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', textAlign: 'right' }}>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{r.slNo}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, whiteSpace: 'nowrap' }}>{r.label}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', textAlign: 'center' }}>{r.daRate}%</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', textAlign: 'center' }}>{r.claimDays}/{r.monthDays}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', fontWeight: 700 }}>{formatInr(r.payRate)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.duePay)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.dueDa)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.dueHra)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.dueOther)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.dueMed)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', fontWeight: 900 }}>{formatInr(r.dueTotal)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnPay)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnDa)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnHra)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnOther)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0' }}>{formatInr(r.drawnMed)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', fontWeight: 900 }}>{formatInr(r.drawnTotal)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffPay)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffDa)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffHra)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffOther)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 800 }}>{formatInr(r.diffMed)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 900 }}>{formatInr(r.diffTotal)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', fontWeight: 800 }}>{formatInr(r.cpsDed)}</td>
-                      <td style={{ padding: '3px 5px', border: '1px solid #e2e8f0', color: '#dc2626', fontWeight: 900 }}>{formatInr(r.netArrear)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 800 }}>{r.slNo}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: 800, whiteSpace: 'nowrap' }}>{r.label}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{r.daRate}%</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>{formatReportAmount(r.duePay)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>{formatReportAmount(r.dueDa)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>{formatReportAmount(r.dueHra)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>{formatReportAmount(r.dueOther)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>{formatReportAmount(r.dueMed)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', fontWeight: 900 }}>{formatReportAmount(r.dueTotal)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>{formatReportAmount(r.drawnPay)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>{formatReportAmount(r.drawnDa)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>{formatReportAmount(r.drawnHra)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>{formatReportAmount(r.drawnOther)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>{formatReportAmount(r.drawnMed)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', fontWeight: 900 }}>{formatReportAmount(r.drawnTotal)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', color: '#dc2626', fontWeight: 800 }}>{formatReportAmount(r.diffPay)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', color: '#dc2626', fontWeight: 800 }}>{formatReportAmount(r.diffDa)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', color: '#dc2626', fontWeight: 800 }}>{formatReportAmount(r.diffHra)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', color: '#dc2626', fontWeight: 800 }}>{formatReportAmount(r.diffOther)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', color: '#dc2626', fontWeight: 800 }}>{formatReportAmount(r.diffMed)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', color: '#dc2626', fontWeight: 900 }}>{formatReportAmount(r.diffTotal)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', fontWeight: 800 }}>{formatReportAmount(r.cpsDed)}</td>
+                      <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', color: '#dc2626', fontWeight: 900, backgroundColor: '#fff1f2' }}>{formatReportAmount(r.netArrear)}</td>
                     </tr>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr style={{ backgroundColor: '#dcfce7', fontWeight: 900, textAlign: 'right' }}>
+                    <td colSpan={3} style={{ padding: '6px 8px', border: '1.5px solid #14532d', textAlign: 'center', fontSize: '0.84rem' }}>Total</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d' }}>{formatReportAmount(summary.duePay)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d' }}>{formatReportAmount(summary.dueDa)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d' }}>{formatReportAmount(summary.dueHra)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d' }}>{formatReportAmount(summary.dueOther)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d' }}>{formatReportAmount(summary.dueMed)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d' }}>{formatReportAmount(summary.dueTotal)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d' }}>{formatReportAmount(summary.drawnPay)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d' }}>{formatReportAmount(summary.drawnDa)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d' }}>{formatReportAmount(summary.drawnHra)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d' }}>{formatReportAmount(summary.drawnOther)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d' }}>{formatReportAmount(summary.drawnMed)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d' }}>{formatReportAmount(summary.drawnTotal)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d', color: '#dc2626' }}>{formatReportAmount(summary.diffPay)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d', color: '#dc2626' }}>{formatReportAmount(summary.diffDa)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d', color: '#dc2626' }}>{formatReportAmount(summary.diffHra)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d', color: '#dc2626' }}>{formatReportAmount(summary.diffOther)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d', color: '#dc2626' }}>{formatReportAmount(summary.diffMed)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d', color: '#dc2626' }}>{formatReportAmount(summary.diffTotal)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d' }}>{formatReportAmount(summary.cpsDed)}</td>
+                    <td style={{ padding: '6px 6px', border: '1.5px solid #14532d', color: '#dc2626', backgroundColor: '#fee2e2', fontSize: '0.86rem' }}>{formatReportAmount(summary.netArrear)}</td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </div>
