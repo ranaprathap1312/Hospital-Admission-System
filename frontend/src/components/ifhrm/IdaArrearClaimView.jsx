@@ -12,7 +12,11 @@ import {
   IndianRupee,
   Table2,
   ChevronRight,
-  ChevronLeft
+  ChevronLeft,
+  Save,
+  Pencil,
+  Calendar,
+  CheckCircle2
 } from 'lucide-react';
 import {
   DEFAULT_HRA_SLABS_2000,
@@ -37,6 +41,110 @@ const DEFAULT_INPUT_DATA_ROWS = [
   { id: 3, effectDate: '2019-04-01', duePay: 41100, dueOa: 400, dueMa: 800, drawnPay: 32000, drawnOa: 300, drawnMa: 600 },
   { id: 4, effectDate: '2022-04-01', duePay: 45000, dueOa: 500, dueMa: 1000, drawnPay: 35400, drawnOa: 400, drawnMa: 800 }
 ];
+
+function isoToDdmmyyyy(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+  const [y, m, d] = iso.split('-');
+  return `${d}-${m}-${y}`;
+}
+
+function ddmmyyyyToIso(str) {
+  const m = String(str || '').trim().match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+  if (!m) return null;
+  const [, dd, mm, yyyy] = m;
+  const dNum = Number(dd);
+  const mNum = Number(mm);
+  const yNum = Number(yyyy);
+  if (mNum < 1 || mNum > 12 || dNum < 1 || dNum > 31 || yNum < 1900 || yNum > 2100) return null;
+  const dt = new Date(Date.UTC(yNum, mNum - 1, dNum));
+  if (dt.getUTCFullYear() !== yNum || dt.getUTCMonth() !== mNum - 1 || dt.getUTCDate() !== dNum) return null;
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function DdmmyyyyDateInput({ value, onChange, style = {} }) {
+  const [text, setText] = useState(() => isoToDdmmyyyy(value));
+  const pickerRef = React.useRef(null);
+
+  React.useEffect(() => {
+    setText(isoToDdmmyyyy(value));
+  }, [value]);
+
+  const handleTextChange = (e) => {
+    const val = e.target.value;
+    setText(val);
+    const iso = ddmmyyyyToIso(val);
+    if (iso) {
+      onChange(iso);
+    }
+  };
+
+  const handleBlur = () => {
+    const iso = ddmmyyyyToIso(text);
+    if (iso) {
+      setText(isoToDdmmyyyy(iso));
+      onChange(iso);
+    } else {
+      setText(isoToDdmmyyyy(value));
+    }
+  };
+
+  return (
+    <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', width: '100%', ...style }}>
+      <input
+        type="text"
+        value={text}
+        onChange={handleTextChange}
+        onBlur={handleBlur}
+        placeholder="DD-MM-YYYY"
+        maxLength={10}
+        style={{
+          width: '100%',
+          padding: '0.38rem 1.8rem 0.38rem 0.5rem',
+          borderRadius: '6px',
+          border: '1px solid #cbd5e1',
+          fontWeight: 700,
+          fontSize: '0.8rem',
+          backgroundColor: '#ffffff',
+          color: '#0f172a'
+        }}
+      />
+      <button
+        type="button"
+        onClick={() => {
+          if (pickerRef.current?.showPicker) {
+            pickerRef.current.showPicker();
+          } else {
+            pickerRef.current?.click();
+          }
+        }}
+        title="Pick Date"
+        style={{
+          position: 'absolute',
+          right: '4px',
+          background: 'none',
+          border: 'none',
+          color: '#475569',
+          cursor: 'pointer',
+          padding: '2px',
+          display: 'flex',
+          alignItems: 'center'
+        }}
+      >
+        <Calendar size={14} />
+      </button>
+      <input
+        ref={pickerRef}
+        type="date"
+        value={value || ''}
+        onChange={(e) => {
+          if (e.target.value) onChange(e.target.value);
+        }}
+        tabIndex={-1}
+        style={{ position: 'absolute', opacity: 0, width: 0, height: 0, pointerEvents: 'none' }}
+      />
+    </div>
+  );
+}
 
 function formatInr(n) {
   return Number(n || 0).toLocaleString('en-IN');
@@ -122,6 +230,8 @@ export default function IdaArrearClaimView({ employees = [] }) {
   });
 
   const [inputDataRows, setInputDataRows] = useState(DEFAULT_INPUT_DATA_ROWS);
+  const [editingDrawnHraId, setEditingDrawnHraId] = useState(null);
+  const [saveMessage, setSaveMessage] = useState('');
 
   const [calcOptions, setCalcOptions] = useState({
     pay: true,
@@ -134,6 +244,17 @@ export default function IdaArrearClaimView({ employees = [] }) {
   const handleSelectMasterEmployee = (empId) => {
     const found = employees.find((e) => String(e.id) === String(empId));
     if (!found) return;
+    setSaveMessage('');
+    try {
+      const savedRaw = localStorage.getItem(`ghvdm_ifhrm_arrear_saved_${found.employeeNo}`);
+      if (savedRaw) {
+        const saved = JSON.parse(savedRaw);
+        if (saved?.empDetails) setEmpDetails(saved.empDetails);
+        if (Array.isArray(saved?.inputDataRows)) setInputDataRows(saved.inputDataRows);
+        if (saved?.calcOptions) setCalcOptions(saved.calcOptions);
+        return;
+      }
+    } catch {}
     setEmpDetails((p) => ({
       ...p,
       name: found.name || p.name,
@@ -142,6 +263,21 @@ export default function IdaArrearClaimView({ employees = [] }) {
       payScale: found.payScale || p.payScale,
       department: found.office || found.department || p.department
     }));
+  };
+
+  const handleSaveArrearInputs = () => {
+    try {
+      const payload = {
+        empDetails,
+        inputDataRows,
+        calcOptions,
+        savedAt: new Date().toISOString()
+      };
+      localStorage.setItem(`ghvdm_ifhrm_arrear_saved_${empDetails.employeeNo || 'default'}`, JSON.stringify(payload));
+      setSaveMessage(`Saved successfully for ${empDetails.name} (${empDetails.employeeNo})!`);
+    } catch {
+      setSaveMessage('Saved in current session.');
+    }
   };
 
   // Step 4: Month-wise calculation using HRA Table Input, DA Table Input, and Pay Input
@@ -167,7 +303,10 @@ export default function IdaArrearClaimView({ employees = [] }) {
       const drawnPayRate = activeRow ? Number(activeRow.drawnPay) || 0 : 0;
       const drawnPay = calcOptions.pay && activeRow ? Math.round(drawnPayRate * ratio) : 0;
       const drawnDa = calcOptions.da && activeRow ? Math.round(drawnPay * (daRate / 100)) : 0;
-      const drawnHraSlab = lookupHraAmount(drawnPay, m.midIso, hraSlabs2000, hraSlabs2016);
+      const hasCustomDrawnHra = activeRow && activeRow.drawnHraOverride !== undefined && activeRow.drawnHraOverride !== null && activeRow.drawnHraOverride !== '';
+      const drawnHraSlab = hasCustomDrawnHra
+        ? Number(activeRow.drawnHraOverride) || 0
+        : lookupHraAmount(drawnPay, m.midIso, hraSlabs2000, hraSlabs2016);
       const drawnHra = calcOptions.hra && activeRow ? Math.round(drawnHraSlab * ratio) : 0;
       const drawnOther = calcOptions.other && activeRow ? Math.round((Number(activeRow.drawnOa) || 0) * ratio) : 0;
       const drawnMed = calcOptions.medical && activeRow ? Math.round((Number(activeRow.drawnMa) || 0) * ratio) : 0;
@@ -254,7 +393,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
     const wsSum = wb.addWorksheet('Summary', {
       pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1 }
     });
-    wsSum.addRow([`IDA ARREAR CLAIM – GRAND SUMMARY (${empDetails.claimFrom} to ${empDetails.claimTo})`]).font = { bold: true, size: 14, color: { argb: 'FF1E3A8A' } };
+    wsSum.addRow([`IDA ARREAR CLAIM – GRAND SUMMARY (${isoToDdmmyyyy(empDetails.claimFrom)} to ${isoToDdmmyyyy(empDetails.claimTo)})`]).font = { bold: true, size: 14, color: { argb: 'FF1E3A8A' } };
     wsSum.addRow([`Employee: ${empDetails.name}`, `Designation: ${empDetails.designation}`, `Employee No: ${empDetails.employeeNo}`, `Department: ${empDetails.department}`]).font = { bold: true, size: 10 };
     wsSum.addRow([]);
     const sumHeader = wsSum.addRow(['Sl. No.', 'Particulars', 'Due Amount (₹)', 'Drawn Amount (₹)', 'Arrear / Difference (₹)']);
@@ -511,7 +650,9 @@ export default function IdaArrearClaimView({ employees = [] }) {
               <span>Test Pay (₹):</span>
               <input type="number" value={hraTestPay} onChange={(e) => setHraTestPay(e.target.value)} style={{ width: '90px', padding: '3px 6px', borderRadius: '5px', border: '1px solid #93c5fd', fontWeight: 800 }} />
               <span>Date:</span>
-              <input type="date" value={hraTestDate} onChange={(e) => setHraTestDate(e.target.value)} style={{ padding: '3px 6px', borderRadius: '5px', border: '1px solid #93c5fd', fontWeight: 700 }} />
+              <div style={{ width: '138px' }}>
+                <DdmmyyyyDateInput value={hraTestDate} onChange={(iso) => setHraTestDate(iso)} />
+              </div>
               <span style={{ color: '#15803d', fontWeight: 900 }}>HRA = ₹ {formatInr(testedHra)}</span>
             </div>
           </div>
@@ -680,18 +821,31 @@ export default function IdaArrearClaimView({ employees = [] }) {
                 ['Employee No.', 'employeeNo', 'text'],
                 ['Pay Scale', 'payScale', 'text'],
                 ['Department / Office', 'department', 'text'],
-                ['Claim From', 'claimFrom', 'date'],
-                ['Claim To', 'claimTo', 'date'],
+                ['Claim From (DD-MM-YYYY)', 'claimFrom', 'ddmmyyyy'],
+                ['Claim To (DD-MM-YYYY)', 'claimTo', 'ddmmyyyy'],
                 ['CPS %', 'cpsRate', 'number']
               ].map(([lbl, k, type]) => (
                 <div key={k}>
                   <label style={{ fontWeight: 800, display: 'block', marginBottom: '2px' }}>{lbl}</label>
-                  <input
-                    type={type}
-                    value={empDetails[k]}
-                    onChange={(e) => setEmpDetails((p) => ({ ...p, [k]: e.target.value }))}
-                    style={{ width: '100%', padding: '0.38rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 700 }}
-                  />
+                  {type === 'ddmmyyyy' ? (
+                    <DdmmyyyyDateInput
+                      value={empDetails[k]}
+                      onChange={(iso) => {
+                        setSaveMessage('');
+                        setEmpDetails((p) => ({ ...p, [k]: iso }));
+                      }}
+                    />
+                  ) : (
+                    <input
+                      type={type}
+                      value={empDetails[k]}
+                      onChange={(e) => {
+                        setSaveMessage('');
+                        setEmpDetails((p) => ({ ...p, [k]: e.target.value }));
+                      }}
+                      style={{ width: '100%', padding: '0.38rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 700 }}
+                    />
+                  )}
                 </div>
               ))}
             </div>
@@ -752,16 +906,17 @@ export default function IdaArrearClaimView({ employees = [] }) {
                     const dueHraAuto = lookupHraAmount(row.duePay, midIso, hraSlabs2000, hraSlabs2016);
                     const dueDaAuto = Math.round((Number(row.duePay) || 0) * (daRate / 100));
                     const drawnHraAuto = lookupHraAmount(row.drawnPay, midIso, hraSlabs2000, hraSlabs2016);
+                    const hasCustomDrawnHra = row.drawnHraOverride !== undefined && row.drawnHraOverride !== null && row.drawnHraOverride !== '';
+                    const drawnHraDisplay = hasCustomDrawnHra ? Number(row.drawnHraOverride) || 0 : drawnHraAuto;
+                    const isEditingHra = editingDrawnHraId === row.id;
                     const drawnDaAuto = Math.round((Number(row.drawnPay) || 0) * (daRate / 100));
 
                     return (
                       <tr key={row.id} style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: '#ffffff' }}>
-                        <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                          <input
-                            type="date"
+                        <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', minWidth: '132px' }}>
+                          <DdmmyyyyDateInput
                             value={row.effectDate}
-                            onChange={(e) => setInputDataRows((p) => p.map((x) => (x.id === row.id ? { ...x, effectDate: e.target.value } : x)))}
-                            style={{ padding: '3px 5px', borderRadius: '4px', border: '1px solid #94a3b8', fontWeight: 700 }}
+                            onChange={(iso) => setInputDataRows((p) => p.map((x) => (x.id === row.id ? { ...x, effectDate: iso } : x)))}
                           />
                         </td>
                         <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
@@ -789,7 +944,65 @@ export default function IdaArrearClaimView({ employees = [] }) {
                           <input type="number" value={row.drawnMa} onChange={(e) => setInputDataRows((p) => p.map((x) => (x.id === row.id ? { ...x, drawnMa: e.target.value } : x)))} style={{ width: '64px', padding: '3px 5px', borderRadius: '4px', border: '1px solid #94a3b8', textAlign: 'right' }} />
                         </td>
                         <td style={{ padding: '4px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#f0fdf4', fontWeight: 800, color: '#166534' }}>
-                          {formatInr(drawnHraAuto)}
+                          {isEditingHra ? (
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                              <input
+                                type="number"
+                                value={hasCustomDrawnHra ? row.drawnHraOverride : drawnHraAuto}
+                                onChange={(e) =>
+                                  setInputDataRows((p) =>
+                                    p.map((x) => (x.id === row.id ? { ...x, drawnHraOverride: e.target.value } : x))
+                                  )
+                                }
+                                style={{ width: '72px', padding: '2px 5px', borderRadius: '4px', border: '1.5px solid #16a34a', textAlign: 'right', fontWeight: 800 }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setEditingDrawnHraId(null)}
+                                style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '4px', padding: '2px 6px', fontSize: '0.7rem', fontWeight: 800, cursor: 'pointer' }}
+                              >
+                                Done
+                              </button>
+                              {hasCustomDrawnHra && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setInputDataRows((p) =>
+                                      p.map((x) => (x.id === row.id ? { ...x, drawnHraOverride: '' } : x))
+                                    );
+                                    setEditingDrawnHraId(null);
+                                  }}
+                                  title="Reset to Auto-Calculated HRA"
+                                  style={{ backgroundColor: '#e2e8f0', color: '#0f172a', border: 'none', borderRadius: '4px', padding: '2px 5px', fontSize: '0.68rem', fontWeight: 800, cursor: 'pointer' }}
+                                >
+                                  Auto
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                              <button
+                                type="button"
+                                onClick={() => setEditingDrawnHraId(row.id)}
+                                style={{
+                                  backgroundColor: '#ffffff',
+                                  color: '#dc2626',
+                                  border: '1px solid #fca5a5',
+                                  borderRadius: '4px',
+                                  padding: '1px 6px',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '3px'
+                                }}
+                              >
+                                <Pencil size={11} /> Edit
+                              </button>
+                              <span>{formatInr(drawnHraDisplay)}</span>
+                            </div>
+                          )}
                         </td>
                         <td style={{ padding: '4px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#f0fdf4', fontWeight: 800, color: '#166534' }}>
                           {formatInr(drawnDaAuto)} <span style={{ fontSize: '0.68rem', color: '#475569' }}>({daRate}%)</span>
@@ -807,9 +1020,19 @@ export default function IdaArrearClaimView({ employees = [] }) {
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+          {saveMessage && (
+            <div style={{ padding: '0.55rem 0.9rem', borderRadius: '8px', backgroundColor: '#dcfce7', border: '1px solid #86efac', color: '#166534', fontWeight: 800, fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <CheckCircle2 size={16} />
+              <span>{saveMessage}</span>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem' }}>
             <button type="button" onClick={() => setActiveStep('DA')} style={{ backgroundColor: '#f1f5f9', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
               <ChevronLeft size={16} /> Back: 2. DA TABLE INPUT
+            </button>
+            <button type="button" onClick={handleSaveArrearInputs} style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '9999px', padding: '0.55rem 1.8rem', fontWeight: 900, fontSize: '0.9rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 4px 10px rgba(29, 78, 216, 0.25)' }}>
+              <Save size={16} /> SAVE
             </button>
             <button type="button" onClick={() => setActiveStep('CALC')} style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.35rem', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
               <Calculator size={16} /> Calculate &amp; View 4. MONTH-WISE ARREAR CALCULATION <ChevronRight size={16} />
