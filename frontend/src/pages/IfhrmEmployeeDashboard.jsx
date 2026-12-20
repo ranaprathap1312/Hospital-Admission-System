@@ -339,6 +339,25 @@ export default function IfhrmEmployeeDashboard() {
               >
                 <Plus size={16} /> Add Single Employee
               </button>
+              <button
+                type="button"
+                onClick={() => setMasterEntryMode('LIST')}
+                style={{
+                  padding: '0.5rem 1.1rem',
+                  borderRadius: '8px',
+                  border: masterEntryMode === 'LIST' ? 'none' : '1.5px solid #93c5fd',
+                  backgroundColor: masterEntryMode === 'LIST' ? '#1d4ed8' : '#ffffff',
+                  color: masterEntryMode === 'LIST' ? '#ffffff' : '#1e3a8a',
+                  fontWeight: 900,
+                  fontSize: '0.84rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+              >
+                <Users size={16} /> Employee Master List ({employees.length})
+              </button>
             </div>
 
             {masterEntryMode === 'BULK' && (
@@ -394,51 +413,133 @@ export default function IfhrmEmployeeDashboard() {
               </form>
             )}
 
-            <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '1rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem', gap: '0.5rem' }}>
-                <div style={{ fontWeight: 900, color: '#0f172a' }}>Employee Master List ({employees.length})</div>
-                <div style={{ position: 'relative', width: '260px' }}>
-                  <Search size={14} style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
-                  <input value={empSearch} onChange={(e) => setEmpSearch(e.target.value)} placeholder="Search Employee..." style={{ width: '100%', padding: '0.35rem 0.5rem 0.35rem 1.75rem', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.8rem' }} />
+            {masterEntryMode === 'LIST' && (
+              <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', padding: '1rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <div style={{ fontWeight: 900, fontSize: '1rem', color: '#0f172a' }}>Employee Master List ({employees.length})</div>
+                  <div style={{ position: 'relative', width: '260px' }}>
+                    <Search size={14} style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+                    <input value={empSearch} onChange={(e) => setEmpSearch(e.target.value)} placeholder="Search Employee..." style={{ width: '100%', padding: '0.35rem 0.5rem 0.35rem 1.75rem', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.8rem' }} />
+                  </div>
+                </div>
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#ffffff', color: '#1d4ed8' }}>
+                        {[
+                          'Sl.No',
+                          'District',
+                          'Treasury',
+                          'Hod Code',
+                          'Hod Name',
+                          'DDO Code',
+                          'DDO Name',
+                          'Office',
+                          'Emp Number',
+                          'Emp Name',
+                          'Gender',
+                          'DOJ',
+                          'DOB',
+                          'DOR',
+                          'Employee category',
+                          'PF Type',
+                          'GBM ID',
+                          'PF Number',
+                          'Assignment Status',
+                          'Phone Number',
+                          'Email ID',
+                          'Post Type',
+                          'Post Name',
+                          'Pay Group',
+                          'Pay Scale',
+                          'Basic Pay',
+                          'Bank Account Number',
+                          'IFSC',
+                          'Bank Name',
+                          'Bank Branch Name',
+                          'Bank Category',
+                          'Action'
+                        ].map((col) => (
+                          <th
+                            key={col}
+                            style={{
+                              padding: '8px 6px',
+                              border: '1px solid #0f172a',
+                              backgroundColor: col === 'Emp Number' ? '#ffff00' : '#ffffff',
+                              color: '#1d4ed8',
+                              fontWeight: 800,
+                              height: '130px',
+                              verticalAlign: 'bottom',
+                              textAlign: 'center'
+                            }}
+                          >
+                            <div
+                              style={{
+                                writingMode: 'vertical-rl',
+                                transform: 'rotate(180deg)',
+                                margin: '0 auto',
+                                whiteSpace: 'nowrap'
+                              }}
+                            >
+                              {col}
+                            </div>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {employees
+                        .filter((e) =>
+                          !empSearch.trim() ||
+                          `${e.employeeNo} ${e.name} ${e.postName || e.designation || ''} ${e.office || e.department || ''} ${e.pfNumber || e.gpfNo || ''} ${e.bankAccountNo || ''}`
+                            .toLowerCase()
+                            .includes(empSearch.toLowerCase())
+                        )
+                        .map((emp, idx) => (
+                          <tr key={emp.id} style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', fontWeight: 800, border: '1px solid #cbd5e1' }}>{idx + 1}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.district || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.treasury || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.hodCode || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'left', border: '1px solid #cbd5e1' }}>{emp.hodName || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.ddoCode || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'left', border: '1px solid #cbd5e1' }}>{emp.ddoName || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'left', border: '1px solid #cbd5e1' }}>{emp.office || emp.department || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', fontWeight: 900, color: '#0f172a', backgroundColor: '#ffff00', border: '1px solid #cbd5e1' }}>{emp.employeeNo}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'left', fontWeight: 800, border: '1px solid #cbd5e1' }}>{emp.name}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.gender || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.doj || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.dob || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.dor || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.employeeCategory || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.pfType || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.gbmId || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.pfNumber || emp.gpfNo || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.assignmentStatus || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.phone || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'left', border: '1px solid #cbd5e1' }}>{emp.emailId || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.postType || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'left', border: '1px solid #cbd5e1' }}>{emp.postName || emp.designation || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.payGroup || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.payScale || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'right', border: '1px solid #cbd5e1' }}>{emp.basicPay || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', fontFamily: 'monospace', border: '1px solid #cbd5e1' }}>{emp.bankAccountNo || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', fontFamily: 'monospace', border: '1px solid #cbd5e1' }}>{emp.ifsc || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'left', border: '1px solid #cbd5e1' }}>{emp.bankName || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'left', border: '1px solid #cbd5e1' }}>{emp.branch || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{emp.bankCategory || '—'}</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+                              <button type="button" onClick={() => setEmployees((p) => p.filter((x) => x.id !== emp.id))} style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}>
+                                <Trash2 size={15} />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
-                  <thead>
-                    <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff', textAlign: 'left' }}>
-                      <th style={{ padding: '6px 8px' }}>Sl.</th>
-                      <th style={{ padding: '6px 8px' }}>Emp No</th>
-                      <th style={{ padding: '6px 8px' }}>Name</th>
-                      <th style={{ padding: '6px 8px' }}>Designation</th>
-                      <th style={{ padding: '6px 8px' }}>Department</th>
-                      <th style={{ padding: '6px 8px' }}>GPF / CPS No</th>
-                      <th style={{ padding: '6px 8px' }}>Bank Account</th>
-                      <th style={{ padding: '6px 8px' }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {employees
-                      .filter((e) => !empSearch.trim() || `${e.employeeNo} ${e.name} ${e.designation}`.toLowerCase().includes(empSearch.toLowerCase()))
-                      .map((emp, idx) => (
-                        <tr key={emp.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                          <td style={{ padding: '6px 8px', fontWeight: 800 }}>{idx + 1}</td>
-                          <td style={{ padding: '6px 8px', fontWeight: 900, color: '#1d4ed8' }}>{emp.employeeNo}</td>
-                          <td style={{ padding: '6px 8px', fontWeight: 800 }}>{emp.name}</td>
-                          <td style={{ padding: '6px 8px' }}>{emp.designation}</td>
-                          <td style={{ padding: '6px 8px' }}>{emp.department}</td>
-                          <td style={{ padding: '6px 8px' }}>{emp.gpfNo || '—'}</td>
-                          <td style={{ padding: '6px 8px' }}>{emp.bankAccountNo || '—'}</td>
-                          <td style={{ padding: '6px 8px' }}>
-                            <button type="button" onClick={() => setEmployees((p) => p.filter((x) => x.id !== emp.id))} style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}>
-                              <Trash2 size={15} />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            )}
           </div>
         )}
 
