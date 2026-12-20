@@ -758,6 +758,8 @@ export default function IdaArrearClaimView({ employees = [] }) {
     });
 
     const lastRow = dataStartRow + calculatedRows.length - 1;
+    const totalRowNumber = lastRow + 1;
+    wsCon.pageSetup.printArea = `A6:W${totalRowNumber}`;
     const totRow = wsCon.addRow([
       '', 'Total', '',
       { formula: `=SUM(D${dataStartRow}:D${lastRow})` },
