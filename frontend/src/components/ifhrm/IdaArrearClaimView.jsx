@@ -155,7 +155,6 @@ function formatInr(n) {
 
 function formatReportAmount(n) {
   const num = Number(n || 0);
-  if (num === 0) return '';
   return num.toLocaleString('en-IN');
 }
 
@@ -695,11 +694,11 @@ export default function IdaArrearClaimView({ employees = [] }) {
     doc.save(`Month_Wise_Arrear_Report_${empDetails.employeeNo || 'Employee'}.pdf`);
   };
 
-  // Multi-Sheet Print-Ready A4 Landscape Excel Export with Live Formulas & Zero Blank Format
+  // Multi-Sheet Print-Ready A4 Landscape Excel Export with Live Formulas & Explicit Zero Display
   const handleDownloadExcel = async () => {
     const wb = new ExcelJS.Workbook();
     const cpsPct = Math.max(0, Number(empDetails.cpsRate) || 0) / 100;
-    const zeroBlankNumFmt = '#,##0;-#,##0;""';
+    const zeroBlankNumFmt = '#,##0';
 
     // 1. Summary Sheet
     const wsSum = wb.addWorksheet('Summary', {
@@ -870,9 +869,9 @@ export default function IdaArrearClaimView({ employees = [] }) {
         { formula: `=SUM(F${rowNum})-SUM(L${rowNum})` },
         { formula: `=SUM(G${rowNum})-SUM(M${rowNum})` },
         { formula: `=SUM(H${rowNum})-SUM(N${rowNum})` },
-        { formula: `=SUM(I${rowNum})-SUM(O${rowNum})` },
+        { formula: `=SUM(P${rowNum}:T${rowNum})` },
         { formula: `=ROUND(MAX(0,(SUM(P${rowNum})+SUM(Q${rowNum}))*${cpsPct}),0)` },
-        { formula: `=SUM(U${rowNum})-SUM(V${rowNum})` }
+        { formula: `=U${rowNum}-V${rowNum}` }
       ]);
       excelRow.height = 24;
       excelRow.eachCell((c, col) => {
