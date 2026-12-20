@@ -697,10 +697,24 @@ export default function IdaArrearClaimView({ employees = [] }) {
         const isDue = col >= 4 && col <= 9;
         const isDrawn = col >= 10 && col <= 15;
         const isDiff = (col >= 16 && col <= 21) || col === 23;
+        const isBaseOrCps = col <= 3 || col === 22;
+        const isNet = col === 23;
         c.font = {
           bold: true,
           size: 12,
-          color: { argb: rIdx === 1 && isDiff ? 'FFDC2626' : rIdx === 0 && (isDue || isDiff) ? 'FF0F172A' : rIdx === 1 ? 'FF0F172A' : 'FFFFFFFF' }
+          color: {
+            argb: isBaseOrCps
+              ? 'FFFFFFFF'
+              : isNet
+              ? 'FF991B1B'
+              : rIdx === 1 && isDiff
+              ? 'FFDC2626'
+              : rIdx === 0 && (isDue || isDiff)
+              ? 'FF0F172A'
+              : rIdx === 1
+              ? 'FF0F172A'
+              : 'FFFFFFFF'
+          }
         };
         c.fill = {
           type: 'pattern',
