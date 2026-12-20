@@ -393,46 +393,49 @@ export default function IdaArrearClaimView({ employees = [] }) {
     setCalcOptions({ pay: true, da: true, hra: true, other: true, medical: true });
   };
 
-  // A4 Landscape PDF Export with repeating header, table headings, blanked zeros, and Page X of N
+  // A4 Landscape PDF Export: fits all 23 columns across full printable width with auto-scaled bold font,
+  // repeating header/column headings on every page, blanked zeros, and Page X of N
   const handleDownloadPdf = () => {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-    const pageWidth = doc.internal.pageSize.getWidth();
-    const pageHeight = doc.internal.pageSize.getHeight();
+    const pageWidth = doc.internal.pageSize.getWidth(); // 297mm
+    const pageHeight = doc.internal.pageSize.getHeight(); // 210mm
+    const marginX = 4;
+    const usableWidth = pageWidth - marginX * 2; // 289mm
     const claimFromStr = isoToDdmmyyyy(empDetails.claimFrom);
     const claimToStr = isoToDdmmyyyy(empDetails.claimTo);
 
     const drawPageHeader = () => {
       doc.setDrawColor(20, 83, 45);
       doc.setLineWidth(0.5);
-      doc.line(6, 5, pageWidth - 6, 5);
+      doc.line(marginX, 4, pageWidth - marginX, 4);
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(12);
+      doc.setFontSize(11.5);
       doc.setTextColor(15, 23, 42);
-      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageWidth / 2, 10, { align: 'center' });
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageWidth / 2, 8.8, { align: 'center' });
 
       doc.setLineWidth(0.3);
-      doc.line(6, 12, pageWidth - 6, 12);
+      doc.line(marginX, 10.5, pageWidth - marginX, 10.5);
 
-      doc.setFontSize(10.5);
-      doc.text('MONTH-WISE ARREAR CALCULATION', pageWidth / 2, 17, { align: 'center' });
+      doc.setFontSize(10);
+      doc.text('MONTH-WISE ARREAR CALCULATION', pageWidth / 2, 14.8, { align: 'center' });
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.text('(PAY, DA, HRA, OTHER & MEDICAL ALLOWANCE)', pageWidth / 2, 21.5, { align: 'center' });
+      doc.setFontSize(8);
+      doc.text('(PAY, DA, HRA, OTHER & MEDICAL ALLOWANCE)', pageWidth / 2, 18.6, { align: 'center' });
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.5);
+      doc.setFontSize(8);
       doc.text(
         `Employee : ${empDetails.name} (${empDetails.employeeNo})  |  Designation : ${empDetails.designation}  |  CPS : ${empDetails.cpsRate}%`,
         pageWidth / 2,
-        26,
+        22.6,
         { align: 'center' }
       );
       doc.text(
         `Claim Period : ${claimFromStr} to ${claimToStr} (${calculatedRows.length} Months)`,
         pageWidth / 2,
-        30.5,
+        26.5,
         { align: 'center' }
       );
     };
@@ -489,6 +492,58 @@ export default function IdaArrearClaimView({ employees = [] }) {
       formatReportAmount(r.netArrear)
     ]);
 
+    const totalRowRaw = [
+      '', '', '',
+      formatReportAmount(summary.duePay), formatReportAmount(summary.dueDa), formatReportAmount(summary.dueHra),
+      formatReportAmount(summary.dueOther), formatReportAmount(summary.dueMed), formatReportAmount(summary.dueTotal),
+      formatReportAmount(summary.drawnPay), formatReportAmount(summary.drawnDa), formatReportAmount(summary.drawnHra),
+      formatReportAmount(summary.drawnOther), formatReportAmount(summary.drawnMed), formatReportAmount(summary.drawnTotal),
+      formatReportAmount(summary.diffPay), formatReportAmount(summary.diffDa), formatReportAmount(summary.diffHra),
+      formatReportAmount(summary.diffOther), formatReportAmount(summary.diffMed), formatReportAmount(summary.diffTotal),
+      formatReportAmount(summary.cpsDed), formatReportAmount(summary.netArrear)
+    ];
+
+    // Proportional column widths summing to usableWidth (289mm) so all 23 columns fit without clipping
+    const baseWeights = [
+      7.5, 12.5, 9.5,
+      14.5, 14, 11, 10, 10, 16,
+      14.5, 14, 11, 10, 10, 16,
+      14, 13.5, 11, 10, 10, 15.5,
+      12, 16.5
+    ];
+    const weightSum = baseWeights.reduce((a, b) => a + b, 0);
+    const colWidths = baseWeights.map((w) => Number(((w / weightSum) * usableWidth).toFixed(2)));
+
+    // Auto-calculate largest bold font size (up to 16pt) that fits all values inside colWidths
+    doc.setFont('helvetica', 'bold');
+    const subHeaders = [
+      'Sl.', 'Month', 'DA %',
+      'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
+      'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
+      'Pay', 'DA', 'HRA', 'Other', 'Med.', 'Total',
+      'Ded.', 'Arrear'
+    ];
+    const allRowsToMeasure = [subHeaders, ...body, totalRowRaw];
+    let fittedFontSize = 16;
+    while (fittedFontSize > 6.5) {
+      doc.setFontSize(fittedFontSize);
+      const cellPadX = 1.8; // left + right padding in mm
+      let fitsAll = true;
+      for (let c = 0; c < 23; c++) {
+        const availW = colWidths[c] - cellPadX;
+        for (let rIdx = 0; rIdx < allRowsToMeasure.length; rIdx++) {
+          const txt = String(allRowsToMeasure[rIdx][c] ?? '');
+          if (txt && doc.getTextWidth(txt) > availW) {
+            fitsAll = false;
+            break;
+          }
+        }
+        if (!fitsAll) break;
+      }
+      if (fitsAll) break;
+      fittedFontSize = Number((fittedFontSize - 0.5).toFixed(1));
+    }
+
     body.push([
       { content: 'Total', colSpan: 3, styles: { halign: 'center', fontStyle: 'bold', fillColor: [220, 252, 231], textColor: [15, 23, 42] } },
       ...[
@@ -508,57 +563,43 @@ export default function IdaArrearClaimView({ employees = [] }) {
       { content: formatReportAmount(summary.netArrear), styles: { halign: 'right', fontStyle: 'bold', fillColor: [254, 226, 226], textColor: [220, 38, 38] } }
     ]);
 
+    const columnStyles = {};
+    colWidths.forEach((w, idx) => {
+      columnStyles[idx] = {
+        cellWidth: w,
+        halign: idx <= 2 ? 'center' : 'right',
+        fontStyle: 'bold',
+        ...(idx >= 15 && idx <= 20 ? { textColor: [220, 38, 38] } : {}),
+        ...(idx === 22 ? { textColor: [220, 38, 38], fillColor: [254, 242, 242] } : {})
+      };
+    });
+
     autoTable(doc, {
       head,
       body,
-      startY: 34,
-      margin: { top: 34, left: 6, right: 6, bottom: 12 },
+      startY: 29,
+      tableWidth: usableWidth,
+      margin: { top: 29, left: marginX, right: marginX, bottom: 10 },
       theme: 'grid',
       showHead: 'everyPage',
-      horizontalPageBreak: true,
-      horizontalPageBreakRepeat: [0, 1, 2],
       styles: {
-        fontSize: 16,
+        fontSize: fittedFontSize,
         fontStyle: 'bold',
-        minCellHeight: 10,
-        cellPadding: { top: 2.2, right: 2.2, bottom: 2.2, left: 2.2 },
+        minCellHeight: 5.5,
+        cellPadding: { top: 1.1, right: 0.9, bottom: 1.1, left: 0.9 },
         lineColor: [148, 163, 184],
-        lineWidth: 0.25,
+        lineWidth: 0.2,
         halign: 'right',
         valign: 'middle',
-        overflow: 'visible'
+        overflow: 'hidden'
       },
       headStyles: {
-        fontSize: 16,
+        fontSize: fittedFontSize,
         fontStyle: 'bold',
-        minCellHeight: 11,
+        minCellHeight: 6,
         valign: 'middle'
       },
-      columnStyles: {
-        0: { halign: 'center', cellWidth: 16 },
-        1: { halign: 'center', cellWidth: 25, fontStyle: 'bold' },
-        2: { halign: 'center', cellWidth: 20 },
-        3: { cellWidth: 26 },
-        4: { cellWidth: 26 },
-        5: { cellWidth: 21 },
-        6: { cellWidth: 21 },
-        7: { cellWidth: 21 },
-        8: { cellWidth: 29, fontStyle: 'bold' },
-        9: { cellWidth: 26 },
-        10: { cellWidth: 26 },
-        11: { cellWidth: 21 },
-        12: { cellWidth: 21 },
-        13: { cellWidth: 21 },
-        14: { cellWidth: 29, fontStyle: 'bold' },
-        15: { cellWidth: 25, textColor: [220, 38, 38] },
-        16: { cellWidth: 25, textColor: [220, 38, 38] },
-        17: { cellWidth: 21, textColor: [220, 38, 38] },
-        18: { cellWidth: 21, textColor: [220, 38, 38] },
-        19: { cellWidth: 21, textColor: [220, 38, 38] },
-        20: { cellWidth: 29, textColor: [220, 38, 38], fontStyle: 'bold' },
-        21: { cellWidth: 23, fontStyle: 'bold' },
-        22: { cellWidth: 30, textColor: [220, 38, 38], fontStyle: 'bold', fillColor: [254, 242, 242] }
-      },
+      columnStyles,
       didDrawPage: () => {
         drawPageHeader();
       }
@@ -570,7 +611,7 @@ export default function IdaArrearClaimView({ employees = [] }) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
       doc.setTextColor(71, 85, 105);
-      doc.text(`Page ${i} of ${totalPages}`, pageWidth / 2, pageHeight - 5, { align: 'center' });
+      doc.text(`Page ${i} of ${totalPages}`, pageWidth / 2, pageHeight - 4, { align: 'center' });
     }
 
     doc.save(`Month_Wise_Arrear_Report_${empDetails.employeeNo || 'Employee'}.pdf`);
