@@ -2573,6 +2573,12 @@ public class AssistantTableController {
                 String fwdDateStr = first.getBillSectionOfficerReceivedAt() != null
                     ? first.getBillSectionOfficerReceivedAt().toLocalDate().toString()
                     : (anyForwarded ? opDateStr : "");
+                String paidDateStr = first.getPaidDate() != null
+                    ? first.getPaidDate().toString()
+                    : (first.getChequeDate() != null ? first.getChequeDate().toString() : (anyPaid ? (!fwdDateStr.isEmpty() ? fwdDateStr : opDateStr) : ""));
+                String completedDateStr = anyPaid
+                    ? (!paidDateStr.isEmpty() ? paidDateStr : (!fwdDateStr.isEmpty() ? fwdDateStr : opDateStr))
+                    : (!fwdDateStr.isEmpty() ? fwdDateStr : opDateStr);
 
                 java.util.Map<String, Object> bm = new java.util.LinkedHashMap<>();
                 bm.put("batchNo", bNo);
@@ -2581,12 +2587,18 @@ public class AssistantTableController {
                 bm.put("batchStatus", batchStatusLabel);
                 bm.put("proceedingStatus", proceedingStatusLabel);
                 bm.put("isForwarded", !anyReturned && (anyForwarded || anyJao || anyPaid));
+                bm.put("isPaidAll", anyPaid);
+                bm.put("isCompleted", anyPaid);
                 bm.put("isReturned", anyReturned);
                 bm.put("returnReason", !resolvedReturnReason.isEmpty() ? resolvedReturnReason : (anyReturned ? "Returned for verification / correction" : ""));
                 bm.put("returnedBy", !resolvedReturnedBy.isEmpty() ? resolvedReturnedBy : (anyReturned ? "Office Superintendent" : ""));
                 bm.put("returnedAt", resolvedReturnedAt);
+                bm.put("entryDate", opDateStr);
                 bm.put("operatingDate", opDateStr);
                 bm.put("forwardedDate", fwdDateStr);
+                bm.put("paidDate", paidDateStr);
+                bm.put("paidAt", paidDateStr);
+                bm.put("completedDate", completedDateStr);
                 bm.put("paymentMode", first.getPaymentMode() != null ? first.getPaymentMode() : "IFHRMS");
                 bm.put("subHead", first.getSubHead() != null ? first.getSubHead() : "01 – Medical Stores and Equipment");
                 bm.put("billCategory", first.getBillCategory() != null ? first.getBillCategory() : "");
@@ -2607,6 +2619,31 @@ public class AssistantTableController {
                 bm.put("bills", billMaps);
                 batches.add(bm);
             }
+
+            // Two-level sorting:
+            // Primary: completedDate DESC (latest first)
+            // Secondary: batchNo numeric ASC (e.g. 4/2026-B1 < 6/2026-B1 < 10/2026-B1)
+            batches.sort((a, b) -> {
+                String dA = String.valueOf(a.getOrDefault("completedDate", ""));
+                String dB = String.valueOf(b.getOrDefault("completedDate", ""));
+                int dateCmp = dB.compareTo(dA);
+                if (dateCmp != 0) return dateCmp;
+
+                String bnA = String.valueOf(a.getOrDefault("batchNo", ""));
+                String bnB = String.valueOf(b.getOrDefault("batchNo", ""));
+                int numA = 0;
+                int numB = 0;
+                try {
+                    String pA = bnA.contains("/") ? bnA.substring(0, bnA.indexOf('/')).replaceAll("\\D", "") : bnA.replaceAll("\\D", "");
+                    if (!pA.isEmpty()) numA = Integer.parseInt(pA);
+                } catch (Exception ignored) {}
+                try {
+                    String pB = bnB.contains("/") ? bnB.substring(0, bnB.indexOf('/')).replaceAll("\\D", "") : bnB.replaceAll("\\D", "");
+                    if (!pB.isEmpty()) numB = Integer.parseInt(pB);
+                } catch (Exception ignored) {}
+                if (numA != numB) return Integer.compare(numA, numB);
+                return bnA.compareToIgnoreCase(bnB);
+            });
 
             return ResponseEntity.ok(Map.of(
                 "success", true,

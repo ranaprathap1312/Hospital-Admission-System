@@ -5744,6 +5744,37 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }, 0);
   }, [activeBatchBillsForPreview]);
 
+  // Two-level Batch History Sorting:
+  // Primary: Batch Completed Date DESC (latest first)
+  // Secondary: Batch Number numerical ASC (e.g. 4/2026-B1 < 6/2026-B1 < 10/2026-B1)
+  const normalizeBatchSortDate = (val) => {
+    const s = String(val || '').trim();
+    if (!s) return '0000-00-00';
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const m = s.match(/^(\d{2})[-/](\d{2})[-/](\d{4})/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+    return s;
+  };
+
+  const extractNumericBatchSeq = (batchNo) => {
+    const s = String(batchNo || '').trim();
+    const head = s.includes('/') ? s.split('/')[0] : s;
+    const digits = head.replace(/\D/g, '');
+    return digits ? parseInt(digits, 10) : 0;
+  };
+
+  const sortCompletedBatchHistory = (list) => {
+    return [...(Array.isArray(list) ? list : [])].sort((a, b) => {
+      const dateA = normalizeBatchSortDate(a?.completedDate || a?.paidDate || a?.paidAt || a?.forwardedDate || a?.operatingDate);
+      const dateB = normalizeBatchSortDate(b?.completedDate || b?.paidDate || b?.paidAt || b?.forwardedDate || b?.operatingDate);
+      if (dateB !== dateA) return dateB.localeCompare(dateA);
+      const numA = extractNumericBatchSeq(a?.batchNo);
+      const numB = extractNumericBatchSeq(b?.batchNo);
+      if (numA !== numB) return numA - numB;
+      return String(a?.batchNo || '').localeCompare(String(b?.batchNo || ''));
+    });
+  };
+
   // Load Completed, Forwarded & Returned Batch History for this Assistant
   const fetchAssistantBatchHistory = useCallback(async () => {
     if (!canCreateBatch) return;
@@ -5840,7 +5871,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             bills: (rb.bills && rb.bills.length > 0) ? rb.bills : (existing.bills || [])
           });
         });
-        const mergedList = Array.from(mergedMap.values());
+        const mergedList = sortCompletedBatchHistory(Array.from(mergedMap.values()));
         setAssistantBatchHistory(mergedList);
         try {
           localStorage.setItem(`hospital_completed_batches_${asstEndpoint}`, JSON.stringify(mergedList));
@@ -5855,7 +5886,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const existing = fallbackMap.get(key) || {};
       fallbackMap.set(key, { ...existing, ...rb, isReturned: true, isForwarded: false, batchStatus: 'RETURNED_TO_ASSISTANT' });
     });
-    setAssistantBatchHistory(Array.from(fallbackMap.values()));
+    setAssistantBatchHistory(sortCompletedBatchHistory(Array.from(fallbackMap.values())));
   }, [API_BASE_URL, assistantType, canCreateBatch]);
 
   useEffect(() => {
@@ -7079,6 +7110,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         return Array.from(map.values());
       });
 
+      const todayIso = new Date().toISOString().slice(0, 10);
       const updatedBatch = {
         ...batch,
         batchStatus: 'Completed — Paid All (இறுதி முடிவு)',
@@ -7086,6 +7118,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         workflowStage: 'COMPLETED',
         isPaidAll: true,
         isCompleted: true,
+        entryDate: batch.entryDate || batch.operatingDate || todayIso,
+        completedDate: batch.completedDate || todayIso,
+        paidDate: paidDateFormatted,
         paidAt: paidDateFormatted,
         bills: paidBillsSnapshot.length > 0 ? paidBillsSnapshot : (batch.bills || [])
       };
@@ -7098,7 +7133,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           formatBatchNumber(item.batchNo) === formatBatchNumber(batch.batchNo) ? updatedBatch : item
         );
         const exists = updatedList.some(item => formatBatchNumber(item.batchNo) === formatBatchNumber(batch.batchNo));
-        const finalHistory = exists ? updatedList : [updatedBatch, ...updatedList];
+        const finalHistory = sortCompletedBatchHistory(exists ? updatedList : [updatedBatch, ...updatedList]);
         try {
           localStorage.setItem(`hospital_completed_batches_${asstEndpoint}`, JSON.stringify(finalHistory));
         } catch (e) {}
@@ -14701,122 +14736,150 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
                     {assistantBatchHistory.length === 0 ? (
                       <div style={{ backgroundColor: '#FFFFFF', border: '1.5px dashed #D1D5DB', borderRadius: '0.6rem', padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
-                        No Created Batches yet. Add bills in Step 2 and click "ADD COMPLETED".
+                        No Created Batches yet. Add bills in Step 2 and click &quot;ADD COMPLETED&quot;.
                       </div>
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                        {assistantBatchHistory.map((bHist, hIdx) => {
-                          const bNoFormatted = formatBatchNumber(bHist.batchNo);
-                          const isPaidCompleted = Boolean(
-                            bHist.isPaidAll ||
-                            bHist.isCompleted ||
-                            String(bHist.batchStatus || '').toUpperCase().includes('PAID') ||
-                            String(bHist.batchStatus || '').toUpperCase().includes('COMPLETED — PAID')
-                          );
-                          return (
-                            <div
-                              key={`${bNoFormatted}_${hIdx}`}
-                              style={{
-                                backgroundColor: isPaidCompleted ? '#f0fdf4' : '#FFFFFF',
-                                border: isPaidCompleted ? '1.5px solid #86efac' : '1.5px solid #D1D5DB',
-                                borderRadius: '0.6rem',
-                                padding: '0.85rem 1rem',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                flexWrap: 'wrap',
-                                gap: '0.75rem'
-                              }}
-                            >
-                              <div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                  <span style={{ backgroundColor: '#547A9D', color: '#FFFFFF', padding: '0.2rem 0.65rem', borderRadius: '0.35rem', fontWeight: '900', fontSize: '0.88rem' }}>
-                                    {bNoFormatted}
-                                  </span>
-                                  <span style={{
-                                    backgroundColor: isPaidCompleted ? '#dcfce7' : '#fef9c3',
-                                    color: isPaidCompleted ? '#166534' : '#854d0e',
-                                    padding: '0.18rem 0.6rem',
-                                    borderRadius: '0.35rem',
-                                    fontWeight: '800',
-                                    fontSize: '0.76rem',
-                                    border: isPaidCompleted ? '1px solid #86efac' : '1px solid #fde047'
-                                  }}>
-                                    {isPaidCompleted ? '✅ Completed — Paid All (இறுதி முடிவு)' : '📋 Proceedings Ready — Pending Paid All'}
-                                  </span>
-                                </div>
-                                <div style={{ fontSize: '0.8rem', color: '#334155', marginTop: '0.35rem', fontWeight: '700' }}>
-                                  Bills: <strong>{bHist.billCount || bHist.count || (bHist.bills ? bHist.bills.length : 0)} Bills</strong> • Gross: <strong>{formatCurrency(bHist.grossAmount ?? bHist.totalAmount ?? bHist.netAmount ?? 0)}</strong> • Net: <strong style={{ color: '#15803d' }}>{formatCurrency(bHist.netAmount ?? bHist.totalAmount ?? 0)}</strong> • Date: <strong>{bHist.paidAt || bHist.forwardedDate || bHist.operatingDate || '—'}</strong>
-                                </div>
-                              </div>
+                    ) : (() => {
+                      const sortedBatchHistory = sortCompletedBatchHistory(assistantBatchHistory);
+                      const sumBills = sortedBatchHistory.reduce((acc, b) => acc + (Number(b.billCount || b.count || (b.bills ? b.bills.length : 0)) || 0), 0);
+                      const sumGross = sortedBatchHistory.reduce((acc, b) => acc + (Number(b.grossAmount ?? b.totalAmount ?? b.netAmount ?? 0) || 0), 0);
+                      const sumNet = sortedBatchHistory.reduce((acc, b) => acc + (Number(b.netAmount ?? b.totalAmount ?? 0) || 0), 0);
+                      return (
+                        <div style={{ overflowX: 'auto', border: '1.5px solid #cbd5e1', borderRadius: '0.6rem', backgroundColor: '#ffffff' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#0f3d7a', color: '#ffffff', textAlign: 'center' }}>
+                                <th style={{ padding: '0.6rem 0.55rem', borderRight: '1px solid #335c94' }}>Sl.No</th>
+                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94' }}>Date Entry</th>
+                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94' }}>Batch Completed Date ↓</th>
+                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94' }}>Paid Date</th>
+                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94' }}>Batch Number ↑</th>
+                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94' }}>No. of Bills</th>
+                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94', textAlign: 'right' }}>Gross Amount (₹)</th>
+                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94', textAlign: 'right' }}>Net Amount (₹)</th>
+                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94' }}>Download Proceeding PDF</th>
+                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94' }}>Download Excel</th>
+                                <th style={{ padding: '0.6rem 0.65rem' }}>Completed Status</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {sortedBatchHistory.map((bHist, hIdx) => {
+                                const bNoFormatted = formatBatchNumber(bHist.batchNo);
+                                const isPaidCompleted = Boolean(
+                                  bHist.isPaidAll ||
+                                  bHist.isCompleted ||
+                                  String(bHist.batchStatus || '').toUpperCase().includes('PAID') ||
+                                  String(bHist.batchStatus || '').toUpperCase().includes('COMPLETED — PAID')
+                                );
+                                const entryDateDisp = normalizeBatchSortDate(bHist.entryDate || bHist.operatingDate) !== '0000-00-00'
+                                  ? normalizeBatchSortDate(bHist.entryDate || bHist.operatingDate)
+                                  : '—';
+                                const completedDateDisp = normalizeBatchSortDate(bHist.completedDate || bHist.paidDate || bHist.paidAt || bHist.forwardedDate || bHist.operatingDate) !== '0000-00-00'
+                                  ? normalizeBatchSortDate(bHist.completedDate || bHist.paidDate || bHist.paidAt || bHist.forwardedDate || bHist.operatingDate)
+                                  : '—';
+                                const paidDateDisp = isPaidCompleted && normalizeBatchSortDate(bHist.paidDate || bHist.paidAt || bHist.completedDate) !== '0000-00-00'
+                                  ? normalizeBatchSortDate(bHist.paidDate || bHist.paidAt || bHist.completedDate)
+                                  : '—';
+                                const billCnt = bHist.billCount || bHist.count || (bHist.bills ? bHist.bills.length : 0);
+                                const grossAmt = Number(bHist.grossAmount ?? bHist.totalAmount ?? bHist.netAmount ?? 0) || 0;
+                                const netAmt = Number(bHist.netAmount ?? bHist.totalAmount ?? 0) || 0;
 
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDownloadFinalProceedingPDF(bHist)}
-                                  style={{
-                                    padding: '0.45rem 0.85rem',
-                                    backgroundColor: '#E5E7EB',
-                                    color: '#334155',
-                                    border: '1.5px solid #D1D5DB',
-                                    borderRadius: '0.4rem',
-                                    fontWeight: '800',
-                                    fontSize: '0.78rem',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '0.3rem'
-                                  }}
-                                >
-                                  <FileDown size={14} /> DOWNLOAD PROCEEDING PDF
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleDownloadCreatedBatchExcel(bHist)}
-                                  style={{
-                                    padding: '0.45rem 0.85rem',
-                                    backgroundColor: '#0284c7',
-                                    color: '#FFFFFF',
-                                    border: 'none',
-                                    borderRadius: '0.4rem',
-                                    fontWeight: '800',
-                                    fontSize: '0.78rem',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '0.3rem'
-                                  }}
-                                >
-                                  <FileSpreadsheet size={14} /> DOWNLOAD EXCEL
-                                </button>
-
-                                <button
-                                  type="button"
-                                  disabled={isPaidCompleted || isForwardingBulk}
-                                  onClick={() => handlePaidAllBatch(bHist)}
-                                  style={{
-                                    padding: '0.45rem 0.95rem',
-                                    backgroundColor: isPaidCompleted ? '#dcfce7' : '#16a34a',
-                                    color: isPaidCompleted ? '#166534' : '#FFFFFF',
-                                    border: isPaidCompleted ? '1px solid #86efac' : 'none',
-                                    borderRadius: '0.4rem',
-                                    fontWeight: '900',
-                                    fontSize: '0.78rem',
-                                    cursor: isPaidCompleted ? 'default' : 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '0.3rem'
-                                  }}
-                                >
-                                  {isPaidCompleted ? '✅ COMPLETED (இறுதி முடிவு)' : '💰 PAID ALL (பணம் செலுத்துதல்)'}
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                                return (
+                                  <tr key={`${bNoFormatted}_${hIdx}`} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: hIdx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                    <td style={{ padding: '0.5rem 0.55rem', textAlign: 'center', fontWeight: '800' }}>{hIdx + 1}</td>
+                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center', fontWeight: '700' }}>{entryDateDisp}</td>
+                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center', fontWeight: '800' }}>{completedDateDisp}</td>
+                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center', fontWeight: '700' }}>{paidDateDisp}</td>
+                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center' }}>
+                                      <span style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.2rem 0.65rem', borderRadius: '0.35rem', fontWeight: '900', fontSize: '0.78rem' }}>
+                                        {bNoFormatted}
+                                      </span>
+                                    </td>
+                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center', fontWeight: '800' }}>{billCnt}</td>
+                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'right', fontWeight: '800' }}>{grossAmt.toLocaleString('en-IN')}</td>
+                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>{netAmt.toLocaleString('en-IN')}</td>
+                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDownloadFinalProceedingPDF(bHist)}
+                                        style={{
+                                          padding: '0.35rem 0.7rem',
+                                          backgroundColor: '#f1f5f9',
+                                          color: '#1e293b',
+                                          border: '1px solid #cbd5e1',
+                                          borderRadius: '0.35rem',
+                                          fontWeight: '800',
+                                          fontSize: '0.73rem',
+                                          cursor: 'pointer',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '0.3rem'
+                                        }}
+                                      >
+                                        <FileDown size={13} /> DOWNLOAD PROCEEDING PDF
+                                      </button>
+                                    </td>
+                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDownloadCreatedBatchExcel(bHist)}
+                                        style={{
+                                          padding: '0.35rem 0.7rem',
+                                          backgroundColor: '#0284c7',
+                                          color: '#ffffff',
+                                          border: 'none',
+                                          borderRadius: '0.35rem',
+                                          fontWeight: '800',
+                                          fontSize: '0.73rem',
+                                          cursor: 'pointer',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '0.3rem'
+                                        }}
+                                      >
+                                        <FileSpreadsheet size={13} /> DOWNLOAD EXCEL
+                                      </button>
+                                    </td>
+                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center' }}>
+                                      <button
+                                        type="button"
+                                        disabled={isPaidCompleted || isForwardingBulk}
+                                        onClick={() => handlePaidAllBatch(bHist)}
+                                        style={{
+                                          padding: '0.35rem 0.75rem',
+                                          backgroundColor: isPaidCompleted ? '#dcfce7' : '#16a34a',
+                                          color: isPaidCompleted ? '#166534' : '#ffffff',
+                                          border: isPaidCompleted ? '1px solid #86efac' : 'none',
+                                          borderRadius: '0.35rem',
+                                          fontWeight: '900',
+                                          fontSize: '0.73rem',
+                                          cursor: isPaidCompleted ? 'default' : 'pointer',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '0.3rem'
+                                        }}
+                                      >
+                                        {isPaidCompleted ? '✅ COMPLETED (இறுதி முடிவு)' : '💰 PAID ALL (பணம் செலுத்துதல்)'}
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                            <tfoot>
+                              <tr style={{ backgroundColor: '#fef9c3', fontWeight: '900', borderTop: '2px solid #cbd5e1' }}>
+                                <td colSpan={5} style={{ padding: '0.6rem 0.75rem', textAlign: 'center', fontSize: '0.86rem' }}>
+                                  Total ({sortedBatchHistory.length} Batches)
+                                </td>
+                                <td style={{ padding: '0.6rem 0.65rem', textAlign: 'center', fontSize: '0.86rem' }}>{sumBills}</td>
+                                <td style={{ padding: '0.6rem 0.65rem', textAlign: 'right', fontSize: '0.86rem' }}>{formatCurrency(sumGross)}</td>
+                                <td style={{ padding: '0.6rem 0.65rem', textAlign: 'right', fontSize: '0.86rem', color: '#15803d' }}>{formatCurrency(sumNet)}</td>
+                                <td colSpan={3} style={{ padding: '0.6rem 0.65rem' }}></td>
+                              </tr>
+                            </tfoot>
+                          </table>
+                        </div>
+                      );
+                    })()}
                   </div>
                 ) : batchModalTab === 'audit' ? (
                   <div>
