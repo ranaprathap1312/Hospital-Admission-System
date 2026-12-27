@@ -5446,7 +5446,7 @@ const isPatientActive = (p) => {
         authHeaders['Authorization'] = `Bearer ${token}`;
       }
 
-      const fetchWithAbort = async (url, opts, timeoutMs = 15000) => {
+      const fetchWithAbort = async (url, opts, timeoutMs = 60000) => {
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), timeoutMs);
         try {
@@ -5462,7 +5462,7 @@ const isPatientActive = (p) => {
           method: 'POST',
           headers: authHeaders,
           body: JSON.stringify({ patientIds: [payload.patientId] })
-        }, 15000);
+        }, 60000);
         
         if (!undoRes.ok) {
           throw new Error("Re-admission reactivation failed. / மறு அனுமதி செயல்படுத்தல் தோல்வியடைந்தது.");
@@ -5478,14 +5478,14 @@ const isPatientActive = (p) => {
           method: 'PUT',
           headers: authHeaders,
           body: JSON.stringify(payload)
-        }, 15000);
+        }, 60000);
       } else {
         // Standard New Admission
         response = await fetchWithAbort(`${API_BASE_URL}/api/patients/admit`, {
           method: 'POST',
           headers: authHeaders,
           body: JSON.stringify(payload)
-        }, 15000);
+        }, 60000);
       }
 
       if (response.ok) {
