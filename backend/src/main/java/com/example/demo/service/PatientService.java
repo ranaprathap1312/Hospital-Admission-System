@@ -45,6 +45,9 @@ public class PatientService {
     @Autowired
     private NotificationService notificationService;
 
+    @Autowired
+    private PatientSummaryReportService patientSummaryReportService;
+
     public java.util.Map<String, Object> getDashboardStats(String dateStr) {
         java.time.LocalDate today;
         if (dateStr != null && !dateStr.trim().isEmpty()) {
@@ -549,11 +552,34 @@ public class PatientService {
                     "  SELECT patient_id FROM master_admission_table_of_patients WHERE UPPER(COALESCE(status, '')) IN ('DISCHARGED', 'COMPLETED')" +
                     ")");
 
-            // Rule 3: Fast indexed delete from discharge_entry (and not re-admitted)
+            // Rule 3: Fast indexed delete from discharge_entry (exact + year-prefix normalized, excluding re-admitted)
             totalDeleted += jdbcTemplate.update(
-                    "DELETE FROM active_patients WHERE patient_id IN (" +
-                    "  SELECT custom_patient_id FROM discharge_entry WHERE custom_patient_id IS NOT NULL AND (discharge_number IS NULL OR discharge_number NOT LIKE '%-Re admitted%')" +
+                    "DELETE FROM active_patients WHERE EXISTS (" +
+                    "  SELECT 1 FROM discharge_entry d " +
+                    "  WHERE d.custom_patient_id IS NOT NULL " +
+                    "    AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%') " +
+                    "    AND (" +
+                    "      UPPER(TRIM(d.custom_patient_id)) = UPPER(TRIM(active_patients.patient_id)) " +
+                    "      OR (POSITION('-' IN d.custom_patient_id) > 0 AND POSITION('-' IN active_patients.patient_id) = 0 AND split_part(UPPER(TRIM(d.custom_patient_id)), '-', 2) = UPPER(TRIM(active_patients.patient_id))) " +
+                    "      OR (POSITION('-' IN active_patients.patient_id) > 0 AND POSITION('-' IN d.custom_patient_id) = 0 AND split_part(UPPER(TRIM(active_patients.patient_id)), '-', 2) = UPPER(TRIM(d.custom_patient_id)))" +
+                    "    )" +
                     ")");
+
+            // Rule 3b: Also remove discharged (non-re-admitted) records from temporary_active_patients
+            try {
+                totalDeleted += jdbcTemplate.update(
+                        "DELETE FROM temporary_active_patients WHERE EXISTS (" +
+                        "  SELECT 1 FROM discharge_entry d " +
+                        "  WHERE d.custom_patient_id IS NOT NULL " +
+                        "    AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%') " +
+                        "    AND (" +
+                        "      UPPER(TRIM(d.custom_patient_id)) = UPPER(TRIM(temporary_active_patients.patient_id)) " +
+                        "      OR (POSITION('-' IN d.custom_patient_id) > 0 AND POSITION('-' IN temporary_active_patients.patient_id) = 0 AND split_part(UPPER(TRIM(d.custom_patient_id)), '-', 2) = UPPER(TRIM(temporary_active_patients.patient_id))) " +
+                        "      OR (POSITION('-' IN temporary_active_patients.patient_id) > 0 AND POSITION('-' IN d.custom_patient_id) = 0 AND split_part(UPPER(TRIM(temporary_active_patients.patient_id)), '-', 2) = UPPER(TRIM(d.custom_patient_id)))" +
+                        "    )" +
+                        ")");
+            } catch (Exception ignored) {
+            }
 
             // Rule 4: Fast indexed delete from destination discharge tables
             String[] destTables = { "general_side_discharge", "mlc_discharge", "death_discharge",
@@ -1763,14 +1789,44 @@ public class PatientService {
             throw new RuntimeException("Replication failed: " + e.getMessage());
         }
 
-        // Step 4: DELETE patient from active patients table robustly
+        // Step 4: DELETE patient from active_patients AND temporary_active_patients synchronously
         try {
             jdbcTemplate.update(
-                    "DELETE FROM active_patients WHERE patient_id = ? OR patient_id = ? OR patient_id LIKE ? OR id = ?",
+                    "DELETE FROM active_patients WHERE UPPER(TRIM(patient_id)) = UPPER(TRIM(?)) OR UPPER(TRIM(patient_id)) = UPPER(TRIM(?)) OR UPPER(TRIM(patient_id)) LIKE UPPER(?) OR id = ?",
                     cleanPId, numPart, "%-" + numPart, patient.getId());
         } catch (Exception e) {
-            jdbcTemplate.update("DELETE FROM active_patients WHERE patient_id = ?", cleanPId);
+            jdbcTemplate.update("DELETE FROM active_patients WHERE UPPER(TRIM(patient_id)) = UPPER(TRIM(?))", cleanPId);
         }
+        try {
+            jdbcTemplate.update(
+                    "DELETE FROM temporary_active_patients WHERE UPPER(TRIM(patient_id)) = UPPER(TRIM(?)) OR UPPER(TRIM(patient_id)) = UPPER(TRIM(?)) OR UPPER(TRIM(patient_id)) LIKE UPPER(?)",
+                    cleanPId, numPart, "%-" + numPart);
+        } catch (Exception ignored) {}
+
+        // Step 5: Persist Discharge Summary into patient_summary_reports if summaryText is present
+        if (summaryText != null && !summaryText.trim().isEmpty()) {
+            try {
+                java.util.Map<String, Object> summaryPayload = new java.util.LinkedHashMap<>();
+                summaryPayload.put("patientId", patient.getPatientId());
+                summaryPayload.put("patientName", patient.getPatientName());
+                summaryPayload.put("age", patient.getAge());
+                summaryPayload.put("gender", patient.getGender());
+                summaryPayload.put("wardName", dischargeWard != null && !dischargeWard.isBlank() ? dischargeWard : patient.getWardName());
+                summaryPayload.put("caseType", finalCaseType);
+                summaryPayload.put("mobileNo", patient.getMobileNo());
+                summaryPayload.put("motherName", patient.getMotherName());
+                summaryPayload.put("address", patient.getAddress());
+                summaryPayload.put("admissionDate", patient.getAdmissionDate() != null ? patient.getAdmissionDate().toString() : "");
+                summaryPayload.put("admissionTime", patient.getAdmissionTime() != null ? patient.getAdmissionTime().toString() : "");
+                summaryPayload.put("dischargeType", dischargeType);
+                summaryPayload.put("dischargeDate", finalDischargeDate.toString());
+                summaryPayload.put("dischargeTime", finalDischargeTime.toString());
+                summaryPayload.put("clinicalSummary", summaryText);
+                summaryPayload.put("savedBy", finalDocPreparedBy);
+                patientSummaryReportService.saveReport(summaryPayload);
+            } catch (Exception ignored) {}
+        }
+
         java.util.concurrent.CompletableFuture.runAsync(() -> {
             try {
                 purgeDischargedFromActivePatients();
@@ -3029,6 +3085,21 @@ public class PatientService {
         whereClause = appendPortalFilterCondition(whereClause, params, colName1, query, idCol, wardCol, isDischarge);
         whereClause = appendPortalFilterCondition(whereClause, params, colName2, query2, idCol, wardCol, isDischarge);
 
+        // Ensure ACTIVE portal search never returns patients who already have a non-re-admitted discharge record
+        if ("ACTIVE".equalsIgnoreCase(scope)) {
+            String notDischargedCond = " NOT EXISTS ("
+                    + "SELECT 1 FROM discharge_entry d "
+                    + "WHERE d.custom_patient_id IS NOT NULL "
+                    + "  AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%') "
+                    + "  AND (UPPER(TRIM(d.custom_patient_id)) = UPPER(TRIM(patient_id)) "
+                    + "    OR (POSITION('-' IN d.custom_patient_id) > 0 AND POSITION('-' IN patient_id) = 0 AND split_part(UPPER(TRIM(d.custom_patient_id)), '-', 2) = UPPER(TRIM(patient_id))) "
+                    + "    OR (POSITION('-' IN patient_id) > 0 AND POSITION('-' IN d.custom_patient_id) = 0 AND split_part(UPPER(TRIM(patient_id)), '-', 2) = UPPER(TRIM(d.custom_patient_id))))"
+                    + ") ";
+            whereClause = whereClause.isEmpty()
+                    ? " WHERE " + notDischargedCond
+                    : whereClause + " AND " + notDischargedCond;
+        }
+
         // Apply Discharge Table date filters (TODAY / THIS_MONTH) when searching discharge_entry
         if (isDischarge && dateFilter != null && !dateFilter.trim().isEmpty()) {
             String df = dateFilter.trim().toUpperCase();
@@ -3392,6 +3463,7 @@ public class PatientService {
     public java.util.Set<String> getTemporaryActivePatientIdSet() {
         ensureWardTransferHistoryTable();
         java.util.Set<String> ids = new java.util.HashSet<>();
+        java.util.Set<String> dischargedIds = getAllDischargedPatientIds();
         try {
             java.util.List<String> rows = jdbcTemplate.queryForList(
                 "SELECT patient_id FROM temporary_active_patients WHERE patient_id IS NOT NULL",
@@ -3400,7 +3472,10 @@ public class PatientService {
             if (rows != null) {
                 for (String id : rows) {
                     if (id != null && !id.trim().isEmpty()) {
-                        ids.add(id.trim().toUpperCase());
+                        String upper = id.trim().toUpperCase();
+                        if (!dischargedIds.contains(upper)) {
+                            ids.add(upper);
+                        }
                     }
                 }
             }
@@ -3472,6 +3547,7 @@ public class PatientService {
         }
 
         java.util.List<Patient> allActive = getAllPatients();
+        java.util.Set<String> dischargedIds = getAllDischargedPatientIds();
         java.util.Set<String> seenPatientIds = new java.util.LinkedHashSet<>();
         java.util.List<java.util.Map<String, Object>> filteredPatients = new java.util.ArrayList<>();
         java.util.Map<String, Integer> wardBreakdown = new java.util.LinkedHashMap<>();
@@ -3484,6 +3560,9 @@ public class PatientService {
             }
             String pid = p.getPatientId().trim();
             String upperPid = pid.toUpperCase();
+            if (dischargedIds.contains(upperPid)) {
+                continue;
+            }
             if (seenPatientIds.contains(upperPid)) {
                 continue;
             }
@@ -4315,5 +4394,69 @@ public class PatientService {
         result.put("newSerialNo", newBaseId);
         result.put("remarks", remarks);
         return result;
+    }
+
+    /**
+     * Read-only audit (applyCleanup=false) or safe cleanup (applyCleanup=true) of patients
+     * still present in active_patients or temporary_active_patients despite already having
+     * a non-re-admitted discharge record in discharge_entry.
+     * Never deletes master_admission_table_of_patients or discharge_entry.
+     */
+    @Transactional
+    public java.util.Map<String, Object> reconcileActiveVsDischarged(boolean applyCleanup) {
+        ensureWardTransferHistoryTable();
+        String matchSql =
+                "SELECT a.patient_id AS \"ipNumber\", a.patient_name AS \"patientName\", " +
+                "a.admission_date AS \"admissionDate\", a.status AS \"currentStatus\", " +
+                "d.discharge_date AS \"dischargeDate\", d.discharge_number AS \"dischargeNumber\", " +
+                "d.discharge_type AS \"dischargeType\" " +
+                "FROM %s a " +
+                "INNER JOIN discharge_entry d ON (" +
+                "  d.custom_patient_id IS NOT NULL " +
+                "  AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%%-Re admitted%%') " +
+                "  AND (" +
+                "    UPPER(TRIM(d.custom_patient_id)) = UPPER(TRIM(a.patient_id)) " +
+                "    OR (POSITION('-' IN d.custom_patient_id) > 0 AND POSITION('-' IN a.patient_id) = 0 AND split_part(UPPER(TRIM(d.custom_patient_id)), '-', 2) = UPPER(TRIM(a.patient_id))) " +
+                "    OR (POSITION('-' IN a.patient_id) > 0 AND POSITION('-' IN d.custom_patient_id) = 0 AND split_part(UPPER(TRIM(a.patient_id)), '-', 2) = UPPER(TRIM(d.custom_patient_id)))" +
+                "  )" +
+                ") " +
+                "ORDER BY a.admission_date ASC NULLS FIRST, a.patient_id ASC";
+
+        java.util.List<java.util.Map<String, Object>> staleActive = jdbcTemplate.queryForList(String.format(matchSql, "active_patients"));
+        java.util.List<java.util.Map<String, Object>> staleTempActive = java.util.Collections.emptyList();
+        try {
+            staleTempActive = jdbcTemplate.queryForList(
+                    "SELECT t.patient_id AS \"ipNumber\", t.patient_name AS \"patientName\", " +
+                    "t.admission_date AS \"admissionDate\", 'TEMPORARY_ACTIVE' AS \"currentStatus\", " +
+                    "d.discharge_date AS \"dischargeDate\", d.discharge_number AS \"dischargeNumber\", " +
+                    "d.discharge_type AS \"dischargeType\" " +
+                    "FROM temporary_active_patients t " +
+                    "INNER JOIN discharge_entry d ON (" +
+                    "  d.custom_patient_id IS NOT NULL " +
+                    "  AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%') " +
+                    "  AND (" +
+                    "    UPPER(TRIM(d.custom_patient_id)) = UPPER(TRIM(t.patient_id)) " +
+                    "    OR (POSITION('-' IN d.custom_patient_id) > 0 AND POSITION('-' IN t.patient_id) = 0 AND split_part(UPPER(TRIM(d.custom_patient_id)), '-', 2) = UPPER(TRIM(t.patient_id))) " +
+                    "    OR (POSITION('-' IN t.patient_id) > 0 AND POSITION('-' IN d.custom_patient_id) = 0 AND split_part(UPPER(TRIM(t.patient_id)), '-', 2) = UPPER(TRIM(d.custom_patient_id)))" +
+                    "  )" +
+                    ") " +
+                    "ORDER BY t.admission_date ASC NULLS FIRST, t.patient_id ASC"
+            );
+        } catch (Exception ignored) {
+        }
+
+        int removedCount = 0;
+        if (applyCleanup) {
+            removedCount = purgeDischargedFromActivePatients();
+        }
+
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("applyCleanup", applyCleanup);
+        out.put("staleActiveCount", staleActive != null ? staleActive.size() : 0);
+        out.put("staleTempActiveCount", staleTempActive != null ? staleTempActive.size() : 0);
+        out.put("removedCount", removedCount);
+        out.put("staleActiveRecords", staleActive);
+        out.put("staleTempActiveRecords", staleTempActive);
+        return out;
     }
 }

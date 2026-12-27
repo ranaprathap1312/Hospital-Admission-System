@@ -39,8 +39,8 @@ const CaseSheetReceivedPanel = ({ onClose, onOpenPatientSearch }) => {
   const [ipTo, setIpTo] = useState('');
   const [patientNameTo, setPatientNameTo] = useState('');
   const [boxNumber, setBoxNumber] = useState('1');
-  const [cupboardNumber, setCupboardNumber] = useState('1');
-  const [layerNumber, setLayerNumber] = useState('1');
+  const [cupboardNumber, setCupboardNumber] = useState('');
+  const [layerNumber, setLayerNumber] = useState('');
 
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -130,8 +130,8 @@ const CaseSheetReceivedPanel = ({ onClose, onOpenPatientSearch }) => {
     setIpTo(String(row.ipTo || ''));
     setPatientNameTo(String(row.patientNameTo || ''));
     setBoxNumber(String(row.boxNumber || '1'));
-    setCupboardNumber(String(row.cupboardNumber || '1'));
-    setLayerNumber(String(row.layerNumber || '1'));
+    setCupboardNumber(row.cupboardNumber ? String(row.cupboardNumber) : '');
+    setLayerNumber(row.layerNumber ? String(row.layerNumber) : '');
     setErrorMsg('');
     setSearchModalOpen(false);
     showToast(`✎ Loaded Box No. ${row.boxNumber} (${row.prefixCode}${row.serialFrom}–${row.serialTo}) for editing.`);

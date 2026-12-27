@@ -894,4 +894,24 @@ public class PatientController {
                 .body(java.util.Map.of("error", e.getMessage()));
         }
     }
+
+    @GetMapping("/reconcile-active-discharged")
+    public ResponseEntity<?> previewReconcileActiveVsDischarged() {
+        try {
+            return ResponseEntity.ok(patientService.reconcileActiveVsDischarged(false));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(java.util.Map.of("error", e.getMessage()));
+        }
+    }
+
+    @PostMapping("/reconcile-active-discharged/apply")
+    public ResponseEntity<?> applyReconcileActiveVsDischarged() {
+        try {
+            return ResponseEntity.ok(patientService.reconcileActiveVsDischarged(true));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(java.util.Map.of("error", e.getMessage()));
+        }
+    }
 }
