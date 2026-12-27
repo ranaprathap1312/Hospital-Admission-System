@@ -13,7 +13,7 @@ import { LiveReportModal } from '../components/LiveReportModal';
 import { SuccessModal } from '../components/UIComponents';
 import PremiumStatusModal from '../components/PremiumStatusModal';
 import CompanyWiseBillReportModal from '../components/CompanyWiseBillReportModal';
-import { fetchMasterCompanies, getInitialMasterCompanies } from '../utils/companyMasterIntegration';
+import { fetchMasterCompanies, getInitialMasterCompanies, findMatchingMasterCompanies, findBestMasterCompanyMatch } from '../utils/companyMasterIntegration';
 import './BillDashboard.css';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
@@ -1015,15 +1015,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     };
   });
 
-  const filteredCompanies = (Array.isArray(dbCompanyList) ? dbCompanyList : []).filter(company => {
-    if (!company || !company.name) return false;
-    const q = (searchTerm || '').trim().toLowerCase();
-    if (!q) return true;
-    const codeStr = getMasterCompanyCode(company).toLowerCase();
-    const idStr = String(company.id || '').toLowerCase();
-    const gstStr = String(company.gstNumber || '').toLowerCase();
-    return company.name.toLowerCase().includes(q) || codeStr.includes(q) || idStr.includes(q) || gstStr.includes(q);
-  });
+  const filteredCompanies = findMatchingMasterCompanies(searchTerm, dbCompanyList);
 
   const getSelectedCompanyPendingAmount = () => {
     if (!formData.companyName) return 0;
@@ -2470,7 +2462,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     const matched = safeList.find(c => c && (
       (c.name && c.name.trim().toUpperCase() === upperText) ||
       (pastedCodeKey && normalizeCompanyCodeKey(getMasterCompanyCode(c)) === pastedCodeKey)
-    ));
+    )) || findBestMasterCompanyMatch(pastedText, safeList, 0.82);
 
     if (matched) {
       e.preventDefault();
@@ -2508,7 +2500,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         companyBankName: (matched.bankName || '').toUpperCase()
       }));
     } else {
-      if (val.trim() && !safeList.some(c => c && c.name && c.name.toLowerCase().includes(val.toLowerCase()))) {
+      const hasCandidates = val.trim() ? findMatchingMasterCompanies(val, safeList).length > 0 : true;
+      if (val.trim() && !hasCandidates) {
         setCompanyValidationError(`❌ "${val}" is not in Master List.`);
       } else {
         setCompanyValidationError('');
@@ -2546,20 +2539,24 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           }
         }
 
-        // 2. If search term matches a company, select it!
+        // 2. If search term matches a company (exact, normalized, or spelling/singular-plural variant), select it!
         if (currentSearch) {
-          const searchMatched = safeList.find(c => c && c.name && c.name.trim().toUpperCase() === currentSearch);
+          const searchMatched =
+            safeList.find(c => c && c.name && c.name.trim().toUpperCase() === currentSearch) ||
+            findBestMasterCompanyMatch(currentSearch, safeList, 0.82);
           if (searchMatched) {
             setSearchTerm(searchMatched.name);
             setCompanyValidationError('');
             return {
               ...prev,
+              companyCode: getMasterCompanyCode(searchMatched),
               companyName: searchMatched.name.toUpperCase(),
               address: (searchMatched.address || '').toUpperCase(),
               companyGst: (searchMatched.gstNumber || '').toUpperCase(),
               companyPhone: searchMatched.phoneNumber || '',
               companyBank: searchMatched.bankAccountNumber || '',
-              companyIfsc: searchMatched.ifscCode || ''
+              companyIfsc: (searchMatched.ifscCode || '').toUpperCase(),
+              companyBankName: (searchMatched.bankName || '').toUpperCase()
             };
           }
         }
@@ -2668,12 +2665,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
     const normSup = (s) => String(s || '').split(',')[0].trim().replace(/\s+/g, ' ').toUpperCase();
     const safeList = Array.isArray(dbCompanyList) ? dbCompanyList : [];
-    const matchedMasterComp = safeList.find(
-      c => c && c.name && (
-        c.name.trim().toUpperCase() === (formData.companyName || '').trim().toUpperCase() ||
-        normSup(c.name) === normSup(formData.companyName)
-      )
-    );
+    const lookupQuery = (formData.companyCode || formData.companyName || searchTerm || '').trim();
+    const matchedMasterComp =
+      safeList.find(
+        c => c && c.name && (
+          c.name.trim().toUpperCase() === (formData.companyName || '').trim().toUpperCase() ||
+          normSup(c.name) === normSup(formData.companyName) ||
+          (formData.companyCode && normalizeCompanyCodeKey(getMasterCompanyCode(c)) === normalizeCompanyCodeKey(formData.companyCode))
+        )
+      ) || findBestMasterCompanyMatch(lookupQuery, safeList, 0.82);
     if (!matchedMasterComp) {
       setError("Please select a registered company from the dropdown list. Manual entry of unregistered companies is not allowed.");
       companyInputRef.current?.focus();

@@ -1646,5 +1646,164 @@ export const verifyEtenderEmailOtp = async (arg1, arg2 = '', arg3 = null) => {
   };
 };
 
+// --- Normalized & Fuzzy Company Master Matching (Spaces, Spelling Variations, Singular/Plural, Code) ---
+
+const COMPANY_TOKEN_SYNONYMS = {
+  AGENCIES: 'AGENCY',
+  AGENCY: 'AGENCY',
+  ENTERPRISES: 'ENTERPRISE',
+  ENTERPRISE: 'ENTERPRISE',
+  TRADERS: 'TRADER',
+  TRADER: 'TRADER',
+  SUPPLIERS: 'SUPPLIER',
+  SUPPLIER: 'SUPPLIER',
+  DISTRIBUTORS: 'DISTRIBUTOR',
+  DISTRIBUTOR: 'DISTRIBUTOR',
+  MEDICALS: 'MEDICAL',
+  MEDICAL: 'MEDICAL',
+  PHARMACEUTICALS: 'PHARMA',
+  PHARMACEUTICAL: 'PHARMA',
+  PHARMA: 'PHARMA',
+  SURGICALS: 'SURGICAL',
+  SURGICAL: 'SURGICAL',
+  CORPORATION: 'CORP',
+  CORP: 'CORP',
+  LIMITED: 'LTD',
+  LTD: 'LTD',
+  PRIVATE: 'PVT',
+  PVT: 'PVT',
+  SHREE: 'SRI',
+  SHRE: 'SRI',
+  SHRY: 'SRI',
+  SRI: 'SRI',
+  AND: '&'
+};
+
+export const normalizeCompanyTokens = (name) => {
+  const cleaned = String(name || '')
+    .toUpperCase()
+    .replace(/&/g, ' & ')
+    .replace(/[^A-Z0-9&\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return [];
+  return cleaned
+    .split(' ')
+    .filter(Boolean)
+    .map((tok) => COMPANY_TOKEN_SYNONYMS[tok] || tok);
+};
+
+const phoneticKey = (tok) =>
+  String(tok || '')
+    .replace(/PH/g, 'F')
+    .replace(/AIY/g, 'AY')
+    .replace(/EIY/g, 'EY')
+    .replace(/IY/g, 'Y')
+    .replace(/EE/g, 'I')
+    .replace(/OO/g, 'U')
+    .replace(/(.)\1+/g, '$1');
+
+const levenshteinDist = (a, b) => {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  return dp[m][n];
+};
+
+const tokenSimilarity = (qTok, cTok) => {
+  if (!qTok || !cTok) return 0;
+  if (qTok === cTok) return 1;
+  if (phoneticKey(qTok) === phoneticKey(cTok)) return 0.95;
+  if (cTok.includes(qTok) && qTok.length >= 3) return 0.9;
+  const maxLen = Math.max(qTok.length, cTok.length);
+  if (maxLen <= 2) return 0;
+  const dist = levenshteinDist(qTok, cTok);
+  const sim = 1 - dist / maxLen;
+  return sim >= 0.72 ? sim : 0;
+};
+
+export const scoreCompanyMasterMatch = (query, company) => {
+  if (!company || !company.name) return 0;
+  const rawQ = String(query || '').trim().toUpperCase();
+  if (!rawQ) return 1;
+
+  const code = formatCompanyCode(company).toUpperCase();
+  const qCode = rawQ.replace(/^COMP-/, 'C');
+  if (code === rawQ || code === qCode || String(company.id || '').toUpperCase() === rawQ) return 1;
+
+  const gst = String(company.gstNumber || '').trim().toUpperCase();
+  if (gst && gst === rawQ) return 1;
+
+  const cName = String(company.name).trim().toUpperCase();
+  if (cName === rawQ) return 1;
+
+  const qTokens = normalizeCompanyTokens(rawQ);
+  const cTokens = normalizeCompanyTokens(cName);
+  if (qTokens.length === 0 || cTokens.length === 0) return 0;
+
+  if (qTokens.join(' ') === cTokens.join(' ')) return 0.98;
+  if (cName.includes(rawQ) || code.toLowerCase().includes(rawQ.toLowerCase()) || gst.includes(rawQ)) return 0.92;
+
+  // Token-by-token best match
+  let totalScore = 0;
+  let matchedCount = 0;
+  for (const qt of qTokens) {
+    let bestTok = 0;
+    for (const ct of cTokens) {
+      const s = tokenSimilarity(qt, ct);
+      if (s > bestTok) bestTok = s;
+    }
+    if (bestTok > 0) matchedCount += 1;
+    totalScore += bestTok;
+  }
+
+  if (matchedCount === qTokens.length) {
+    const avg = totalScore / qTokens.length;
+    const lenPenalty = Math.abs(cTokens.length - qTokens.length) * 0.03;
+    return Math.max(0.7, Math.min(0.97, avg - lenPenalty));
+  }
+
+  return 0;
+};
+
+export const findMatchingMasterCompanies = (query, companiesList) => {
+  const list = Array.isArray(companiesList) ? companiesList : [];
+  const rawQ = String(query || '').trim();
+  if (!rawQ) return list.filter((c) => c && c.name);
+
+  return list
+    .map((company) => ({ company, score: scoreCompanyMasterMatch(rawQ, company) }))
+    .filter((item) => item.score >= 0.72)
+    .sort((a, b) => b.score - a.score)
+    .map((item) => item.company);
+};
+
+export const findBestMasterCompanyMatch = (query, companiesList, minScore = 0.82) => {
+  const list = Array.isArray(companiesList) ? companiesList : [];
+  const rawQ = String(query || '').trim();
+  if (!rawQ) return null;
+
+  let best = null;
+  let bestScore = 0;
+  for (const company of list) {
+    const score = scoreCompanyMasterMatch(rawQ, company);
+    if (score > bestScore) {
+      bestScore = score;
+      best = company;
+    }
+  }
+  return bestScore >= minScore ? best : null;
+};
+
 
 
