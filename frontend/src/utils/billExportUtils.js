@@ -1169,7 +1169,7 @@ export const resolveHeadOfAccountForCategory = (billCategory = '', subHead = '',
 
   if (isIfhrms) {
     const subHeadText = '01 – Medical Stores and Equipment (Medicines)';
-    const detailHeadText = 'General';
+    const detailHeadText = exactSubHead || String(detailHead ?? '').trim() || 'General';
     return {
       isIfhrms: true,
       subHeadText,
@@ -1425,12 +1425,12 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   doc.line(marginX, curY, pageWidth - marginX, curY);
   curY += 5.2;
 
-  // 3. K.Dis. No., Payment Ref No. (if entered), and Dated
+  // 3. K.Dis. No. and Dated (Payment Ref. No. moved to Ref. item 3)
   const paymentRefClean = String(options.paymentRef || firstBill.paymentRef || '').trim();
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(0, 0, 0);
-  doc.text(`K.Dis. No.: ${cleanKDis}${paymentRefClean ? `   |   Payment Ref. No.: ${paymentRefClean}` : ''}`, marginX, curY);
+  doc.text(`K.Dis. No.: ${cleanKDis}`, marginX, curY);
   doc.text(`Dated: ${proceedingDateStr}`, pageWidth - marginX, curY, { align: 'right' });
   curY += 6;
 
@@ -1465,7 +1465,14 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   curY += refLines1.length * 4.6;
   const refLines2 = doc.splitTextToSize(refLine2, bodyW);
   doc.text(refLines2, bodyX, curY);
-  curY += refLines2.length * 4.6 + 2.5;
+  curY += refLines2.length * 4.6;
+  if (paymentRefClean) {
+    const refLine3 = `3. Payment Ref. No.: ${paymentRefClean}`;
+    const refLines3 = doc.splitTextToSize(refLine3, bodyW);
+    doc.text(refLines3, bodyX, curY);
+    curY += refLines3.length * 4.6;
+  }
+  curY += 2.5;
 
   // Divider line before ORDER
   doc.setLineWidth(0.35);
@@ -1579,7 +1586,11 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   doc.text(certLines, marginX, curY);
   curY += certLines.length * 4.3 + 2.5;
 
-  // 9. Applicable Expenditure Head (Conditional on Payment Mode: IFHRMS vs exact selected Sub Code / Sub Head)
+  // 9. Applicable Expenditure Head (Left) + Payment Mode / Sub Head / Bill Category (Right)
+  const hoaStartY = curY;
+  const metaX = 138;
+  const metaMaxW = pageWidth - marginX - metaX;
+
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(9.5);
   doc.text('Head of Account :', marginX, curY);
@@ -1588,12 +1599,29 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   doc.setFont('Roboto', 'bold');
   const headLines = headOfAccountInfo.lines || [];
   headLines.forEach((hl) => {
-    doc.text(hl, marginX + 6, curY);
-    curY += 4.3;
+    const wrappedHl = doc.splitTextToSize(hl, metaX - (marginX + 6) - 3);
+    doc.text(wrappedHl, marginX + 6, curY);
+    curY += wrappedHl.length * 4.3;
+  });
+  const headEndY = curY;
+
+  // Right-side summary: Payment Mode, Sub Head, Bill Category
+  let metaY = hoaStartY;
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(9.5);
+  const metaItems = [
+    `Payment Mode : ${String(paymentMode || '—').trim() || '—'}`,
+    `Sub Head : ${String(selectedSubHead || '—').trim() || '—'}`,
+    `Bill Category : ${String(billCategory || '—').trim() || '—'}`
+  ];
+  metaItems.forEach((mi) => {
+    const wrappedMi = doc.splitTextToSize(mi, metaMaxW);
+    doc.text(wrappedMi, metaX, metaY);
+    metaY += wrappedMi.length * 4.6;
   });
 
   // Compact blank space for physical signature
-  curY += 10;
+  curY = Math.max(headEndY, metaY) + 10;
   if (curY > 272) {
     doc.addPage();
     drawDraftWatermarkAndBanner();

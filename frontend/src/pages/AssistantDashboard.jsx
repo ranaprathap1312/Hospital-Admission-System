@@ -6897,7 +6897,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         totalAmount: totalNet,
         grossAmount: effectiveGross,
         operatingDate: bulkPaymentForm.operatingDate || todayIso,
+        entryDate: bulkPaymentForm.operatingDate || todayIso,
+        completedDate: bulkPaymentForm.operatingDate || todayIso,
         paymentMode: effectivePaymentMode,
+        paymentModeSelection: bulkPaymentForm.paymentMode || '',
+        customPaymentMode: (bulkPaymentForm.paymentMode === 'Other' || bulkPaymentForm.paymentMode === 'Other / Specific')
+          ? String(bulkPaymentForm.customPaymentMode || '').trim()
+          : '',
         subHead: effectiveSubHead,
         billCategory: effectiveBillCategory,
         billDescription: effectiveBillDescription,
@@ -14745,20 +14751,23 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       const sumNet = sortedBatchHistory.reduce((acc, b) => acc + (Number(b.netAmount ?? b.totalAmount ?? 0) || 0), 0);
                       return (
                         <div style={{ overflowX: 'auto', border: '1.5px solid #cbd5e1', borderRadius: '0.6rem', backgroundColor: '#ffffff' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
                             <thead>
                               <tr style={{ backgroundColor: '#0f3d7a', color: '#ffffff', textAlign: 'center' }}>
-                                <th style={{ padding: '0.6rem 0.55rem', borderRight: '1px solid #335c94' }}>Sl.No</th>
-                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94' }}>Date Entry</th>
-                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94' }}>Batch Completed Date ↓</th>
-                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94' }}>Paid Date</th>
-                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94' }}>Batch Number ↑</th>
-                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94' }}>No. of Bills</th>
-                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94', textAlign: 'right' }}>Gross Amount (₹)</th>
-                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94', textAlign: 'right' }}>Net Amount (₹)</th>
-                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94' }}>Download Proceeding PDF</th>
-                                <th style={{ padding: '0.6rem 0.65rem', borderRight: '1px solid #335c94' }}>Download Excel</th>
-                                <th style={{ padding: '0.6rem 0.65rem' }}>Completed Status</th>
+                                <th style={{ padding: '0.55rem 0.5rem', borderRight: '1px solid #335c94' }}>Sl.No</th>
+                                <th style={{ padding: '0.55rem 0.55rem', borderRight: '1px solid #335c94' }}>Batch Completed Date ↓</th>
+                                <th style={{ padding: '0.55rem 0.55rem', borderRight: '1px solid #335c94' }}>Batch Number ↑</th>
+                                <th style={{ padding: '0.55rem 0.55rem', borderRight: '1px solid #335c94' }}>Payment Mode</th>
+                                <th style={{ padding: '0.55rem 0.55rem', borderRight: '1px solid #335c94' }}>Specific (If Applicable)</th>
+                                <th style={{ padding: '0.55rem 0.55rem', borderRight: '1px solid #335c94' }}>Sub Code / Sub Head</th>
+                                <th style={{ padding: '0.55rem 0.55rem', borderRight: '1px solid #335c94' }}>Bill Category</th>
+                                <th style={{ padding: '0.55rem 0.55rem', borderRight: '1px solid #335c94' }}>Ref. No. (KDS No.)</th>
+                                <th style={{ padding: '0.55rem 0.5rem', borderRight: '1px solid #335c94' }}>No. of Bills</th>
+                                <th style={{ padding: '0.55rem 0.55rem', borderRight: '1px solid #335c94', textAlign: 'right' }}>Gross Amount (₹)</th>
+                                <th style={{ padding: '0.55rem 0.55rem', borderRight: '1px solid #335c94', textAlign: 'right' }}>Net Amount (₹)</th>
+                                <th style={{ padding: '0.55rem 0.55rem', borderRight: '1px solid #335c94' }}>Download Proceeding PDF</th>
+                                <th style={{ padding: '0.55rem 0.55rem', borderRight: '1px solid #335c94' }}>Download Excel</th>
+                                <th style={{ padding: '0.55rem 0.55rem' }}>Status</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -14770,95 +14779,122 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                   String(bHist.batchStatus || '').toUpperCase().includes('PAID') ||
                                   String(bHist.batchStatus || '').toUpperCase().includes('COMPLETED — PAID')
                                 );
-                                const entryDateDisp = normalizeBatchSortDate(bHist.entryDate || bHist.operatingDate) !== '0000-00-00'
-                                  ? normalizeBatchSortDate(bHist.entryDate || bHist.operatingDate)
-                                  : '—';
                                 const completedDateDisp = normalizeBatchSortDate(bHist.completedDate || bHist.paidDate || bHist.paidAt || bHist.forwardedDate || bHist.operatingDate) !== '0000-00-00'
                                   ? normalizeBatchSortDate(bHist.completedDate || bHist.paidDate || bHist.paidAt || bHist.forwardedDate || bHist.operatingDate)
                                   : '—';
-                                const paidDateDisp = isPaidCompleted && normalizeBatchSortDate(bHist.paidDate || bHist.paidAt || bHist.completedDate) !== '0000-00-00'
-                                  ? normalizeBatchSortDate(bHist.paidDate || bHist.paidAt || bHist.completedDate)
-                                  : '—';
+                                const firstHistBill = Array.isArray(bHist.bills) && bHist.bills.length > 0 ? bHist.bills[0] : {};
+                                const rawPayMode = String(bHist.paymentMode || firstHistBill.paymentMode || '').trim();
+                                const rawCustomPayMode = String(bHist.customPaymentMode || '').trim();
+                                const standardPayModes = ['IFSC / NEFT', 'ECS', 'RTGS', 'CHEQUE', 'CASH', 'TREASURY', 'IFHRMS'];
+                                const isExplicitOther =
+                                  bHist.paymentModeSelection === 'Other / Specific' ||
+                                  bHist.paymentModeSelection === 'Other' ||
+                                  rawPayMode === 'Other / Specific' ||
+                                  rawPayMode === 'Other';
+                                const isStandardMode = !isExplicitOther && standardPayModes.includes(rawPayMode.toUpperCase());
+                                const paymentModeDisp = !rawPayMode
+                                  ? '—'
+                                  : isStandardMode
+                                    ? rawPayMode
+                                    : 'Other / Specific';
+                                const specificPayModeDisp = isStandardMode
+                                  ? '—'
+                                  : (rawCustomPayMode || (rawPayMode && rawPayMode !== 'Other / Specific' && rawPayMode !== 'Other' ? rawPayMode : '—'));
+                                const subHeadDisp = String(bHist.subHead || firstHistBill.subHead || '').trim() || '—';
+                                const billCategoryDisp = String(bHist.billCategory || firstHistBill.billCategory || '').trim() || '—';
+                                const refNoDisp = String(
+                                  bHist.paymentRef ||
+                                  firstHistBill.paymentRef ||
+                                  bHist.chequeNo ||
+                                  bHist.tokenNo ||
+                                  ''
+                                ).trim() || '—';
                                 const billCnt = bHist.billCount || bHist.count || (bHist.bills ? bHist.bills.length : 0);
                                 const grossAmt = Number(bHist.grossAmount ?? bHist.totalAmount ?? bHist.netAmount ?? 0) || 0;
                                 const netAmt = Number(bHist.netAmount ?? bHist.totalAmount ?? 0) || 0;
 
                                 return (
                                   <tr key={`${bNoFormatted}_${hIdx}`} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: hIdx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                                    <td style={{ padding: '0.5rem 0.55rem', textAlign: 'center', fontWeight: '800' }}>{hIdx + 1}</td>
-                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center', fontWeight: '700' }}>{entryDateDisp}</td>
-                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center', fontWeight: '800' }}>{completedDateDisp}</td>
-                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center', fontWeight: '700' }}>{paidDateDisp}</td>
-                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center' }}>
-                                      <span style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.2rem 0.65rem', borderRadius: '0.35rem', fontWeight: '900', fontSize: '0.78rem' }}>
+                                    <td style={{ padding: '0.45rem 0.5rem', textAlign: 'center', fontWeight: '800' }}>{hIdx + 1}</td>
+                                    <td style={{ padding: '0.45rem 0.55rem', textAlign: 'center', fontWeight: '800' }}>{completedDateDisp}</td>
+                                    <td style={{ padding: '0.45rem 0.55rem', textAlign: 'center' }}>
+                                      <span style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.2rem 0.6rem', borderRadius: '0.35rem', fontWeight: '900', fontSize: '0.76rem' }}>
                                         {bNoFormatted}
                                       </span>
                                     </td>
-                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center', fontWeight: '800' }}>{billCnt}</td>
-                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'right', fontWeight: '800' }}>{grossAmt.toLocaleString('en-IN')}</td>
-                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>{netAmt.toLocaleString('en-IN')}</td>
-                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center' }}>
+                                    <td style={{ padding: '0.45rem 0.55rem', textAlign: 'center', fontWeight: '700', color: '#1e293b' }}>{paymentModeDisp}</td>
+                                    <td style={{ padding: '0.45rem 0.55rem', textAlign: 'center', fontWeight: '700', color: '#334155' }}>{specificPayModeDisp}</td>
+                                    <td style={{ padding: '0.45rem 0.55rem', textAlign: 'center', fontWeight: '800', color: '#1e293b' }}>{subHeadDisp}</td>
+                                    <td style={{ padding: '0.45rem 0.55rem', textAlign: 'center', fontWeight: '800', color: '#1e293b' }}>{billCategoryDisp}</td>
+                                    <td style={{ padding: '0.45rem 0.55rem', textAlign: 'center', fontWeight: '800', color: '#0f172a' }}>{refNoDisp}</td>
+                                    <td style={{ padding: '0.45rem 0.5rem', textAlign: 'center', fontWeight: '800' }}>{billCnt}</td>
+                                    <td style={{ padding: '0.45rem 0.55rem', textAlign: 'right', fontWeight: '800' }}>{grossAmt.toLocaleString('en-IN')}</td>
+                                    <td style={{ padding: '0.45rem 0.55rem', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>{netAmt.toLocaleString('en-IN')}</td>
+                                    <td style={{ padding: '0.45rem 0.5rem', textAlign: 'center' }}>
                                       <button
                                         type="button"
+                                        title="Download Proceeding PDF"
                                         onClick={() => handleDownloadFinalProceedingPDF(bHist)}
                                         style={{
-                                          padding: '0.35rem 0.7rem',
+                                          padding: '0.3rem 0.65rem',
                                           backgroundColor: '#f1f5f9',
                                           color: '#1e293b',
                                           border: '1px solid #cbd5e1',
                                           borderRadius: '0.35rem',
                                           fontWeight: '800',
-                                          fontSize: '0.73rem',
+                                          fontSize: '0.72rem',
                                           cursor: 'pointer',
                                           display: 'inline-flex',
                                           alignItems: 'center',
                                           gap: '0.3rem'
                                         }}
                                       >
-                                        <FileDown size={13} /> DOWNLOAD PROCEEDING PDF
+                                        <FileDown size={13} /> PDF
                                       </button>
                                     </td>
-                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center' }}>
+                                    <td style={{ padding: '0.45rem 0.5rem', textAlign: 'center' }}>
                                       <button
                                         type="button"
+                                        title="Download Excel"
                                         onClick={() => handleDownloadCreatedBatchExcel(bHist)}
                                         style={{
-                                          padding: '0.35rem 0.7rem',
+                                          padding: '0.3rem 0.65rem',
                                           backgroundColor: '#0284c7',
                                           color: '#ffffff',
                                           border: 'none',
                                           borderRadius: '0.35rem',
                                           fontWeight: '800',
-                                          fontSize: '0.73rem',
+                                          fontSize: '0.72rem',
                                           cursor: 'pointer',
                                           display: 'inline-flex',
                                           alignItems: 'center',
                                           gap: '0.3rem'
                                         }}
                                       >
-                                        <FileSpreadsheet size={13} /> DOWNLOAD EXCEL
+                                        <FileSpreadsheet size={13} /> EXCEL
                                       </button>
                                     </td>
-                                    <td style={{ padding: '0.5rem 0.65rem', textAlign: 'center' }}>
+                                    <td style={{ padding: '0.45rem 0.5rem', textAlign: 'center' }}>
                                       <button
                                         type="button"
+                                        title={isPaidCompleted ? 'Completed (இறுதி முடிவு)' : 'Paid All (பணம் செலுத்துதல்)'}
                                         disabled={isPaidCompleted || isForwardingBulk}
                                         onClick={() => handlePaidAllBatch(bHist)}
                                         style={{
-                                          padding: '0.35rem 0.75rem',
+                                          padding: '0.3rem 0.65rem',
                                           backgroundColor: isPaidCompleted ? '#dcfce7' : '#16a34a',
                                           color: isPaidCompleted ? '#166534' : '#ffffff',
                                           border: isPaidCompleted ? '1px solid #86efac' : 'none',
                                           borderRadius: '0.35rem',
                                           fontWeight: '900',
-                                          fontSize: '0.73rem',
+                                          fontSize: '0.72rem',
                                           cursor: isPaidCompleted ? 'default' : 'pointer',
                                           display: 'inline-flex',
                                           alignItems: 'center',
                                           gap: '0.3rem'
                                         }}
                                       >
-                                        {isPaidCompleted ? '✅ COMPLETED (இறுதி முடிவு)' : '💰 PAID ALL (பணம் செலுத்துதல்)'}
+                                        {isPaidCompleted ? '✅ COMPLETED' : '💰 PAID ALL'}
                                       </button>
                                     </td>
                                   </tr>
@@ -14867,13 +14903,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             </tbody>
                             <tfoot>
                               <tr style={{ backgroundColor: '#fef9c3', fontWeight: '900', borderTop: '2px solid #cbd5e1' }}>
-                                <td colSpan={5} style={{ padding: '0.6rem 0.75rem', textAlign: 'center', fontSize: '0.86rem' }}>
+                                <td colSpan={8} style={{ padding: '0.55rem 0.75rem', textAlign: 'center', fontSize: '0.84rem' }}>
                                   Total ({sortedBatchHistory.length} Batches)
                                 </td>
-                                <td style={{ padding: '0.6rem 0.65rem', textAlign: 'center', fontSize: '0.86rem' }}>{sumBills}</td>
-                                <td style={{ padding: '0.6rem 0.65rem', textAlign: 'right', fontSize: '0.86rem' }}>{formatCurrency(sumGross)}</td>
-                                <td style={{ padding: '0.6rem 0.65rem', textAlign: 'right', fontSize: '0.86rem', color: '#15803d' }}>{formatCurrency(sumNet)}</td>
-                                <td colSpan={3} style={{ padding: '0.6rem 0.65rem' }}></td>
+                                <td style={{ padding: '0.55rem 0.5rem', textAlign: 'center', fontSize: '0.84rem' }}>{sumBills}</td>
+                                <td style={{ padding: '0.55rem 0.55rem', textAlign: 'right', fontSize: '0.84rem' }}>{formatCurrency(sumGross)}</td>
+                                <td style={{ padding: '0.55rem 0.55rem', textAlign: 'right', fontSize: '0.84rem', color: '#15803d' }}>{formatCurrency(sumNet)}</td>
+                                <td colSpan={3} style={{ padding: '0.55rem 0.5rem' }}></td>
                               </tr>
                             </tfoot>
                           </table>
@@ -15475,7 +15511,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
                             <div style={{ fontWeight: '900', fontSize: '0.88rem', marginBottom: '0.5rem', borderTop: '1.5px solid #000000', borderBottom: '1.5px solid #000000', padding: '0.35rem 0', color: '#000000' }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem' }}>
-                                <span>K.Dis. No.: {cleanPreviewBatchNo || '—'}{bulkPaymentForm.paymentRef ? `  |  Ref. No.: ${bulkPaymentForm.paymentRef}` : ''}</span>
+                                <span>K.Dis. No.: {cleanPreviewBatchNo || '—'}</span>
                                 <span>Dated: {previewDateDMY}</span>
                               </div>
                             </div>
@@ -15487,6 +15523,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               <strong>Ref:</strong><br />
                               1. G.O.Ms.No.150 &amp; 151, Health and Family Welfare Department, Dated: 30.01.1996.<br />
                               2. Invoices and Bills received from the respective Suppliers ({previewBills.length} {previewBills.length === 1 ? 'Bill' : 'Bills'}) verified and entered in Hospital Stock Register.
+                              {String(bulkPaymentForm.paymentRef || '').trim() && (
+                                <>
+                                  <br />
+                                  3. Payment Ref. No.: {String(bulkPaymentForm.paymentRef).trim()}
+                                </>
+                              )}
                             </div>
 
                             <div style={{ fontWeight: '900', textDecoration: 'underline', marginBottom: '0.3rem' }}>Order:</div>
@@ -15545,12 +15587,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             <div style={{ fontSize: '0.75rem', marginBottom: '0.4rem', textAlign: 'justify' }}>
                               The items have been received in good condition, taken into stock in the respective Hospital Stock Registers, and the prices charged are reasonable and in accordance with the approved rate contract / rules in force. The expenditure is debitable under the following Head of Account:
                             </div>
-                            <div style={{ fontSize: '0.76rem', marginBottom: '0.6rem' }}>
-                              <strong>Head of Account :</strong>
-                              <div style={{ paddingLeft: '1rem', marginTop: '0.2rem', lineHeight: 1.5 }}>
-                                {(previewHeadOfAccount.lines || []).map((line, lIdx) => (
-                                  <div key={`hoa_line_${lIdx}`}>{line}</div>
-                                ))}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', fontSize: '0.76rem', marginBottom: '0.6rem' }}>
+                              <div style={{ flex: 1 }}>
+                                <strong>Head of Account :</strong>
+                                <div style={{ paddingLeft: '1rem', marginTop: '0.2rem', lineHeight: 1.5 }}>
+                                  {(previewHeadOfAccount.lines || []).map((line, lIdx) => (
+                                    <div key={`hoa_line_${lIdx}`}>{line}</div>
+                                  ))}
+                                </div>
+                              </div>
+                              <div style={{ minWidth: '185px', lineHeight: 1.6, fontWeight: '700' }}>
+                                <div><strong>Payment Mode :</strong> {previewPaymentMode || '—'}</div>
+                                <div><strong>Sub Head :</strong> {previewSubHead || '—'}</div>
+                                <div><strong>Bill Category :</strong> {previewBillCategory || '—'}</div>
                               </div>
                             </div>
 
