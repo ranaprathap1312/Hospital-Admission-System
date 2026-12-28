@@ -448,6 +448,7 @@ public class PatientService {
         return response;
     }
 
+    @Transactional
     public Patient admitPatient(Patient patient) {
         if (patient.getAadharNo() != null && patient.getAadharNo().trim().isEmpty()) {
             patient.setAadharNo(null);
