@@ -238,24 +238,34 @@ const PatientSearchPage = () => {
         }
       }
 
-      const merged = dbReport || localCached || (patientData.summary ? {
-        patientId: ip,
-        patientName: patientData.patientName || '',
-        age: patientData.age || '',
-        gender: patientData.gender || '',
-        wardName: patientData.wardName || '',
-        caseType: patientData.caseType || 'NON MLC',
-        mobileNo: patientData.mobileNo || '',
-        motherName: patientData.motherName || '',
-        address: patientData.address || '',
-        admissionDate: patientData.admissionDate || '',
-        admissionTime: patientData.admissionTime || '',
-        dischargeType: patientData.dischargeType || 'Normal Discharge',
-        dischargeDate: patientData.dischargeDate || '',
-        dischargeTime: patientData.dischargeTime || '',
-        conditionAtDischarge: 'Stable / Improved',
-        clinicalSummary: patientData.summary || ''
-      } : null);
+      const fallbackSummary = String(
+        dbReport?.clinicalSummary ||
+        localCached?.clinicalSummary ||
+        patientData.summary ||
+        ''
+      ).trim();
+
+      const merged = (dbReport || localCached || patientData.summary) ? {
+        ...(localCached || {}),
+        ...(dbReport || {}),
+        patientId: (dbReport?.patientId || localCached?.patientId || ip),
+        patientName: (dbReport?.patientName || localCached?.patientName || patientData.patientName || ''),
+        age: (dbReport?.age || localCached?.age || patientData.age || ''),
+        gender: (dbReport?.gender || localCached?.gender || patientData.gender || ''),
+        wardName: (dbReport?.wardName || localCached?.wardName || patientData.wardName || ''),
+        caseType: (dbReport?.caseType || localCached?.caseType || patientData.caseType || 'NON MLC'),
+        mobileNo: (dbReport?.mobileNo || localCached?.mobileNo || patientData.mobileNo || ''),
+        motherName: (dbReport?.motherName || localCached?.motherName || patientData.motherName || ''),
+        address: (dbReport?.address || localCached?.address || patientData.address || ''),
+        admissionDate: (dbReport?.admissionDate || localCached?.admissionDate || patientData.admissionDate || ''),
+        admissionTime: (dbReport?.admissionTime || localCached?.admissionTime || patientData.admissionTime || ''),
+        dischargeType: (dbReport?.dischargeType || localCached?.dischargeType || patientData.dischargeType || 'Normal Discharge'),
+        dischargeDate: (dbReport?.dischargeDate || localCached?.dischargeDate || patientData.dischargeDate || ''),
+        dischargeTime: (dbReport?.dischargeTime || localCached?.dischargeTime || patientData.dischargeTime || ''),
+        conditionAtDischarge: (dbReport?.conditionAtDischarge || localCached?.conditionAtDischarge || 'Stable / Improved'),
+        customCondition: (dbReport?.customCondition || localCached?.customCondition || ''),
+        clinicalSummary: fallbackSummary
+      } : null;
 
       setDisSummaryViewModal({
         open: true,
@@ -1972,7 +1982,23 @@ const PatientSearchPage = () => {
                             CLINICAL SUMMARY &amp; MEDICINE PRESCRIPTION
                           </div>
                           <div style={{ flex: 1, padding: '8px 10px', fontSize: '15px', fontWeight: 700, lineHeight: 1.45, color: '#000000', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
-                            {(disPage2Text ? disPage1Text : summaryText) || '—'}
+                            {(disPage2Text ? disPage1Text : summaryText) || (
+                              <div className="no-print" style={{ padding: '16px', textAlign: 'center', backgroundColor: '#fffbeb', border: '1.5px dashed #f59e0b', borderRadius: '8px', color: '#92400e', fontSize: '0.92rem' }}>
+                                <div style={{ fontWeight: 800, marginBottom: '8px' }}>
+                                  No Clinical Summary text has been saved yet for IP No: {ipDisplay}.
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDisSummaryViewModal({ open: false, loading: false, patient: null, report: null, error: '' });
+                                    navigate(`/discharge-summary/${encodeURIComponent(ipDisplay)}`, { state: { patient: { ...p, ...r, patientId: ipDisplay } } });
+                                  }}
+                                  style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '7px 16px', fontSize: '0.85rem', fontWeight: 800, cursor: 'pointer' }}
+                                >
+                                  Enter / Edit Discharge Summary
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </div>
 

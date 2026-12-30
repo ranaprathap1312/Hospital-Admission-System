@@ -107,7 +107,25 @@ public class PatientSummaryReportService {
                 cleanId, numPart, "%-" + numPart
         );
         if (!rows.isEmpty()) {
-            return mapRow(rows.get(0));
+            Map<String, Object> mapped = mapRow(rows.get(0));
+            if (str(mapped.get("clinicalSummary")).trim().isEmpty()) {
+                try {
+                    List<Map<String, Object>> disSummaryRows = jdbcTemplate.queryForList(
+                            "SELECT summary FROM discharge_entry "
+                                    + "WHERE (LOWER(TRIM(custom_patient_id)) = LOWER(TRIM(?)) "
+                                    + "   OR LOWER(TRIM(custom_patient_id)) = LOWER(TRIM(?)) "
+                                    + "   OR LOWER(TRIM(custom_patient_id)) LIKE LOWER(?)) "
+                                    + "  AND summary IS NOT NULL AND TRIM(summary) <> '' "
+                                    + "ORDER BY id DESC LIMIT 1",
+                            cleanId, numPart, "%-" + numPart
+                    );
+                    if (!disSummaryRows.isEmpty()) {
+                        mapped.put("clinicalSummary", str(disSummaryRows.get(0).get("summary")));
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            return mapped;
         }
 
         // Fallback: retrieve from discharge_entry (and destination discharge tables) if not yet in patient_summary_reports
