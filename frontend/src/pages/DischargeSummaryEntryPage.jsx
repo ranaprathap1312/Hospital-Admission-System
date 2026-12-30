@@ -37,6 +37,33 @@ const DISCHARGE_TYPES = [
   'Expired / Death'
 ];
 
+const DISCHARGE_ENTRY_OPTIONS = [
+  { key: 'N', label: 'Normal', apiType: 'Normal', summaryType: 'Normal Discharge', bg: '#dcfce7', border: '#22c55e', activeBg: '#16a34a', text: '#166534' },
+  { key: 'D', label: 'Death', apiType: 'Death', summaryType: 'Expired / Death', bg: '#fee2e2', border: '#ef4444', activeBg: '#dc2626', text: '#991b1b' },
+  { key: 'R', label: 'Refer / Transfer', apiType: 'Refer / Transfer', summaryType: 'Referred to Higher Center', bg: '#fef3c7', border: '#f59e0b', activeBg: '#d97706', text: '#92400e' },
+  { key: 'A', label: 'Abscondent', apiType: 'Abscondent', summaryType: 'Absconded', bg: '#f3e8ff', border: '#a855f7', activeBg: '#9333ea', text: '#6b21a8' }
+];
+
+const computeDestinationTable = (apiDischargeType, caseType, ward) => {
+  if (apiDischargeType === 'Death' || apiDischargeType === 'Expired / Death') return 'death_discharge';
+  if (String(caseType || '').toUpperCase() === 'MLC') return 'mlc_discharge';
+  if (['LWD', 'CH-M', 'CH-F', 'PS2', 'Labour Ward', 'CH-Children Ward', 'SNCU', 'Children Ward'].includes(ward)) {
+    return 'maternity_block_discharge';
+  }
+  if (['CMCHIS M', 'CMCHIS F', 'HD-Dialysis ward', 'CMCHIS Male Ward', 'CMCHIS Female Ward', 'Dialysis Ward'].includes(ward)) {
+    return 'insurance_block_discharge';
+  }
+  return 'general_side_discharge';
+};
+
+const inferEntryKeyFromType = (val) => {
+  const s = String(val || '').toLowerCase();
+  if (s.includes('death') || s.includes('expir')) return 'D';
+  if (s.includes('refer') || s.includes('transfer')) return 'R';
+  if (s.includes('abscond')) return 'A';
+  return 'N';
+};
+
 const DEFAULT_CLINICAL_SENTENCES = [
   { id: 'def-1', sentence: 'The patient showed good clinical improvement.', status: 'Active' },
   { id: 'def-2', sentence: 'The patient is advised to continue the prescribed medications.', status: 'Active' },
@@ -203,12 +230,20 @@ const DischargeSummaryEntryPage = () => {
   const isViewerOnly = location.pathname.startsWith('/discharge-summary-entry') || Boolean(location.state?.viewerOnly);
 
   const [patient, setPatient] = useState(initialPatient);
-  const [loadingPatient, setLoadingPatient] = useState(!initialPatient);
+  const [loadingPatient, setLoadingPatient] = useState(!initialPatient && Boolean(routePatientId));
 
-  // Ward Name + Full IP Number dropdown state
-  const [selectedWard, setSelectedWard] = useState(initialPatient?.wardName || '');
-  const [wardPatients, setWardPatients] = useState([]);
-  const [loadingWardPatients, setLoadingWardPatients] = useState(false);
+  // Keyboard-first Discharge Entry & IP Search state
+  const [ipSearchInput, setIpSearchInput] = useState(initialPatient?.patientId || routePatientId || '');
+  const [dischargeNo, setDischargeNo] = useState(initialPatient?.dischargeNumber || '');
+  const [isAlreadyDischarged, setIsAlreadyDischarged] = useState(
+    Boolean(initialPatient?.dischargeNumber || (initialPatient?.status && String(initialPatient.status).toUpperCase() !== 'ACTIVE'))
+  );
+  const [dischargeEntryKey, setDischargeEntryKey] = useState(() => inferEntryKeyFromType(initialPatient?.dischargeType));
+  const [savingDischargeEntry, setSavingDischargeEntry] = useState(false);
+  const [lookupError, setLookupError] = useState('');
+  const [dischargeEntryError, setDischargeEntryError] = useState('');
+  const ipInputRef = useRef(null);
+  const dischargeTypeRef = useRef(null);
 
   // Form fields
   const [dischargeType, setDischargeType] = useState('Normal Discharge');
@@ -395,59 +430,224 @@ const DischargeSummaryEntryPage = () => {
     };
   }, [patient?.patientId]);
 
-  // Fetch full IP numbers for the selected ward
-  const fetchWardPatients = useCallback(async (wardName) => {
-    if (!wardName) {
-      setWardPatients([]);
-      return;
+  // Sync dischargeNo / status when patient loads from route or initial load
+  useEffect(() => {
+    if (!patient) return;
+    if (patient.patientId) setIpSearchInput(patient.patientId);
+    if (patient.dischargeNumber) {
+      setDischargeNo(patient.dischargeNumber);
+      setIsAlreadyDischarged(true);
     }
-    setLoadingWardPatients(true);
-    try {
-      let res = await fetch(`${API_BASE_URL}/api/patients/portal-search?scope=ACTIVE&field=wardName&query=${encodeURIComponent(wardName)}&sort=LATEST&size=200`);
-      let list = [];
-      if (res.ok) {
-        const data = await res.json();
-        list = Array.isArray(data.content) ? data.content : [];
-      }
-      if (list.length === 0) {
-        const resAll = await fetch(`${API_BASE_URL}/api/patients/portal-search?scope=ALL&field=wardName&query=${encodeURIComponent(wardName)}&sort=LATEST&size=200`);
-        if (resAll.ok) {
-          const dataAll = await resAll.json();
-          list = Array.isArray(dataAll.content) ? dataAll.content : [];
-        }
-      }
-      setWardPatients(list);
-    } catch (err) {
-      console.error('Error fetching ward IP numbers:', err);
-      setWardPatients([]);
-    } finally {
-      setLoadingWardPatients(false);
+    if (patient.dischargeType) {
+      setDischargeEntryKey(inferEntryKeyFromType(patient.dischargeType));
     }
+  }, [patient]);
+
+  // Auto-focus IP Number input on initial load when no patient is selected
+  useEffect(() => {
+    if (!patient && !routePatientId && ipInputRef.current) {
+      ipInputRef.current.focus();
+    }
+  }, [patient, routePatientId]);
+
+  const handleSelectDischargeKey = useCallback((keyChar) => {
+    const upper = String(keyChar || '').toUpperCase();
+    const match = DISCHARGE_ENTRY_OPTIONS.find((o) => o.key === upper);
+    if (!match) return;
+    setDischargeEntryKey(match.key);
+    setDischargeType(match.summaryType);
   }, []);
 
-  useEffect(() => {
-    if (selectedWard) {
-      fetchWardPatients(selectedWard);
+  // Keyboard-first IP lookup across BOTH Active Patients and Discharged Patients
+  const handleFetchByIp = useCallback(async (overrideIp) => {
+    let cleanIp = String(overrideIp ?? ipSearchInput ?? '').trim().toUpperCase();
+    if (!cleanIp) {
+      setLookupError('Please enter an IP Number.');
+      ipInputRef.current?.focus();
+      return;
     }
-  }, [selectedWard, fetchWardPatients]);
-
-  const handleWardSelectChange = (ward) => {
-    setSelectedWard(ward);
-    if (!ward) {
-      setWardPatients([]);
+    if (/^\d+$/.test(cleanIp)) {
+      cleanIp = `${new Date().getFullYear()}-${cleanIp}`;
+      setIpSearchInput(cleanIp);
     }
-  };
 
-  const handleIpSelectChange = (ipValue) => {
-    if (!ipValue) return;
-    const found = wardPatients.find((wp) => String(wp.patientId) === String(ipValue));
-    if (found) {
-      setPatient(found);
-      if (location.pathname.startsWith('/discharge-summary-entry')) {
-        navigate(`/discharge-summary-entry/${encodeURIComponent(found.patientId)}`, { replace: true, state: { patient: found, viewerOnly: isViewerOnly } });
+    setLoadingPatient(true);
+    setLookupError('');
+    setDischargeEntryError('');
+
+    try {
+      const [activeRes, dischRes, masterRes, portalRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/patients/id/${encodeURIComponent(cleanIp)}`).catch(() => null),
+        fetch(`${API_BASE_URL}/api/patients/discharge-entry/${encodeURIComponent(cleanIp)}`).catch(() => null),
+        fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${encodeURIComponent(cleanIp)}`).catch(() => null),
+        fetch(`${API_BASE_URL}/api/patients/portal-search?scope=ALL&field=patientId&query=${encodeURIComponent(cleanIp)}&size=1`).catch(() => null)
+      ]);
+
+      const activeData = activeRes && activeRes.ok ? await activeRes.json() : null;
+      const dischData = dischRes && dischRes.ok ? await dischRes.json() : null;
+      const masterData = masterRes && masterRes.ok ? await masterRes.json() : null;
+      let portalPatient = null;
+      if (portalRes && portalRes.ok) {
+        const pJson = await portalRes.json();
+        if (Array.isArray(pJson.content) && pJson.content.length > 0) {
+          portalPatient = pJson.content[0];
+        }
       }
+
+      const merged = {
+        ...(portalPatient || {}),
+        ...(masterData || {}),
+        ...(activeData || {}),
+        ...(dischData || {})
+      };
+
+      if (!merged || (!merged.patientId && !merged.patientName)) {
+        setLookupError(`No patient found for IP Number "${cleanIp}".`);
+        setLoadingPatient(false);
+        ipInputRef.current?.focus();
+        return;
+      }
+
+      merged.patientId = merged.patientId || cleanIp;
+      if (!merged.wardName && merged.admissionWard) {
+        merged.wardName = merged.admissionWard;
+      }
+
+      const isDischarged = Boolean(
+        dischData?.dischargeNumber ||
+        merged.dischargeNumber ||
+        (activeData && activeData.status && String(activeData.status).toUpperCase() !== 'ACTIVE') ||
+        (!activeData && dischData)
+      );
+
+      setPatient(merged);
+      setIsAlreadyDischarged(isDischarged);
+      setDischargeNo(dischData?.dischargeNumber || merged.dischargeNumber || '');
+
+      if (isDischarged) {
+        const dType = dischData?.dischargeType || merged.dischargeType || 'Normal Discharge';
+        const dKey = inferEntryKeyFromType(dType);
+        const opt = DISCHARGE_ENTRY_OPTIONS.find((o) => o.key === dKey);
+        setDischargeEntryKey(dKey);
+        setDischargeType(opt ? opt.summaryType : dType);
+        if (dischData?.dischargeDate) {
+          const iso = String(dischData.dischargeDate);
+          if (iso.includes('T')) {
+            setDischargeDate(iso.split('T')[0]);
+            setDischargeTime(iso.split('T')[1].slice(0, 5));
+          } else if (/^\d{4}-\d{2}-\d{2}/.test(iso)) {
+            setDischargeDate(iso.slice(0, 10));
+          }
+        }
+        showToast(`Loaded Discharged Patient ${merged.patientId} — Ready for Discharge Summary`);
+        setTimeout(() => textareaRef.current?.focus(), 80);
+      } else {
+        setDischargeEntryKey('N');
+        setDischargeType('Normal Discharge');
+        showToast(`Loaded Active Patient ${merged.patientId} — Select Discharge Type (N/D/R/A)`);
+        setTimeout(() => dischargeTypeRef.current?.focus(), 80);
+      }
+    } catch (err) {
+      console.error('IP Lookup error:', err);
+      setLookupError('Unable to reach server while searching IP Number.');
+    } finally {
+      setLoadingPatient(false);
     }
-  };
+  }, [ipSearchInput, showToast]);
+
+  const handleSaveDischargeEntry = useCallback(async () => {
+    if (!patient?.patientId) {
+      setDischargeEntryError('Please fetch a patient by IP Number first.');
+      ipInputRef.current?.focus();
+      return;
+    }
+    if (isAlreadyDischarged && dischargeNo) {
+      showToast(`Already discharged (${dischargeNo}). Proceed to Discharge Summary.`);
+      textareaRef.current?.focus();
+      return;
+    }
+
+    const selectedOpt = DISCHARGE_ENTRY_OPTIONS.find((o) => o.key === dischargeEntryKey) || DISCHARGE_ENTRY_OPTIONS[0];
+    const ward = patient.wardName || patient.admissionWard || '';
+    const cType = patient.caseType || 'NON MLC';
+    const destTable = computeDestinationTable(selectedOpt.apiType, cType, ward);
+    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(dischargeDate) ? dischargeDate : getTodayIsoDate();
+    const safeTime = /^\d{2}:\d{2}/.test(dischargeTime) ? dischargeTime.slice(0, 5) : getCurrentTime24();
+
+    setSavingDischargeEntry(true);
+    setDischargeEntryError('');
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 60000);
+
+    try {
+      const now = new Date();
+      const localToday = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().split('T')[0];
+      const localTime = now.toTimeString().split(' ')[0];
+      const preparedBy = localStorage.getItem('username') || localStorage.getItem('dischargeUser') || 'Staff';
+
+      const response = await fetch(`${API_BASE_URL}/api/patients/${encodeURIComponent(patient.patientId)}/discharge`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dischargeType: selectedOpt.apiType,
+          dischargeWard: ward,
+          dischargeDate: `${safeDate}T${safeTime}`,
+          destinationTable: destTable,
+          caseType: cType,
+          summaryText: clinicalSummary || '',
+          documentCompletedDate: localToday,
+          documentCompletedTime: localTime,
+          documentPreparedBy: preparedBy,
+          otpVerifiedSession: false
+        }),
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+
+      if (response.ok) {
+        const result = await response.json();
+        const genNo = result.destinationId || result.dischargeNumber || 'SAVED';
+        setDischargeNo(genNo);
+        setIsAlreadyDischarged(true);
+        setDischargeType(selectedOpt.summaryType);
+        setPatient((prev) => prev ? { ...prev, dischargeNumber: genNo, dischargeType: selectedOpt.summaryType, status: 'DISCHARGED' } : prev);
+        window.dispatchEvent(new CustomEvent('gh_discharge_updated'));
+        showToast(`Discharge Entry Saved! Discharge No: ${genNo}`);
+        setTimeout(() => textareaRef.current?.focus(), 80);
+      } else {
+        let msg = 'Failed to save Discharge Entry.';
+        try {
+          const errData = await response.json();
+          msg = errData.error || msg;
+        } catch {}
+        setDischargeEntryError(msg);
+      }
+    } catch (err) {
+      clearTimeout(timeoutId);
+      setDischargeEntryError(err.name === 'AbortError' ? 'Request timed out. Please click Fetch to verify.' : 'Server connection failed.');
+    } finally {
+      setSavingDischargeEntry(false);
+    }
+  }, [patient, isAlreadyDischarged, dischargeNo, dischargeEntryKey, dischargeDate, dischargeTime, clinicalSummary, showToast]);
+
+  const handleNewEntry = useCallback(() => {
+    setPatient(null);
+    setIpSearchInput('');
+    setDischargeNo('');
+    setIsAlreadyDischarged(false);
+    setDischargeEntryKey('N');
+    setDischargeType('Normal Discharge');
+    setDischargeDate(getTodayIsoDate());
+    setDischargeTime(getCurrentTime24());
+    setConditionAtDischarge('Stable / Improved');
+    setCustomCondition('');
+    setClinicalSummary('');
+    setCursorPos(0);
+    setLookupError('');
+    setDischargeEntryError('');
+    setTimeout(() => ipInputRef.current?.focus(), 40);
+  }, []);
 
   // Active sentences only for F2 / F3 suggestions
   const activeSentences = useMemo(
@@ -596,6 +796,39 @@ const DischargeSummaryEntryPage = () => {
         }
       }
 
+      // Escape to exit when no modal is open
+      if (e.key === 'Escape' && !shortcutModal.open && !showSentenceMasterModal) {
+        e.preventDefault();
+        navigate('/patient-search');
+        return;
+      }
+
+      const inEditor = document.activeElement === textareaRef.current;
+
+      // Bottom bar function keys when NOT typing in clinical summary editor
+      if (!inEditor && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        if (e.key === 'F2') {
+          e.preventDefault();
+          handleClear();
+          return;
+        }
+        if (e.key === 'F3') {
+          e.preventDefault();
+          handleNewEntry();
+          return;
+        }
+        if (e.key === 'F5') {
+          e.preventDefault();
+          handleSaveReport();
+          return;
+        }
+        if (e.key === 'F6') {
+          e.preventDefault();
+          window.print();
+          return;
+        }
+      }
+
       // F1, F4..F10 Case Prescriptions (Alt+F2/F3 or F1/F4..F10)
       if (!e.ctrlKey && !e.altKey && /^F([1-9]|10)$/.test(e.key)) {
         if (e.key === 'F2' || e.key === 'F3') {
@@ -630,7 +863,7 @@ const DischargeSummaryEntryPage = () => {
     };
     window.addEventListener('keydown', onGlobalKeyDown, true);
     return () => window.removeEventListener('keydown', onGlobalKeyDown, true);
-  }, [insertAtCursor, insertShortcutOutput, shortcutMaster, shortcutModal.open, showSentenceMasterModal, showToast]);
+  }, [insertAtCursor, insertShortcutOutput, shortcutMaster, shortcutModal.open, showSentenceMasterModal, showToast, navigate, handleNewEntry]);
 
   const handleTextareaKeyDown = (e) => {
     if (e.key === 'F2' || e.key === 'F3') {
@@ -1219,41 +1452,21 @@ const DischargeSummaryEntryPage = () => {
         {/* ================= LEFT PANE: DISCHARGE SUMMARY ENTRY ================= */}
         <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', boxShadow: '0 8px 24px rgba(15, 45, 92, 0.12)', overflow: 'visible' }}>
           {/* Top Hospital Banner */}
-          <div style={{ padding: '0.8rem 1rem 0.7rem', borderBottom: '1px solid #e2e8f0', background: 'linear-gradient(180deg, #eff6ff 0%, #ffffff 100%)', borderRadius: '12px 12px 0 0' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <img src="/new_logo.jpg" alt="Logo" style={{ width: '46px', height: '46px', borderRadius: '50%', objectFit: 'cover', border: '2px solid #cbd5e1' }} />
-              <div style={{ flex: 1, textAlign: 'center', paddingRight: '40px' }}>
-                <h1 style={{ margin: 0, fontSize: '1.18rem', fontWeight: '900', color: '#0f2d5c', letterSpacing: '0.4px' }}>
-                  GOVERNMENT HOSPITAL, VIRUDHACHALAM
-                </h1>
-                <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginTop: '1px' }}>
-                  DEPARTMENT OF HEALTH &amp; FAMILY WELFARE • GOVERNMENT OF TAMIL NADU
+          <div style={{ padding: '0.75rem 1rem 0.65rem', borderBottom: '1px solid #cbd5e1', background: 'linear-gradient(180deg, #eff6ff 0%, #ffffff 100%)', borderRadius: '12px 12px 0 0' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <img src="/new_logo.jpg" alt="Logo" style={{ width: '44px', height: '44px', borderRadius: '50%', objectFit: 'cover', border: '2px solid #cbd5e1' }} />
+                <div>
+                  <h1 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '900', color: '#0f2d5c', letterSpacing: '0.4px' }}>
+                    GOVERNMENT HOSPITAL, VIRUDHACHALAM
+                  </h1>
+                  <div style={{ fontSize: '0.71rem', fontWeight: '700', color: '#475569', marginTop: '1px' }}>
+                    DEPARTMENT OF HEALTH &amp; FAMILY WELFARE • GOVERNMENT OF TAMIL NADU
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Action Row: Back to Patient Search | Title Pill | Ward Name + FULL IP Number Select */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginTop: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  onClick={() => navigate('/patient-search')}
-                  style={{
-                    backgroundColor: '#1d4ed8',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '7px',
-                    padding: '6px 12px',
-                    fontSize: '0.82rem',
-                    fontWeight: '800',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px'
-                  }}
-                >
-                  <ArrowLeft size={15} /> Patient Search
-                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -1265,8 +1478,8 @@ const DischargeSummaryEntryPage = () => {
                     color: '#ffffff',
                     border: 'none',
                     borderRadius: '7px',
-                    padding: '6px 12px',
-                    fontSize: '0.82rem',
+                    padding: '6px 11px',
+                    fontSize: '0.78rem',
                     fontWeight: '800',
                     cursor: 'pointer',
                     display: 'inline-flex',
@@ -1274,176 +1487,290 @@ const DischargeSummaryEntryPage = () => {
                     gap: '5px'
                   }}
                 >
-                  <BookOpen size={15} /> Saved Reports
+                  <BookOpen size={14} /> Saved Reports
                 </button>
-              </div>
-
-              <div style={{ backgroundColor: '#0f3b7a', color: '#ffffff', padding: '6px 16px', borderRadius: '8px', fontSize: '0.88rem', fontWeight: '800', letterSpacing: '0.3px' }}>
-                Discharge Summary Entry
-              </div>
-
-              {/* Ward Name + FULL IP NUMBER LIST BOX (Never truncated!) */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                <select
-                  value={selectedWard}
-                  onChange={(e) => handleWardSelectChange(e.target.value)}
-                  title="Select Ward Name"
-                  style={{
-                    padding: '6px 10px',
-                    borderRadius: '7px',
-                    border: '2px solid #dc2626',
-                    backgroundColor: '#fff5f5',
-                    color: '#991b1b',
-                    fontWeight: '800',
-                    fontSize: '0.85rem',
-                    cursor: 'pointer',
-                    minWidth: '105px'
-                  }}
-                >
-                  <option value="">Ward Name</option>
-                  {HOSPITAL_WARDS.map((w) => (
-                    <option key={w} value={w}>{w}</option>
-                  ))}
-                </select>
-
-                <select
-                  value={patient?.patientId || ''}
-                  onChange={(e) => handleIpSelectChange(e.target.value)}
-                  disabled={!selectedWard || loadingWardPatients}
-                  title="Full Patient IP Number List for selected Ward"
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: '7px',
-                    border: '2px solid #1d4ed8',
-                    backgroundColor: '#eff6ff',
-                    color: '#0f172a',
-                    fontFamily: 'monospace',
-                    fontWeight: '900',
-                    fontSize: '0.92rem',
-                    cursor: selectedWard ? 'pointer' : 'not-allowed',
-                    minWidth: '225px',
-                    maxWidth: '300px'
-                  }}
-                >
-                  {loadingWardPatients ? (
-                    <option value="">Loading IP Numbers...</option>
-                  ) : !selectedWard ? (
-                    <option value="">-- Select Ward First --</option>
-                  ) : wardPatients.length === 0 ? (
-                    <option value="">No IP Numbers in {selectedWard}</option>
-                  ) : (
-                    <>
-                      {patient?.patientId && !wardPatients.some((wp) => String(wp.patientId) === String(patient.patientId)) && (
-                        <option value={patient.patientId}>
-                          {patient.patientId} — {patient.patientName || ''}
-                        </option>
-                      )}
-                      {wardPatients.map((wp, idx) => (
-                        <option key={wp.id || `${wp.patientId}-${idx}`} value={wp.patientId || ''}>
-                          {wp.patientId} — {wp.patientName || ''}
-                        </option>
-                      ))}
-                    </>
-                  )}
-                </select>
+                <div style={{ backgroundColor: '#0f3b7a', color: '#ffffff', padding: '7px 16px', borderRadius: '8px', fontSize: '0.88rem', fontWeight: '800', letterSpacing: '0.3px' }}>
+                  Discharge Entry &amp; Discharge Summary
+                </div>
               </div>
             </div>
           </div>
 
           {/* Form Body */}
-          <div style={{ padding: '0.9rem 1rem 1rem', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ padding: '0.85rem 1rem 1rem', display: 'flex', flexDirection: 'column', gap: '11px' }}>
+            {/* 1. DISCHARGE ENTRY – PATIENT SEARCH (Keyboard-First) */}
+            <div style={{ border: '1.5px solid #2563eb', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+              <div style={{ backgroundColor: '#0b4aa2', color: '#ffffff', padding: '6px 12px', fontSize: '0.86rem', fontWeight: '800', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>1. Discharge Entry – Patient Search</span>
+                <span style={{ fontSize: '0.72rem', fontWeight: '600', opacity: 0.9 }}>Keyboard: IP Number → Enter → N/D/R/A → Enter</span>
+              </div>
+              <div style={{ padding: '10px 12px', display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#f8fafc' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <label style={{ fontWeight: '800', fontSize: '0.82rem', color: '#1e293b', whiteSpace: 'nowrap' }}>
+                    Discharge Date <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={dischargeDate}
+                    onChange={(e) => setDischargeDate(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        ipInputRef.current?.focus();
+                      }
+                    }}
+                    style={{ padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #94a3b8', fontSize: '0.84rem', fontWeight: '700', color: '#0f172a', backgroundColor: '#ffffff' }}
+                  />
+                </div>
+
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <label style={{ fontWeight: '800', fontSize: '0.82rem', color: '#1e293b', whiteSpace: 'nowrap' }}>
+                    Discharge Time <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <input
+                    type="time"
+                    value={dischargeTime}
+                    onChange={(e) => setDischargeTime(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        ipInputRef.current?.focus();
+                      }
+                    }}
+                    style={{ padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #94a3b8', fontSize: '0.84rem', fontWeight: '700', color: '#0f172a', backgroundColor: '#ffffff' }}
+                  />
+                </div>
+
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flex: '1 1 260px', justifyContent: 'flex-end' }}>
+                  <label style={{ fontWeight: '800', fontSize: '0.82rem', color: '#1e293b', whiteSpace: 'nowrap' }}>
+                    IP Number <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <input
+                    ref={ipInputRef}
+                    type="text"
+                    value={ipSearchInput}
+                    onChange={(e) => {
+                      setIpSearchInput(e.target.value);
+                      if (lookupError) setLookupError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleFetchByIp();
+                      }
+                    }}
+                    placeholder="e.g. 2026-39235 or 39235"
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '7px',
+                      border: '2px solid #dc2626',
+                      fontFamily: 'monospace',
+                      fontSize: '0.95rem',
+                      fontWeight: '900',
+                      color: '#0f172a',
+                      backgroundColor: '#ffffff',
+                      minWidth: '175px',
+                      maxWidth: '220px',
+                      flex: 1
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={loadingPatient}
+                    onClick={() => handleFetchByIp()}
+                    style={{
+                      backgroundColor: '#1d4ed8',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '7px',
+                      padding: '7px 14px',
+                      fontSize: '0.84rem',
+                      fontWeight: '800',
+                      cursor: loadingPatient ? 'wait' : 'pointer',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    {loadingPatient ? 'Searching...' : 'Fetch (Enter)'}
+                  </button>
+                </div>
+              </div>
+              {lookupError && (
+                <div style={{ padding: '6px 12px', backgroundColor: '#fef2f2', borderTop: '1px solid #fecaca', color: '#b91c1c', fontSize: '0.8rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <AlertCircle size={15} /> {lookupError}
+                </div>
+              )}
+            </div>
+
             {loadingPatient ? (
               <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
                 Loading patient particulars...
               </div>
             ) : (
               <>
-                {/* EXTRA LARGE PATIENT IP NUMBER & PATIENT FULL NAME */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', alignItems: 'stretch' }}>
-                  <div style={{ backgroundColor: '#fef9c3', border: '2px solid #eab308', borderRadius: '10px', padding: '8px 14px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                    <span style={{ fontSize: '0.72rem', fontWeight: '900', color: '#854d0e', letterSpacing: '0.6px', textTransform: 'uppercase' }}>
-                      PATIENT IP NUMBER
-                    </span>
-                    <span style={{ fontFamily: 'monospace', fontSize: '1.65rem', fontWeight: '900', color: '#0f172a', letterSpacing: '0.8px', lineHeight: '1.2', whiteSpace: 'nowrap', marginTop: '2px' }}>
-                      {ipDisplay}
-                    </span>
+                {/* 2. PATIENT DETAILS (AUTO FETCH) */}
+                <div style={{ border: '1.5px solid #2563eb', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                  <div style={{ backgroundColor: '#0b4aa2', color: '#ffffff', padding: '6px 12px', fontSize: '0.86rem', fontWeight: '800', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>2. Patient Details (Auto Fetch)</span>
+                    {patient?.patientId && (
+                      <span style={{ fontSize: '0.73rem', fontWeight: '800', backgroundColor: isAlreadyDischarged ? '#16a34a' : '#f59e0b', color: '#ffffff', padding: '2px 8px', borderRadius: '999px' }}>
+                        {isAlreadyDischarged ? `Discharged${dischargeNo ? ` • ${dischargeNo}` : ''}` : 'Active Patient'}
+                      </span>
+                    )}
                   </div>
+                  <div style={{ padding: '10px 12px', display: 'grid', gridTemplateColumns: 'minmax(170px, 0.9fr) minmax(200px, 1.3fr) minmax(220px, 1.2fr) minmax(190px, 1fr)', gap: '10px', alignItems: 'center' }}>
+                    <div style={{ backgroundColor: '#fef9c3', border: '2px solid #eab308', borderRadius: '9px', padding: '7px 11px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                      <span style={{ fontSize: '0.7rem', fontWeight: '900', color: '#854d0e', letterSpacing: '0.5px', textTransform: 'uppercase' }}>
+                        IP Number
+                      </span>
+                      <span style={{ fontFamily: 'monospace', fontSize: '1.35rem', fontWeight: '900', color: '#0f172a', lineHeight: '1.2', whiteSpace: 'nowrap', marginTop: '2px' }}>
+                        {ipDisplay}
+                      </span>
+                    </div>
 
-                  <div style={{ backgroundColor: '#f5d0fe', border: '2px solid #c026d3', borderRadius: '10px', padding: '8px 14px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                    <span style={{ fontSize: '0.72rem', fontWeight: '900', color: '#701a75', letterSpacing: '0.6px', textTransform: 'uppercase' }}>
-                      PATIENT FULL NAME
-                    </span>
-                    <span style={{ fontSize: '1.38rem', fontWeight: '900', color: '#1e1b4b', letterSpacing: '0.4px', lineHeight: '1.2', wordBreak: 'break-word', marginTop: '2px' }}>
-                      {nameDisplay}
-                    </span>
+                    <div style={{ backgroundColor: '#f5d0fe', border: '2px solid #c026d3', borderRadius: '9px', padding: '7px 11px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                      <span style={{ fontSize: '0.7rem', fontWeight: '900', color: '#701a75', letterSpacing: '0.5px', textTransform: 'uppercase' }}>
+                        Patient Name
+                      </span>
+                      <span style={{ fontSize: '1.12rem', fontWeight: '900', color: '#1e1b4b', lineHeight: '1.2', wordBreak: 'break-word', marginTop: '2px' }}>
+                        {nameDisplay}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: '0.8rem', lineHeight: '1.55', color: '#0f172a' }}>
+                      <div><strong style={{ color: '#475569' }}>Age / Gender :</strong> <span style={{ fontWeight: '800' }}>{ageGenderDisplay}</span></div>
+                      <div><strong style={{ color: '#475569' }}>Case Type :</strong> <span style={{ fontWeight: '800' }}>{patient?.caseType || 'NON MLC'}</span></div>
+                      <div><strong style={{ color: '#475569' }}>Admission Date &amp; Time :</strong> <span style={{ fontWeight: '800' }}>{admDateTimeDisplay || '—'}</span></div>
+                    </div>
+
+                    <div style={{ fontSize: '0.8rem', lineHeight: '1.55', color: '#0f172a' }}>
+                      <div><strong style={{ color: '#475569' }}>Admitted Ward :</strong> <span style={{ fontWeight: '900', color: '#1d4ed8' }}>{patient?.wardName || '—'}</span></div>
+                      <div><strong style={{ color: '#475569' }}>Attender / Relative :</strong> <span style={{ fontWeight: '800' }}>{patient?.motherName || '—'}</span></div>
+                      <div><strong style={{ color: '#475569' }}>Mobile No :</strong> <span style={{ fontWeight: '800' }}>{patient?.mobileNo || patient?.address || '—'}</span></div>
+                    </div>
                   </div>
                 </div>
 
-                {/* Discharge Type & Date/Time Row */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#f8fafc', padding: '8px 10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
-                    <label style={{ fontWeight: '700', fontSize: '0.82rem', color: '#334155', whiteSpace: 'nowrap' }}>Discharge Type :</label>
-                    <select
-                      value={dischargeType}
-                      onChange={(e) => setDischargeType(e.target.value)}
-                      style={{ padding: '5px 9px', borderRadius: '6px', border: '1px solid #94a3b8', fontSize: '0.83rem', fontWeight: '700', color: '#0f172a', backgroundColor: '#ffffff' }}
-                    >
-                      {DISCHARGE_TYPES.map((dt) => <option key={dt} value={dt}>{dt}</option>)}
-                    </select>
+                {/* 3. DISCHARGE ENTRY (Keyboard N / D / R / A + Save Discharge Entry) */}
+                <div style={{ border: '1.5px solid #2563eb', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                  <div style={{ backgroundColor: '#0b4aa2', color: '#ffffff', padding: '6px 12px', fontSize: '0.86rem', fontWeight: '800', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>3. Discharge Entry</span>
+                    <span style={{ fontSize: '0.72rem', fontWeight: '600', opacity: 0.9 }}>Press N / D / R / A then Enter to Save Discharge Entry</span>
                   </div>
+                  <div
+                    ref={dischargeTypeRef}
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      const k = e.key.toUpperCase();
+                      if (['N', 'D', 'R', 'A'].includes(k) && !e.ctrlKey && !e.altKey) {
+                        e.preventDefault();
+                        handleSelectDischargeKey(k);
+                        return;
+                      }
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSaveDischargeEntry();
+                      }
+                    }}
+                    style={{ padding: '10px 12px', display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#f8fafc', outline: 'none' }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <span style={{ fontSize: '0.76rem', fontWeight: '800', color: '#1e293b' }}>
+                        Discharge Type <span style={{ color: '#dc2626' }}>*</span>
+                      </span>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        {DISCHARGE_ENTRY_OPTIONS.map((opt) => {
+                          const isSelected = dischargeEntryKey === opt.key;
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              onClick={() => handleSelectDischargeKey(opt.key)}
+                              style={{
+                                minWidth: '86px',
+                                padding: '5px 10px',
+                                borderRadius: '8px',
+                                border: `2px solid ${opt.border}`,
+                                backgroundColor: isSelected ? opt.activeBg : opt.bg,
+                                color: isSelected ? '#ffffff' : opt.text,
+                                cursor: 'pointer',
+                                textAlign: 'center',
+                                boxShadow: isSelected ? '0 2px 8px rgba(15, 23, 42, 0.2)' : 'none'
+                              }}
+                            >
+                              <div style={{ fontSize: '1rem', fontWeight: '900', lineHeight: 1.1 }}>{opt.key}</div>
+                              <div style={{ fontSize: '0.71rem', fontWeight: '800', marginTop: '1px', whiteSpace: 'nowrap' }}>{opt.label}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
 
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
-                    <label style={{ fontWeight: '700', fontSize: '0.82rem', color: '#334155', whiteSpace: 'nowrap' }}>Discharge Date &amp; Time :</label>
-                    <input
-                      type="date"
-                      value={dischargeDate}
-                      onChange={(e) => setDischargeDate(e.target.value)}
-                      style={{ padding: '4px 8px', borderRadius: '6px', border: '1px solid #94a3b8', fontSize: '0.82rem', fontWeight: '700', color: '#0f172a' }}
-                    />
-                    <input
-                      type="time"
-                      value={dischargeTime}
-                      onChange={(e) => setDischargeTime(e.target.value)}
-                      style={{ padding: '4px 8px', borderRadius: '6px', border: '1px solid #94a3b8', fontSize: '0.82rem', fontWeight: '700', color: '#0f172a' }}
-                    />
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <span style={{ fontSize: '0.76rem', fontWeight: '800', color: '#1e293b' }}>Discharge No.</span>
+                      <div style={{
+                        padding: '7px 12px',
+                        borderRadius: '7px',
+                        border: isAlreadyDischarged && dischargeNo ? '1.5px solid #16a34a' : '1.5px solid #94a3b8',
+                        backgroundColor: isAlreadyDischarged && dischargeNo ? '#dcfce7' : '#e2e8f0',
+                        color: isAlreadyDischarged && dischargeNo ? '#166534' : '#475569',
+                        fontWeight: '800',
+                        fontSize: '0.84rem',
+                        fontFamily: dischargeNo ? 'monospace' : 'inherit',
+                        minWidth: '175px',
+                        textAlign: 'center'
+                      }}>
+                        {dischargeNo || '(Auto Generate on Save)'}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <span style={{ fontSize: '0.76rem', fontWeight: '800', color: '#1e293b' }}>Discharge Date &amp; Time</span>
+                      <div style={{ padding: '7px 12px', borderRadius: '7px', border: '1.5px solid #cbd5e1', backgroundColor: '#ffffff', color: '#0f172a', fontWeight: '800', fontSize: '0.84rem', whiteSpace: 'nowrap' }}>
+                        {disDateDisplay} &nbsp; {disTimeDisplay}
+                      </div>
+                    </div>
+
+                    {!isViewerOnly && (
+                      <button
+                        type="button"
+                        disabled={!patient?.patientId || savingDischargeEntry}
+                        onClick={handleSaveDischargeEntry}
+                        style={{
+                          backgroundColor: isAlreadyDischarged && dischargeNo ? '#0f766e' : '#15803d',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '10px 18px',
+                          fontSize: '0.88rem',
+                          fontWeight: '800',
+                          cursor: (!patient?.patientId || savingDischargeEntry) ? 'not-allowed' : 'pointer',
+                          opacity: !patient?.patientId ? 0.6 : 1,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          boxShadow: '0 2px 8px rgba(21, 128, 61, 0.25)',
+                          marginTop: '14px'
+                        }}
+                      >
+                        <CheckCircle2 size={16} />
+                        {savingDischargeEntry
+                          ? 'Saving...'
+                          : isAlreadyDischarged && dischargeNo
+                            ? 'Discharged ✓'
+                            : 'Save Discharge Entry'}
+                      </button>
+                    )}
                   </div>
+                  {dischargeEntryError && (
+                    <div style={{ padding: '6px 12px', backgroundColor: '#fef2f2', borderTop: '1px solid #fecaca', color: '#b91c1c', fontSize: '0.8rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <AlertCircle size={15} /> {dischargeEntryError}
+                    </div>
+                  )}
                 </div>
 
-                {/* 1. PATIENT & CLINICAL DIAGNOSIS PARTICULARS */}
-                <div>
-                  <div style={{ fontSize: '0.84rem', fontWeight: '900', color: '#1d4ed8', marginBottom: '5px', letterSpacing: '0.3px' }}>
-                    1. PATIENT &amp; CLINICAL DIAGNOSIS PARTICULARS
-                  </div>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', border: '1px solid #cbd5e1' }}>
-                    <thead>
-                      <tr style={{ backgroundColor: '#0f4c9c', color: '#ffffff' }}>
-                        <th style={{ padding: '6px 9px', textAlign: 'left', width: '20%' }}>Field</th>
-                        <th style={{ padding: '6px 9px', textAlign: 'left', width: '30%' }}>Details</th>
-                        <th style={{ padding: '6px 9px', textAlign: 'left', width: '22%' }}>Field</th>
-                        <th style={{ padding: '6px 9px', textAlign: 'left', width: '28%' }}>Details</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                        <td style={{ padding: '6px 9px', fontWeight: '800', color: '#334155', backgroundColor: '#f8fafc' }}>Age / Gender</td>
-                        <td style={{ padding: '6px 9px', fontWeight: '700', color: '#0f172a' }}>{ageGenderDisplay}</td>
-                        <td style={{ padding: '6px 9px', fontWeight: '800', color: '#334155', backgroundColor: '#f8fafc' }}>Admission Date &amp; Time</td>
-                        <td style={{ padding: '6px 9px', fontWeight: '700', color: '#0f172a' }}>{admDateTimeDisplay || '—'}</td>
-                      </tr>
-                      <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                        <td style={{ padding: '6px 9px', fontWeight: '800', color: '#334155', backgroundColor: '#f8fafc' }}>IP No / Case Type</td>
-                        <td style={{ padding: '6px 9px', fontWeight: '700', color: '#0f172a' }}>{ipDisplay} / {patient?.caseType || 'NON MLC'}</td>
-                        <td style={{ padding: '6px 9px', fontWeight: '800', color: '#334155', backgroundColor: '#f8fafc' }}>Admitted Ward</td>
-                        <td style={{ padding: '6px 9px', fontWeight: '800', color: '#1d4ed8' }}>{patient?.wardName || '—'}</td>
-                      </tr>
-                      <tr>
-                        <td style={{ padding: '6px 9px', fontWeight: '800', color: '#334155', backgroundColor: '#f8fafc' }}>Mobile / Address</td>
-                        <td style={{ padding: '6px 9px', fontWeight: '600', color: '#334155' }}>{patient?.mobileNo || patient?.address || '—'}</td>
-                        <td style={{ padding: '6px 9px', fontWeight: '800', color: '#334155', backgroundColor: '#f8fafc' }}>Attender / Relative</td>
-                        <td style={{ padding: '6px 9px', fontWeight: '700', color: '#0f172a' }}>{patient?.motherName || '—'}</td>
-                      </tr>
-                    </tbody>
-                  </table>
+                {/* 4. DISCHARGE SUMMARY (TYPE BELOW) */}
+                <div style={{ backgroundColor: '#5b21b6', color: '#ffffff', padding: '6px 12px', borderRadius: '8px 8px 0 0', fontSize: '0.86rem', fontWeight: '800', marginBottom: '-11px' }}>
+                  4. Discharge Summary (Type Below)
                 </div>
 
                 {/* Condition at Discharge */}
@@ -1639,46 +1966,60 @@ const DischargeSummaryEntryPage = () => {
                 </div>
                 )}
 
-                {/* Bottom Action Buttons */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'space-between', alignItems: 'center', paddingTop: '4px' }}>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      onClick={handleClear}
-                      style={{ backgroundColor: '#ffffff', color: '#334155', border: '1.5px solid #cbd5e1', borderRadius: '7px', padding: '8px 14px', fontSize: '0.84rem', fontWeight: '700', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                    >
-                      <RotateCcw size={15} /> Clear
-                    </button>
-                    {!isViewerOnly && (
+                {/* Bottom Keyboard-Shortcut Action Bar */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'space-between', alignItems: 'center', paddingTop: '6px', borderTop: '1px solid #e2e8f0' }}>
+                  <button
+                    type="button"
+                    onClick={handleClear}
+                    style={{ backgroundColor: '#ffffff', color: '#1e293b', border: '1.5px solid #94a3b8', borderRadius: '7px', padding: '8px 14px', fontSize: '0.84rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <RotateCcw size={15} /> Clear (F2)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleNewEntry}
+                    style={{ backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1.5px solid #60a5fa', borderRadius: '7px', padding: '8px 14px', fontSize: '0.84rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <Plus size={15} /> New Entry (F3)
+                  </button>
+
+                  {!isViewerOnly && (
                     <button
                       type="button"
                       disabled={savingReport}
                       onClick={handleSaveReport}
-                      style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '9px 20px', fontSize: '0.9rem', fontWeight: '800', cursor: savingReport ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 2px 8px rgba(21, 128, 61, 0.25)' }}
+                      style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '9px 18px', fontSize: '0.88rem', fontWeight: '800', cursor: savingReport ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 2px 8px rgba(21, 128, 61, 0.25)' }}
                     >
-                      <Save size={15} /> {savingReport ? 'Saving...' : 'Save'}
+                      <Save size={15} /> {savingReport ? 'Saving...' : 'Save Summary (F5)'}
                     </button>
-                    )}
-                  </div>
+                  )}
 
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      onClick={() => window.print()}
-                      style={{ backgroundColor: '#ffffff', color: '#0f2d5c', border: '1.5px solid #94a3b8', borderRadius: '7px', padding: '8px 14px', fontSize: '0.84rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                    >
-                      <Printer size={15} /> Print
-                    </button>
-                    <button
-                      type="button"
-                      disabled={exportingPdf}
-                      onClick={handleDownloadPdf}
-                      style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '8px 16px', fontSize: '0.84rem', fontWeight: '800', cursor: exportingPdf ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 2px 8px rgba(22, 163, 74, 0.3)' }}
-                    >
-                      <Download size={15} />
-                      <span>{exportingPdf ? 'Generating PDF...' : `Download PDF (${ipDisplay}.pdf)`}</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    style={{ backgroundColor: '#0f4c9c', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '9px 16px', fontSize: '0.85rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <Printer size={15} /> Print Discharge Summary (F6)
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={exportingPdf}
+                    onClick={handleDownloadPdf}
+                    style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '8px 14px', fontSize: '0.84rem', fontWeight: '800', cursor: exportingPdf ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 2px 8px rgba(22, 163, 74, 0.25)' }}
+                  >
+                    <Download size={15} />
+                    <span>{exportingPdf ? 'Generating...' : 'PDF'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate('/patient-search')}
+                    style={{ backgroundColor: '#fef2f2', color: '#b91c1c', border: '1.5px solid #fca5a5', borderRadius: '7px', padding: '8px 14px', fontSize: '0.84rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <X size={15} /> Exit (Esc)
+                  </button>
                 </div>
               </>
             )}
