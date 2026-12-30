@@ -185,9 +185,69 @@ public class PatientSummaryReportService {
             );
         }
         List<Map<String, Object>> out = new ArrayList<>();
+        Set<String> seenPatientIds = new HashSet<>();
         for (Map<String, Object> r : rows) {
-            out.add(mapRow(r));
+            Map<String, Object> mapped = mapRow(r);
+            out.add(mapped);
+            String pid = str(mapped.get("patientId")).trim().toLowerCase();
+            if (!pid.isEmpty()) seenPatientIds.add(pid);
         }
+
+        // Also include discharged patients from discharge_entry that have a saved summary
+        try {
+            List<Map<String, Object>> disRows;
+            if (cleanSearch.isEmpty()) {
+                disRows = jdbcTemplate.queryForList(
+                        "SELECT custom_patient_id, patient_name, age, gender, discharge_ward, admission_ward, case_type, "
+                                + "mobile_no, mother_name, address, admission_date, admission_time, "
+                                + "discharge_type, discharge_number, discharge_date, discharge_time, summary "
+                                + "FROM discharge_entry "
+                                + "WHERE summary IS NOT NULL AND TRIM(summary) <> '' "
+                                + "ORDER BY id DESC LIMIT 500"
+                );
+            } else {
+                String like = "%" + cleanSearch.toLowerCase() + "%";
+                disRows = jdbcTemplate.queryForList(
+                        "SELECT custom_patient_id, patient_name, age, gender, discharge_ward, admission_ward, case_type, "
+                                + "mobile_no, mother_name, address, admission_date, admission_time, "
+                                + "discharge_type, discharge_number, discharge_date, discharge_time, summary "
+                                + "FROM discharge_entry "
+                                + "WHERE summary IS NOT NULL AND TRIM(summary) <> '' "
+                                + "  AND (LOWER(custom_patient_id) LIKE ? OR LOWER(patient_name) LIKE ?) "
+                                + "ORDER BY id DESC LIMIT 500",
+                        like, like
+                );
+            }
+            for (Map<String, Object> d : disRows) {
+                String pid = str(d.get("custom_patient_id")).trim();
+                if (pid.isEmpty() || seenPatientIds.contains(pid.toLowerCase())) continue;
+                seenPatientIds.add(pid.toLowerCase());
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("patientId", pid);
+                item.put("patientName", str(d.get("patient_name")));
+                item.put("age", str(d.get("age")));
+                item.put("gender", str(d.get("gender")));
+                item.put("wardName", strOrDefault(d.get("discharge_ward"), str(d.get("admission_ward"))));
+                item.put("caseType", strOrDefault(d.get("case_type"), "NON MLC"));
+                item.put("mobileNo", str(d.get("mobile_no")));
+                item.put("motherName", str(d.get("mother_name")));
+                item.put("address", str(d.get("address")));
+                item.put("admissionDate", str(d.get("admission_date")));
+                item.put("admissionTime", str(d.get("admission_time")));
+                item.put("dischargeType", strOrDefault(d.get("discharge_type"), "Normal Discharge"));
+                item.put("dischargeNumber", str(d.get("discharge_number")));
+                item.put("dischargeDate", str(d.get("discharge_date")));
+                item.put("dischargeTime", str(d.get("discharge_time")));
+                item.put("conditionAtDischarge", "Stable / Improved");
+                item.put("customCondition", "");
+                item.put("clinicalSummary", str(d.get("summary")));
+                item.put("savedBy", "Discharge Record");
+                item.put("updatedAt", str(d.get("discharge_date")));
+                out.add(item);
+            }
+        } catch (Exception ignored) {
+        }
+
         return out;
     }
 
