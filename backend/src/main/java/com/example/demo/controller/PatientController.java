@@ -91,10 +91,11 @@ public class PatientController {
             @org.springframework.web.bind.annotation.RequestParam int from,
             @org.springframework.web.bind.annotation.RequestParam int to,
             @org.springframework.web.bind.annotation.RequestParam(required = false) String query,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Integer year,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "100") int size) {
         try {
-            org.springframework.data.domain.Page<MasterAdmission> result = patientService.getMasterAdmissionsByIpRange(from, to, query, page, size);
+            org.springframework.data.domain.Page<MasterAdmission> result = patientService.getMasterAdmissionsByIpRange(from, to, query, year, page, size);
             return ResponseEntity.ok(result);
         } catch (Exception e) {
             e.printStackTrace();
@@ -105,9 +106,10 @@ public class PatientController {
     @GetMapping("/master-admissions/by-ip-range/all")
     public ResponseEntity<java.util.List<MasterAdmission>> getAllMasterAdmissionsByIpRange(
             @org.springframework.web.bind.annotation.RequestParam int from,
-            @org.springframework.web.bind.annotation.RequestParam int to) {
+            @org.springframework.web.bind.annotation.RequestParam int to,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Integer year) {
         try {
-            return ResponseEntity.ok(patientService.getAllMasterAdmissionsByIpRange(from, to));
+            return ResponseEntity.ok(patientService.getAllMasterAdmissionsByIpRange(from, to, year));
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();

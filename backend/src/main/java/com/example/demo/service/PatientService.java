@@ -439,7 +439,17 @@ public class PatientService {
         }
     }
 
-    @Transactional
+    private boolean tableHasColumn(String tableName, String columnName) {
+        try {
+            Integer cnt = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ? AND column_name = ?",
+                    Integer.class, tableName, columnName);
+            return cnt != null && cnt > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public synchronized java.util.Map<String, Object> renumberNewYearAdmissions(int targetYear) {
         java.util.Map<String, Object> result = new java.util.HashMap<>();
         result.put("year", targetYear);
@@ -470,6 +480,7 @@ public class PatientService {
         if (candidates == null || candidates.isEmpty()) {
             result.put("renumberedCount", 0);
             result.put("mappings", mappings);
+            result.put("nextPatientId", generateNextPatientId());
             result.put("message", "No continued-sequence admissions found to renumber for " + targetYear + ".");
             return result;
         }
@@ -484,36 +495,28 @@ public class PatientService {
                 prefix + "%", MIN_VALID_IP_NUMBER);
         int nextSeq = (existingLowMax != null ? existingLowMax : 0) + 1;
 
-        String[] patientIdTables = {
-                "master_admission_table_of_patients",
-                "active_patients",
-                "temporary_active_patients",
-                "ward_transfer_history",
-                "patients",
-                "admissions"
-        };
-        String[] customPatientIdTables = {
-                "discharge_entry",
-                "mlc_discharge",
-                "death_discharge",
-                "maternity_block_discharge",
-                "insurance_block_discharge",
-                "general_side_discharge",
-                "x6",
-                "x7"
-        };
-        String[] motherIpTables = {
-                "master_admission_table_of_patients",
-                "active_patients",
-                "discharge_entry",
-                "mlc_discharge",
-                "death_discharge",
-                "maternity_block_discharge",
-                "insurance_block_discharge",
-                "general_side_discharge",
-                "x6",
-                "x7"
-        };
+        // Pre-filter existing tables/columns so we never run a failing SQL statement in PostgreSQL
+        java.util.List<String> patientIdTables = new java.util.ArrayList<>();
+        for (String tbl : new String[] {
+                "master_admission_table_of_patients", "active_patients", "temporary_active_patients",
+                "ward_transfer_history", "patients", "admissions" }) {
+            if (tableHasColumn(tbl, "patient_id")) patientIdTables.add(tbl);
+        }
+        java.util.List<String> customPatientIdTables = new java.util.ArrayList<>();
+        for (String tbl : new String[] {
+                "discharge_entry", "mlc_discharge", "death_discharge", "maternity_block_discharge",
+                "insurance_block_discharge", "general_side_discharge", "x6", "x7" }) {
+            if (tableHasColumn(tbl, "custom_patient_id")) customPatientIdTables.add(tbl);
+        }
+        java.util.List<String> motherIpTables = new java.util.ArrayList<>();
+        for (String tbl : new String[] {
+                "master_admission_table_of_patients", "active_patients", "discharge_entry",
+                "mlc_discharge", "death_discharge", "maternity_block_discharge",
+                "insurance_block_discharge", "general_side_discharge", "x6", "x7" }) {
+            if (tableHasColumn(tbl, "mother_ip_no")) motherIpTables.add(tbl);
+        }
+        boolean hasAuditIp = tableHasColumn("discharge_date_edit_audit_logs", "patient_ip_number");
+        boolean hasCaseSheetIp = tableHasColumn("record_room_case_sheet_issues", "ip_number");
 
         for (java.util.Map<String, Object> row : candidates) {
             String oldIp = String.valueOf(row.get("patient_id")).trim();
@@ -528,35 +531,20 @@ public class PatientService {
                 nextSeq++;
             }
 
-            // Update primary & secondary tables storing patient_id
             for (String tbl : patientIdTables) {
-                try {
-                    jdbcTemplate.update("UPDATE " + tbl + " SET patient_id = ? WHERE TRIM(patient_id) = ?", newIp, oldIp);
-                } catch (Exception ignored) {
-                }
+                jdbcTemplate.update("UPDATE " + tbl + " SET patient_id = ? WHERE TRIM(patient_id) = ?", newIp, oldIp);
             }
-            // Update discharge tables storing custom_patient_id
             for (String tbl : customPatientIdTables) {
-                try {
-                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = ? WHERE TRIM(custom_patient_id) = ?", newIp, oldIp);
-                } catch (Exception ignored) {
-                }
+                jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = ? WHERE TRIM(custom_patient_id) = ?", newIp, oldIp);
             }
-            // Update mother_ip_no references (for newborns linked to mothers admitted in the same year)
             for (String tbl : motherIpTables) {
-                try {
-                    jdbcTemplate.update("UPDATE " + tbl + " SET mother_ip_no = ? WHERE TRIM(mother_ip_no) = ?", newIp, oldIp);
-                } catch (Exception ignored) {
-                }
+                jdbcTemplate.update("UPDATE " + tbl + " SET mother_ip_no = ? WHERE TRIM(mother_ip_no) = ?", newIp, oldIp);
             }
-            // Update audit / record room tables
-            try {
+            if (hasAuditIp) {
                 jdbcTemplate.update("UPDATE discharge_date_edit_audit_logs SET patient_ip_number = ? WHERE TRIM(patient_ip_number) = ?", newIp, oldIp);
-            } catch (Exception ignored) {
             }
-            try {
+            if (hasCaseSheetIp) {
                 jdbcTemplate.update("UPDATE record_room_case_sheet_issues SET ip_number = ? WHERE TRIM(ip_number) = ?", newIp, oldIp);
-            } catch (Exception ignored) {
             }
 
             invalidateRangePdfCache(oldIp);
@@ -716,6 +704,20 @@ public class PatientService {
         String submittedId = patient.getPatientId();
         if (submittedId != null && !submittedId.trim().isEmpty()) {
             String cleanId = submittedId.trim();
+            int currentYear = getCurrentAdmissionYear();
+            int idYear = extractYearFromPatientId(cleanId);
+            int submittedSeq = extractNumericIp(cleanId);
+            // Auto-heal stale browser tabs submitting carried-over previous-year sequence numbers (e.g. 2027-39394)
+            // while the current new year is still in the low reset sequence (< 16034).
+            if (currentYear >= NEW_YEAR_RESET_START_YEAR
+                    && (idYear == currentYear || idYear <= 0)
+                    && submittedSeq >= MIN_VALID_IP_NUMBER) {
+                int currentYearMax = getHighestIpSequence(currentYear);
+                if (currentYearMax < MIN_VALID_IP_NUMBER - 1000) {
+                    cleanId = generateNextPatientId();
+                    patient.setPatientId(cleanId);
+                }
+            }
             validateIpNumber(cleanId);
             if (masterAdmissionRepository.findByPatientId(cleanId).isPresent()
                     || patientRepository.findByPatientId(cleanId).isPresent()) {
@@ -1221,14 +1223,16 @@ public class PatientService {
     }
 
     public org.springframework.data.domain.Page<MasterAdmission> getMasterAdmissionsByIpRange(int fromIp, int toIp,
-            String query, int page, int size) {
+            String query, Integer year, int page, int size) {
         org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size);
         String cleanQuery = (query != null && !query.trim().isEmpty()) ? query.trim() : null;
-        return masterAdmissionRepository.findByIpRange(fromIp, toIp, cleanQuery, pageable);
+        String yearPrefix = (year != null && year > 2000) ? (year + "-") : null;
+        return masterAdmissionRepository.findByIpRange(fromIp, toIp, cleanQuery, yearPrefix, pageable);
     }
 
-    public java.util.List<MasterAdmission> getAllMasterAdmissionsByIpRange(int fromIp, int toIp) {
-        return masterAdmissionRepository.findAllByIpRangeAsc(fromIp, toIp);
+    public java.util.List<MasterAdmission> getAllMasterAdmissionsByIpRange(int fromIp, int toIp, Integer year) {
+        String yearPrefix = (year != null && year > 2000) ? (year + "-") : null;
+        return masterAdmissionRepository.findAllByIpRangeAsc(fromIp, toIp, yearPrefix);
     }
 
     public boolean isIpRangePdfCached(int fromIp, int toIp) {
@@ -1247,7 +1251,7 @@ public class PatientService {
         }
 
         // Generate PDF using OpenPDF
-        java.util.List<MasterAdmission> patients = masterAdmissionRepository.findAllByIpRangeAsc(fromIp, toIp);
+        java.util.List<MasterAdmission> patients = masterAdmissionRepository.findAllByIpRangeAsc(fromIp, toIp, null);
 
         com.lowagie.text.Document document = new com.lowagie.text.Document(com.lowagie.text.PageSize.A4, 25, 25, 25,
                 25);

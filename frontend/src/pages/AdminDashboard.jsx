@@ -923,7 +923,8 @@ const AdminDashboard = ({ initialTab }) => {
       const effectiveQuery = getRangePrefix(selectedIpRange);
       let fullList = [];
       try {
-        const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-ip-range/all?from=${selectedIpRange.from}&to=${selectedIpRange.to}`);
+        const yearParam = selectedIpRange?.year ? `&year=${selectedIpRange.year}` : '';
+        const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-ip-range/all?from=${selectedIpRange.from}&to=${selectedIpRange.to}${yearParam}`);
         if (res.ok) {
           fullList = await res.json();
         }
@@ -4472,7 +4473,8 @@ const AdminDashboard = ({ initialTab }) => {
       // 1. Primary: Query database directly by IP Number Range with pagination (50 per page default)
       let isSuccess = false;
       try {
-        const response = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-ip-range?from=${targetRange.from}&to=${targetRange.to}&page=${page}&size=${pageSize}&query=${encodeURIComponent(query || '')}`);
+        const yearParam = targetRange?.year ? `&year=${targetRange.year}` : '';
+        const response = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-ip-range?from=${targetRange.from}&to=${targetRange.to}${yearParam}&page=${page}&size=${pageSize}&query=${encodeURIComponent(query || '')}`);
         if (response.ok) {
           const data = await response.json();
           pageContent = data.content || [];

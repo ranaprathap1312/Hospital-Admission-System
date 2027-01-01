@@ -50,6 +50,7 @@ public interface MasterAdmissionRepository extends JpaRepository<MasterAdmission
 
     @Query(value = "SELECT * FROM master_admission_table_of_patients m " +
            "WHERE m.patient_id IS NOT NULL AND TRIM(m.patient_id) ~ '^([0-9]+-)?[0-9]{1,8}$' " +
+           "AND (:yearPrefix IS NULL OR :yearPrefix = '' OR TRIM(m.patient_id) LIKE CONCAT(:yearPrefix, '%')) " +
            "AND CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) >= :fromIp " +
            "AND CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) <= :toIp " +
            "AND (:query IS NULL OR :query = '' OR " +
@@ -61,6 +62,7 @@ public interface MasterAdmissionRepository extends JpaRepository<MasterAdmission
            "ORDER BY CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) DESC",
            countQuery = "SELECT COUNT(*) FROM master_admission_table_of_patients m " +
            "WHERE m.patient_id IS NOT NULL AND TRIM(m.patient_id) ~ '^([0-9]+-)?[0-9]{1,8}$' " +
+           "AND (:yearPrefix IS NULL OR :yearPrefix = '' OR TRIM(m.patient_id) LIKE CONCAT(:yearPrefix, '%')) " +
            "AND CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) >= :fromIp " +
            "AND CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) <= :toIp " +
            "AND (:query IS NULL OR :query = '' OR " +
@@ -71,20 +73,23 @@ public interface MasterAdmissionRepository extends JpaRepository<MasterAdmission
            "     LOWER(COALESCE(m.case_type, '')) LIKE LOWER(CONCAT('%', :query, '%')))",
            nativeQuery = true)
     org.springframework.data.domain.Page<MasterAdmission> findByIpRange(
-        @Param("fromIp") int fromIp, 
-        @Param("toIp") int toIp, 
-        @Param("query") String query, 
+        @Param("fromIp") int fromIp,
+        @Param("toIp") int toIp,
+        @Param("query") String query,
+        @Param("yearPrefix") String yearPrefix,
         org.springframework.data.domain.Pageable pageable
     );
 
     @Query(value = "SELECT * FROM master_admission_table_of_patients m " +
            "WHERE m.patient_id IS NOT NULL AND TRIM(m.patient_id) ~ '^([0-9]+-)?[0-9]{1,8}$' " +
+           "AND (:yearPrefix IS NULL OR :yearPrefix = '' OR TRIM(m.patient_id) LIKE CONCAT(:yearPrefix, '%')) " +
            "AND CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) >= :fromIp " +
            "AND CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) <= :toIp " +
            "ORDER BY CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) ASC",
            nativeQuery = true)
     java.util.List<MasterAdmission> findAllByIpRangeAsc(
-        @Param("fromIp") int fromIp, 
-        @Param("toIp") int toIp
+        @Param("fromIp") int fromIp,
+        @Param("toIp") int toIp,
+        @Param("yearPrefix") String yearPrefix
     );
 }
