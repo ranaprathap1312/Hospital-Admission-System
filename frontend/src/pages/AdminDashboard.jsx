@@ -140,14 +140,17 @@ const VERIFIED_ACTIVE_156_SET = new Set([
   "2026-31222", "2026-31198", "2026-31172", "2026-31049", "2026-31134", "2026-31137", "2026-30947", "2026-31009", "2026-30383"
 ]);
 
-// Check if a patient is in the verified active list or is a new admission (> 31500)
+// Check if a patient is in the verified active list, is a 2027+ new-year admission, or is a 2026 admission (> 31500)
 const isTrueActivePatient = (p) => {
   if (!p) return false;
   const id = String(p.patientId || p.customPatientId || '').trim();
   if (VERIFIED_ACTIVE_156_SET.has(id)) return true;
-  const seq = parseInt(id.split('-')[1] || id || '0', 10);
+  const parts = id.split('-');
+  const year = parts.length > 1 ? parseInt(parts[0].replace(/\D/g, ''), 10) : 0;
+  const seq = parseInt((parts.length > 1 ? parts[parts.length - 1] : parts[0] || '0').replace(/\D/g, ''), 10);
+  if (year >= 2027) return seq >= 1; // All new-year admissions (2027, 2028, ...) start from 1
   if (VERIFIED_ACTIVE_156_SET.has(`2026-${seq}`) || VERIFIED_ACTIVE_156_SET.has(String(seq))) return true;
-  return seq > 31500; // Any new admissions above 31500
+  return seq > 31500; // Any 2026 admissions above 31500
 };
 
 // Helper to parse patientId like '2026-27272' for numeric operations

@@ -270,9 +270,11 @@ export const isTrueActivePatient = (p, promotedSet = null) => {
   if (storedPromoted.has(upperId) || (numPart && storedPromoted.has(numPart))) return true;
   if (VERIFIED_ACTIVE_156_SET.has(id) || VERIFIED_ACTIVE_156_SET.has(upperId)) return true;
   const parts = id.split('-');
-  const seq = parseInt(parts[1] || parts[0] || '0', 10);
+  const year = parts.length > 1 ? parseInt(parts[0].replace(/\D/g, ''), 10) : 0;
+  const seq = parseInt((parts.length > 1 ? parts[parts.length - 1] : parts[0] || '0').replace(/\D/g, ''), 10);
+  if (year >= 2027) return seq >= 1; // All new-year admissions (2027, 2028, ...) start from 1
   if (VERIFIED_ACTIVE_156_SET.has(`2026-${seq}`) || VERIFIED_ACTIVE_156_SET.has(String(seq))) return true;
-  return seq > 31500; // Any new admissions above 31500
+  return seq > 31500; // Any 2026 admissions above 31500
 };
 
 // Check if patient is currently active (not discharged)

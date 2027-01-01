@@ -2845,8 +2845,11 @@ public class PatientService {
         if (VERIFIED_ACTIVE_156_SET.contains(id))
             return true;
         try {
-            String[] parts = id.split("-");
-            int seq = Integer.parseInt(parts.length > 1 ? parts[1].trim() : parts[0].trim());
+            int year = extractYearFromPatientId(id);
+            int seq = extractNumericIp(id);
+            if (year >= NEW_YEAR_RESET_START_YEAR) {
+                return seq >= 1;
+            }
             return seq >= 27339;
         } catch (Exception e) {
             return false;
