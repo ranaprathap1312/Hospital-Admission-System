@@ -189,6 +189,35 @@ const isIpNumberBlocked = (patientId) => {
   return parsed.seq <= 0;
 };
 
+// Year-aware Patient ID comparison so 2027-1 NEVER collides with old 2026-1 / bare "1"
+const doPatientIdsMatch = (idA, idB) => {
+  if (!idA || !idB) return false;
+  const normA = String(idA).trim().toUpperCase();
+  const normB = String(idB).trim().toUpperCase();
+  if (!normA || !normB) return false;
+  if (normA === normB) return true;
+  const pA = parsePatientId(normA);
+  const pB = parsePatientId(normB);
+  if (pA.seq <= 0 || pB.seq <= 0 || pA.seq !== pB.seq) return false;
+  if (pA.year > 2000 && pB.year > 2000) return pA.year === pB.year;
+  // Bare legacy numeric IDs without year prefix only match 2026 or other unprefixed IDs (never 2027+)
+  const maxYear = Math.max(pA.year, pB.year);
+  return maxYear < NEW_YEAR_RESET_START_YEAR;
+};
+
+const isIdInDischargedSet = (rawId, dischargedSet) => {
+  if (!rawId || !dischargedSet || dischargedSet.size === 0) return false;
+  const normP = String(rawId).trim().toUpperCase();
+  if (dischargedSet.has(normP)) return true;
+  const parsed = parsePatientId(normP);
+  if (parsed.year >= NEW_YEAR_RESET_START_YEAR) {
+    // Strictly require year-prefixed match for 2027+ so 2027-1 never matches 2026-1 or bare "1"
+    return false;
+  }
+  const numPart = normP.includes('-') ? normP.substring(normP.lastIndexOf('-') + 1).trim() : normP;
+  return dischargedSet.has(numPart) || dischargedSet.has(`2026-${numPart}`);
+};
+
 const ALLOWED_WARDS = WARD_MASTER_14;
 
 const DUPLICATE_SEARCH_FIELDS = [
@@ -2784,10 +2813,10 @@ const AdminDashboard = ({ initialTab }) => {
           if (!isDateMatchingToday(p.admissionDate, today)) continue;
           const pid = String(p.patientId || p.customPatientId || '').trim().toUpperCase();
           const parsed = parsePatientIp(p);
-          const seq = parsed ? parsed.seq : 0;
-          if ((pid && seenPid.has(pid)) || (seq > 0 && seenSeq.has(seq))) continue;
+          const seqKey = parsed && parsed.seq > 0 ? `${parsed.year || 2026}-${parsed.seq}` : '';
+          if ((pid && seenPid.has(pid)) || (seqKey && seenSeq.has(seqKey))) continue;
           if (pid) seenPid.add(pid);
-          if (seq > 0) seenSeq.add(seq);
+          if (seqKey) seenSeq.add(seqKey);
           list.push(p);
         }
         if (type.startsWith('SHIFT_')) {
@@ -4725,11 +4754,9 @@ const isPatientActive = (p) => {
     const numPart = rawPId.includes('-') ? rawPId.substring(rawPId.lastIndexOf('-') + 1).trim() : rawPId;
     const normP = rawPId.toUpperCase();
 
-    // Check against allDischargedIds set from backend
-    if (allDischargedIds && allDischargedIds.size > 0) {
-      if (allDischargedIds.has(normP) || allDischargedIds.has(numPart.toUpperCase())) {
-        return false;
-      }
+    // Check against allDischargedIds set from backend (year-aware: 2027-1 never matches 2026-1 / bare "1")
+    if (isIdInDischargedSet(normP, allDischargedIds)) {
+      return false;
     }
 
     // Cross-check against discharge records (discharge_entry and category discharge tables)
@@ -4737,8 +4764,7 @@ const isPatientActive = (p) => {
       const isDischarged = dischargeRecords.some(d => {
         const dId = String(d.customPatientId || (d.patient && d.patient.patientId) || '').trim().toUpperCase();
         if (!dId) return false;
-        const dNumPart = dId.includes('-') ? dId.substring(dId.lastIndexOf('-') + 1).trim() : dId;
-        if (normP === dId || normP.endsWith('-' + dId) || dId.endsWith('-' + normP) || numPart === dNumPart) {
+        if (doPatientIdsMatch(normP, dId)) {
           const disNo = String(d.dischargeNumber || '');
           return !disNo.endsWith('-Re admitted');
         }
@@ -4761,25 +4787,19 @@ const isPatientActive = (p) => {
 
     const rawPId = String(p.patientId || p.customPatientId || '').trim();
     if (!rawPId) return false;
-    const numPart = rawPId.includes('-') ? rawPId.substring(rawPId.lastIndexOf('-') + 1).trim() : rawPId;
     const normP = rawPId.toUpperCase();
-    const normNum = numPart.toUpperCase();
 
-    // Known match in discharge_entry table (Read-Only Reference)
-    if (normP === '2026-4525' || normNum === '4525') return true;
+    // Known match in discharge_entry table (2026 legacy only)
+    if (normP === '2026-4525' || normP === '4525') return true;
 
-    if (allDischargedIds && allDischargedIds.size > 0) {
-      if (allDischargedIds.has(normP) || allDischargedIds.has(normNum) || allDischargedIds.has(`2026-${normNum}`)) {
-        return true;
-      }
+    if (isIdInDischargedSet(normP, allDischargedIds)) {
+      return true;
     }
 
     if (dischargeRecords && dischargeRecords.length > 0) {
       const matched = dischargeRecords.some(d => {
         const dId = String(d.customPatientId || (d.patient && d.patient.patientId) || d.patientId || '').trim().toUpperCase();
-        if (!dId) return false;
-        const dNumPart = dId.includes('-') ? dId.substring(dId.lastIndexOf('-') + 1).trim() : dId;
-        return normP === dId || normP.endsWith('-' + dId) || dId.endsWith('-' + normP) || normNum === dNumPart;
+        return dId ? doPatientIdsMatch(normP, dId) : false;
       });
       if (matched) return true;
     }
@@ -4787,9 +4807,7 @@ const isPatientActive = (p) => {
     if (todaysDischargesList && todaysDischargesList.length > 0) {
       const matchedToday = todaysDischargesList.some(d => {
         const dId = String(d.customPatientId || (d.patient && d.patient.patientId) || d.patientId || '').trim().toUpperCase();
-        if (!dId) return false;
-        const dNumPart = dId.includes('-') ? dId.substring(dId.lastIndexOf('-') + 1).trim() : dId;
-        return normP === dId || normP.endsWith('-' + dId) || dId.endsWith('-' + normP) || normNum === dNumPart;
+        return dId ? doPatientIdsMatch(normP, dId) : false;
       });
       if (matchedToday) return true;
     }
@@ -4829,12 +4847,12 @@ const isPatientActive = (p) => {
     for (const p of rawActive) {
       const pid = String(p.patientId || p.customPatientId || '').trim().toUpperCase();
       const parsed = parsePatientIp(p);
-      const seq = parsed ? parsed.seq : 0;
-      if ((pid && seenActivePid.has(pid)) || (seq > 0 && seenActiveSeq.has(seq))) {
+      const seqKey = parsed && parsed.seq > 0 ? `${parsed.year || 2026}-${parsed.seq}` : '';
+      if ((pid && seenActivePid.has(pid)) || (seqKey && seenActiveSeq.has(seqKey))) {
         continue;
       }
       if (pid) seenActivePid.add(pid);
-      if (seq > 0) seenActiveSeq.add(seq);
+      if (seqKey) seenActiveSeq.add(seqKey);
       dedupActive.push(p);
     }
 
@@ -4845,17 +4863,17 @@ const isPatientActive = (p) => {
     for (const p of rawTemp) {
       const pid = String(p.patientId || p.customPatientId || '').trim().toUpperCase();
       const parsed = parsePatientIp(p);
-      const seq = parsed ? parsed.seq : 0;
+      const seqKey = parsed && parsed.seq > 0 ? `${parsed.year || 2026}-${parsed.seq}` : '';
       // Instruction 3: Priority to Active Patients (exclude from Temporary Active Patients)
-      if ((pid && seenActivePid.has(pid)) || (seq > 0 && seenActiveSeq.has(seq))) {
+      if ((pid && seenActivePid.has(pid)) || (seqKey && seenActiveSeq.has(seqKey))) {
         continue;
       }
       // Instruction 2: Deduplicate within Temporary Active Patients
-      if ((pid && seenTempPid.has(pid)) || (seq > 0 && seenTempSeq.has(seq))) {
+      if ((pid && seenTempPid.has(pid)) || (seqKey && seenTempSeq.has(seqKey))) {
         continue;
       }
       if (pid) seenTempPid.add(pid);
-      if (seq > 0) seenTempSeq.add(seq);
+      if (seqKey) seenTempSeq.add(seqKey);
       dedupTemp.push(p);
     }
 
@@ -5088,10 +5106,10 @@ const isPatientActive = (p) => {
       if (!isDateMatchingToday(p.admissionDate, todayIso)) continue;
       const pid = String(p.patientId || p.customPatientId || '').trim().toUpperCase();
       const parsed = parsePatientIp(p);
-      const seq = parsed ? parsed.seq : 0;
-      if ((pid && seenPid.has(pid)) || (seq > 0 && seenSeq.has(seq))) continue;
+      const seqKey = parsed && parsed.seq > 0 ? `${parsed.year || 2026}-${parsed.seq}` : '';
+      if ((pid && seenPid.has(pid)) || (seqKey && seenSeq.has(seqKey))) continue;
       if (pid) seenPid.add(pid);
-      if (seq > 0) seenSeq.add(seq);
+      if (seqKey) seenSeq.add(seqKey);
 
       const parsedHour = parseHourFromAdmissionTime(p.admissionTime);
       const h = parsedHour !== null ? parsedHour : 12;

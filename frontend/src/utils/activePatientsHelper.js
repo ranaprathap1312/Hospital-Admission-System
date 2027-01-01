@@ -288,8 +288,15 @@ export const isPatientActive = (p, dischargedIdsSet = null) => {
 
   const id = String(p.patientId || p.customPatientId || '').trim();
   if (id && dischargedIdsSet) {
-    const numPart = id.includes('-') ? id.substring(id.lastIndexOf('-') + 1).trim() : id;
-    if (dischargedIdsSet.has(id) || dischargedIdsSet.has(numPart)) return false;
+    const upperId = id.toUpperCase();
+    if (dischargedIdsSet.has(id) || dischargedIdsSet.has(upperId)) return false;
+    const parts = upperId.split('-');
+    const year = parts.length > 1 ? parseInt(parts[0].replace(/\D/g, ''), 10) : 0;
+    // Only fall back to bare numeric part for 2026 / legacy unprefixed IDs — never for 2027+
+    if (year < 2027) {
+      const numPart = upperId.includes('-') ? upperId.substring(upperId.lastIndexOf('-') + 1).trim() : upperId;
+      if (dischargedIdsSet.has(numPart)) return false;
+    }
   }
   return true;
 };
@@ -323,16 +330,18 @@ export const deduplicateActiveAndTemporaryPatients = (patientsList, isActiveFn, 
   const seenActiveSeq = new Set();
   const uniqueActivePatients = [];
 
-  // Instruction 1: Deduplicate within Active Patients by Patient ID and IP Number
+  // Instruction 1: Deduplicate within Active Patients by Patient ID and year-scoped IP Number
   for (const p of rawActive) {
     const pid = String(p.patientId || p.customPatientId || '').trim().toUpperCase();
     const parts = pid.split('-');
-    const seq = parseInt(parts[1] || parts[0] || '0', 10);
-    if ((pid && seenActivePid.has(pid)) || (seq > 0 && seenActiveSeq.has(seq))) {
+    const year = parts.length > 1 ? parseInt(parts[0].replace(/\D/g, ''), 10) : 2026;
+    const seq = parseInt((parts.length > 1 ? parts[parts.length - 1] : parts[0] || '0').replace(/\D/g, ''), 10);
+    const seqKey = seq > 0 ? `${year || 2026}-${seq}` : '';
+    if ((pid && seenActivePid.has(pid)) || (seqKey && seenActiveSeq.has(seqKey))) {
       continue;
     }
     if (pid) seenActivePid.add(pid);
-    if (seq > 0) seenActiveSeq.add(seq);
+    if (seqKey) seenActiveSeq.add(seqKey);
     uniqueActivePatients.push(p);
   }
 
@@ -344,17 +353,19 @@ export const deduplicateActiveAndTemporaryPatients = (patientsList, isActiveFn, 
   for (const p of rawTemp) {
     const pid = String(p.patientId || p.customPatientId || '').trim().toUpperCase();
     const parts = pid.split('-');
-    const seq = parseInt(parts[1] || parts[0] || '0', 10);
+    const year = parts.length > 1 ? parseInt(parts[0].replace(/\D/g, ''), 10) : 2026;
+    const seq = parseInt((parts.length > 1 ? parts[parts.length - 1] : parts[0] || '0').replace(/\D/g, ''), 10);
+    const seqKey = seq > 0 ? `${year || 2026}-${seq}` : '';
     // Instruction 3: Active Patients takes priority
-    if ((pid && seenActivePid.has(pid)) || (seq > 0 && seenActiveSeq.has(seq))) {
+    if ((pid && seenActivePid.has(pid)) || (seqKey && seenActiveSeq.has(seqKey))) {
       continue;
     }
     // Instruction 2: Deduplicate within Temporary Active Patients
-    if ((pid && seenTempPid.has(pid)) || (seq > 0 && seenTempSeq.has(seq))) {
+    if ((pid && seenTempPid.has(pid)) || (seqKey && seenTempSeq.has(seqKey))) {
       continue;
     }
     if (pid) seenTempPid.add(pid);
-    if (seq > 0) seenTempSeq.add(seq);
+    if (seqKey) seenTempSeq.add(seqKey);
     uniqueTemporaryActivePatients.push(p);
   }
 
