@@ -41,6 +41,13 @@ public interface MasterAdmissionRepository extends JpaRepository<MasterAdmission
            nativeQuery = true)
     Integer findMaxIpSequence();
 
+    @Query(value = "SELECT COALESCE(MAX(CAST(split_part(TRIM(m.patient_id), '-', 2) AS INTEGER)), 0) " +
+           "FROM master_admission_table_of_patients m " +
+           "WHERE m.patient_id IS NOT NULL AND TRIM(m.patient_id) LIKE CONCAT(:prefix, '%') " +
+           "AND TRIM(m.patient_id) ~ '^[0-9]{4}-[0-9]{1,8}$'",
+           nativeQuery = true)
+    Integer findMaxIpSequenceByPrefix(@Param("prefix") String prefix);
+
     @Query(value = "SELECT * FROM master_admission_table_of_patients m " +
            "WHERE m.patient_id IS NOT NULL AND TRIM(m.patient_id) ~ '^([0-9]+-)?[0-9]{1,8}$' " +
            "AND CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) >= :fromIp " +

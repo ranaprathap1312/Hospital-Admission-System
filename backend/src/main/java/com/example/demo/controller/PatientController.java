@@ -73,6 +73,19 @@ public class PatientController {
         }
     }
 
+    @PostMapping("/renumber-new-year-ips")
+    public ResponseEntity<java.util.Map<String, Object>> renumberNewYearIps(
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Integer year) {
+        try {
+            int targetYear = (year != null && year >= 2027) ? year : PatientService.getCurrentAdmissionYear();
+            return ResponseEntity.ok(patientService.renumberNewYearAdmissions(targetYear));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(java.util.Collections.singletonMap("error", e.getMessage()));
+        }
+    }
+
     @GetMapping("/master-admissions/by-ip-range")
     public ResponseEntity<org.springframework.data.domain.Page<MasterAdmission>> getMasterAdmissionsByIpRange(
             @org.springframework.web.bind.annotation.RequestParam int from,

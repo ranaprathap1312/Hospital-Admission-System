@@ -172,6 +172,20 @@ const parsePatientIp = (patientOrId) => {
   return parsePatientId(patientOrId);
 };
 
+const NEW_YEAR_RESET_START_YEAR = 2027;
+const getEffectiveAdmissionYear = () => Math.max(2026, new Date().getFullYear());
+const getMinValidIpForYear = (year) => (year >= NEW_YEAR_RESET_START_YEAR ? 1 : 17034);
+const getStartIpForYear = (year) => (year >= NEW_YEAR_RESET_START_YEAR ? 1 : 17036);
+const isIpNumberBlocked = (patientId) => {
+  if (!patientId) return false;
+  const parsed = parsePatientId(patientId);
+  const effectiveYear = parsed.year > 2000 ? parsed.year : getEffectiveAdmissionYear();
+  if (effectiveYear < NEW_YEAR_RESET_START_YEAR) {
+    return parsed.seq > 0 && parsed.seq < 17034;
+  }
+  return parsed.seq <= 0;
+};
+
 const ALLOWED_WARDS = WARD_MASTER_14;
 
 const DUPLICATE_SEARCH_FIELDS = [
@@ -1806,9 +1820,9 @@ const AdminDashboard = ({ initialTab }) => {
   const [bulkMissingSummary, setBulkMissingSummary] = useState(null);
   const [bulkMissingError, setBulkMissingError] = useState('');
 
-  const computeMissingIpNumbersFromList = (patientsList = [], targetYear = 2026) => {
+  const computeMissingIpNumbersFromList = (patientsList = [], targetYear = getEffectiveAdmissionYear()) => {
     const prefix = `${targetYear}-`;
-    const MIN_VALID_IP = 17034;
+    const MIN_VALID_IP = getMinValidIpForYear(targetYear);
     const existingMap = new Map();
 
     for (const p of patientsList) {
@@ -1888,7 +1902,7 @@ const AdminDashboard = ({ initialTab }) => {
     };
   };
 
-  const fetchMissingIpNumbers = async (year = 2026, allowFullScanFallback = false) => {
+  const fetchMissingIpNumbers = async (year = getEffectiveAdmissionYear(), allowFullScanFallback = false) => {
     setLoadingMissingIp(true);
     setMissingIpError('');
     try {
@@ -1930,7 +1944,7 @@ const AdminDashboard = ({ initialTab }) => {
   };
 
   useEffect(() => {
-    fetchMissingIpNumbers(2026, false);
+    fetchMissingIpNumbers(getEffectiveAdmissionYear(), false);
   }, []);
 
   useEffect(() => {
@@ -1949,7 +1963,7 @@ const AdminDashboard = ({ initialTab }) => {
 
   const handleToggleMissingIpDropdown = () => {
     if (!isMissingIpDropdownOpen && !missingIpData) {
-      fetchMissingIpNumbers(2026, true);
+      fetchMissingIpNumbers(getEffectiveAdmissionYear(), true);
     }
     setIsMissingIpDropdownOpen(prev => !prev);
   };
@@ -1958,7 +1972,7 @@ const AdminDashboard = ({ initialTab }) => {
     setIsMissingIpDropdownOpen(false);
     setShowMissingIpModal(true);
     if (!missingIpData) {
-      fetchMissingIpNumbers(2026, true);
+      fetchMissingIpNumbers(getEffectiveAdmissionYear(), true);
     }
   };
 
@@ -1966,7 +1980,7 @@ const AdminDashboard = ({ initialTab }) => {
   const handleDownloadMissingIpExcel = async () => {
     let sourceData = missingIpData;
     if (!sourceData || !Array.isArray(sourceData.missingList)) {
-      await fetchMissingIpNumbers(2026, true);
+      await fetchMissingIpNumbers(getEffectiveAdmissionYear(), true);
       sourceData = missingIpData;
     }
     const list = Array.isArray(sourceData?.missingList) ? sourceData.missingList : [];
@@ -2021,7 +2035,7 @@ const AdminDashboard = ({ initialTab }) => {
     setBulkMissingProgress({ done: 0, total: 0 });
     setShowBulkMissingModal(true);
     if (!missingIpData) {
-      fetchMissingIpNumbers(2026, true);
+      fetchMissingIpNumbers(getEffectiveAdmissionYear(), true);
     }
   };
 
@@ -2226,7 +2240,7 @@ const AdminDashboard = ({ initialTab }) => {
     });
 
     if (savedCount > 0) {
-      fetchMissingIpNumbers(2026, false);
+      fetchMissingIpNumbers(getEffectiveAdmissionYear(), false);
       fetchNextId();
       syncDynamicIpRanges(false);
     }
@@ -2328,9 +2342,33 @@ const AdminDashboard = ({ initialTab }) => {
   // Patient Records State
   const [patients, setPatients] = useState([]);
 
-  // 1000 IP Range System Helpers & Dynamic Auto-Update States (No hardcoded upper limit)
-  const getIpRanges = (highestSeq = 18000) => {
-    const ranges = [{ from: 17036, to: 18000, label: '17036 - 18000' }];
+  // 1000 IP Range System Helpers & Dynamic Auto-Update States (Year-aware, resets to 1 every new year from 2027+)
+  const getIpRanges = (highestSeq = 0, effectiveYear = getEffectiveAdmissionYear()) => {
+    if (effectiveYear >= NEW_YEAR_RESET_START_YEAR) {
+      const ranges = [];
+      // Historical 2026 ranges first (so admins can still view 2026 records)
+      ranges.push({ from: 17036, to: 18000, label: '17036 - 18000', year: 2026 });
+      for (let s2026 = 18001; s2026 <= 40000; s2026 += 1000) {
+        ranges.push({ from: s2026, to: s2026 + 999, label: `${s2026} - ${s2026 + 999}`, year: 2026 });
+      }
+      // Current year ranges starting from 1 - 1000 at the end (latestRange defaults here)
+      const validSeq = (!isNaN(highestSeq) && highestSeq >= 0 && highestSeq < 10000000) ? Number(highestSeq) : 0;
+      const maxLimit = Math.max(1000, validSeq);
+      let start = 1;
+      while (start <= maxLimit) {
+        const end = start + 999;
+        ranges.push({
+          from: start,
+          to: end,
+          label: `${effectiveYear}: ${start} - ${end}`,
+          year: effectiveYear
+        });
+        start += 1000;
+      }
+      return ranges;
+    }
+
+    const ranges = [{ from: 17036, to: 18000, label: '17036 - 18000', year: 2026 }];
     let start = 18001;
     const validSeq = (!isNaN(highestSeq) && highestSeq >= 17036 && highestSeq < 10000000) ? Number(highestSeq) : 18000;
     const maxLimit = Math.max(18000, validSeq);
@@ -2339,7 +2377,8 @@ const AdminDashboard = ({ initialTab }) => {
       ranges.push({
         from: start,
         to: end,
-        label: `${start} - ${end}`
+        label: `${start} - ${end}`,
+        year: 2026
       });
       start += 1000;
     }
@@ -2347,16 +2386,22 @@ const AdminDashboard = ({ initialTab }) => {
   };
 
   const getInitialMaxIpSeq = () => {
-    let maxSeq = 33805;
+    const effectiveYear = getEffectiveAdmissionYear();
+    const isNewYearReset = effectiveYear >= NEW_YEAR_RESET_START_YEAR;
+    let maxSeq = isNewYearReset ? 0 : 33805;
     try {
-      // Purge legacy poisoned localStorage key that previously stored 17035 + totalElements (39080)
+      // Purge legacy poisoned/previous-year localStorage keys
       localStorage.removeItem('gh_highest_detected_ip_seq');
-      for (const item of VERIFIED_ACTIVE_156_SET) {
-        const parsed = parsePatientId(item);
-        if (parsed.seq > maxSeq && parsed.seq < 10000000) maxSeq = parsed.seq;
+      if (!isNewYearReset) {
+        for (const item of VERIFIED_ACTIVE_156_SET) {
+          const parsed = parsePatientId(item);
+          if (parsed.seq > maxSeq && parsed.seq < 10000000) maxSeq = parsed.seq;
+        }
       }
-      const cached = parseInt(localStorage.getItem('gh_verified_max_ip_seq_v2') || '0', 10);
-      if (!isNaN(cached) && cached >= 17036 && cached < 10000000) {
+      const cacheKey = `gh_verified_max_ip_seq_v3_${effectiveYear}`;
+      const cached = parseInt(localStorage.getItem(cacheKey) || '0', 10);
+      const minCache = isNewYearReset ? 0 : 17036;
+      if (!isNaN(cached) && cached >= minCache && cached < 10000000) {
         maxSeq = cached;
       }
     } catch (e) {}
@@ -2397,34 +2442,42 @@ const AdminDashboard = ({ initialTab }) => {
   const [tempRangeGoToPage, setTempRangeGoToPage] = useState('1');
   const [dischargeRangeGoToPage, setDischargeRangeGoToPage] = useState('1');
 
-  const registerMaxIpSequence = (candidateSeq, forceSelectLatest = false, isAuthoritativeServerMax = false) => {
+  const registerMaxIpSequence = (candidateSeq, forceSelectLatest = false, isAuthoritativeServerMax = false, serverRanges = null) => {
+    const effectiveYear = getEffectiveAdmissionYear();
+    const isNewYearReset = effectiveYear >= NEW_YEAR_RESET_START_YEAR;
+    const minValid = isNewYearReset ? 0 : 17036;
     const num = Number(candidateSeq);
-    if (isNaN(num) || num < 17036 || num >= 10000000) return;
+    if (isNaN(num) || num < minValid || num >= 10000000) return;
 
     if (isAuthoritativeServerMax) {
-      authoritativeServerMaxRef.current = Math.max(authoritativeServerMaxRef.current, num);
-    } else if (authoritativeServerMaxRef.current >= 17036 && num > authoritativeServerMaxRef.current + 1000) {
-      // Ignore stale outlier sequence numbers (e.g. 39080) when authoritative DB max is known
+      authoritativeServerMaxRef.current = num;
+    } else if (authoritativeServerMaxRef.current >= minValid && num > authoritativeServerMaxRef.current + 1000) {
+      // Ignore stale outlier sequence numbers when authoritative DB max is known
       return;
     }
 
-    const prevMax = highestDetectedIpSeqRef.current || 33805;
-    const nextMax = isAuthoritativeServerMax ? Math.max(33805, num) : Math.max(prevMax, num);
+    const prevMax = highestDetectedIpSeqRef.current || (isNewYearReset ? 0 : 33805);
+    const nextMax = isAuthoritativeServerMax
+      ? (isNewYearReset ? Math.max(0, num) : Math.max(33805, num))
+      : Math.max(prevMax, num);
 
     if (nextMax !== highestDetectedIpSeqRef.current) {
       highestDetectedIpSeqRef.current = nextMax;
       setHighestDetectedIpSeq(nextMax);
       try {
         localStorage.removeItem('gh_highest_detected_ip_seq');
-        localStorage.setItem('gh_verified_max_ip_seq_v2', String(nextMax));
+        localStorage.setItem(`gh_verified_max_ip_seq_v3_${effectiveYear}`, String(nextMax));
       } catch (e) {}
     }
 
-    const newRanges = getIpRanges(nextMax);
+    const newRanges = (Array.isArray(serverRanges) && serverRanges.length > 0)
+      ? serverRanges
+      : getIpRanges(nextMax, effectiveYear);
     setAvailableIpRanges(prevRanges => {
       if (
         prevRanges.length !== newRanges.length ||
-        prevRanges[prevRanges.length - 1]?.to !== newRanges[newRanges.length - 1]?.to
+        prevRanges[prevRanges.length - 1]?.to !== newRanges[newRanges.length - 1]?.to ||
+        prevRanges[prevRanges.length - 1]?.from !== newRanges[newRanges.length - 1]?.from
       ) {
         return newRanges;
       }
@@ -2434,7 +2487,7 @@ const AdminDashboard = ({ initialTab }) => {
     const latestRange = newRanges[newRanges.length - 1];
     if (latestRange) {
       setSelectedIpRange(prevSel => {
-        if (!prevSel || prevSel.from > latestRange.from || !hasUserManuallySelectedRangeRef.current || forceSelectLatest) {
+        if (!prevSel || !hasUserManuallySelectedRangeRef.current || forceSelectLatest) {
           if (prevSel && prevSel.from === latestRange.from && prevSel.to === latestRange.to) {
             return prevSel;
           }
@@ -2443,7 +2496,7 @@ const AdminDashboard = ({ initialTab }) => {
         return prevSel;
       });
       setSelectedDischargeIpRange(prevDis => {
-        if (prevDis && prevDis.from > 0 && (prevDis.from > latestRange.from || !hasUserManuallySelectedDischargeRangeRef.current || forceSelectLatest)) {
+        if (prevDis && prevDis.from > 0 && (!hasUserManuallySelectedDischargeRangeRef.current || forceSelectLatest)) {
           if (prevDis.from === latestRange.from && prevDis.to === latestRange.to) {
             return prevDis;
           }
@@ -3979,9 +4032,10 @@ const AdminDashboard = ({ initialTab }) => {
   };
 
   // Dynamically auto-expand IP ranges when admissions exceed current range (Next 1000s blocks)
-  // Keep predictedNextId strictly sequential (MAX + 1) based on authoritative DB max — NEVER tie it to selectedIpRange filter or fallback to 18000!
+  // Keep predictedNextId strictly sequential (MAX + 1) scoped to effectiveYear (resets to 1 every new year from 2027+)
   useEffect(() => {
-    const effectiveYear = Math.max(2026, new Date().getFullYear());
+    const effectiveYear = getEffectiveAdmissionYear();
+    const minValid = getStartIpForYear(effectiveYear);
     let currentMaxSeq = 0;
     const existingSeqSet = new Set();
 
@@ -3989,7 +4043,8 @@ const AdminDashboard = ({ initialTab }) => {
       if (list && list.length > 0) {
         for (const p of list) {
           const parsed = parsePatientIp(p);
-          if (parsed.seq >= 17036 && parsed.seq < 10000000) {
+          // Strictly filter by current admission year so previous year's IP numbers never bleed into new year
+          if (parsed.year === effectiveYear && parsed.seq >= minValid && parsed.seq < 10000000) {
             existingSeqSet.add(parsed.seq);
             if (parsed.seq > currentMaxSeq) {
               currentMaxSeq = parsed.seq;
@@ -4005,38 +4060,42 @@ const AdminDashboard = ({ initialTab }) => {
 
     if (submittedData && submittedData.patientId) {
       const sParsed = parsePatientId(submittedData.patientId);
-      if (sParsed.seq >= 17036 && sParsed.seq < 10000000) {
+      if (sParsed.year === effectiveYear && sParsed.seq >= minValid && sParsed.seq < 10000000) {
         existingSeqSet.add(sParsed.seq);
         if (sParsed.seq > currentMaxSeq) currentMaxSeq = sParsed.seq;
       }
     }
 
-    if (currentMaxSeq > highestDetectedIpSeqRef.current && currentMaxSeq >= 17036) {
+    if (currentMaxSeq > highestDetectedIpSeqRef.current && currentMaxSeq >= minValid) {
       registerMaxIpSequence(currentMaxSeq, false, false);
     }
 
     const activeMaxSeq = Math.max(highestDetectedIpSeqRef.current || 0, currentMaxSeq);
-    if (activeMaxSeq >= 17036) {
-      let nextCandidate = activeMaxSeq + 1;
-      while (existingSeqSet.has(nextCandidate)) {
-        nextCandidate++;
-      }
-      const curParsed = parsePatientId(predictedNextId);
-      if (
-        !predictedNextId ||
-        predictedNextId === 'Loading...' ||
-        curParsed.seq < activeMaxSeq + 1 ||
-        existingSeqSet.has(curParsed.seq)
-      ) {
-        setPredictedNextId(`${effectiveYear}-${nextCandidate}`);
-      }
+    const baseNext = Math.max(activeMaxSeq + 1, minValid);
+    let nextCandidate = baseNext;
+    while (existingSeqSet.has(nextCandidate)) {
+      nextCandidate++;
+    }
+    const curParsed = parsePatientId(predictedNextId);
+    if (
+      !predictedNextId ||
+      predictedNextId === 'Loading...' ||
+      curParsed.year !== effectiveYear ||
+      curParsed.seq < baseNext ||
+      existingSeqSet.has(curParsed.seq)
+    ) {
+      setPredictedNextId(`${effectiveYear}-${nextCandidate}`);
     }
   }, [patients, activePatients, dischargeRecords, submittedData, highestDetectedIpSeq]);
 
   const syncDynamicIpRanges = async (forceSelectLatest = false) => {
-    const effectiveYear = Math.max(2026, new Date().getFullYear());
-    let authoritativeServerMax = 0;
+    const effectiveYear = getEffectiveAdmissionYear();
+    const isNewYearReset = effectiveYear >= NEW_YEAR_RESET_START_YEAR;
+    const minValid = isNewYearReset ? 0 : 17036;
+    let authoritativeServerMax = -1;
     let discoveredFromRecords = 0;
+    let serverRanges = null;
+    let serverNextPatientId = null;
 
     const fetchFastJson = (url, timeoutMs = 4000) => {
       const ctrl = new AbortController();
@@ -4047,26 +4106,34 @@ const AdminDashboard = ({ initialTab }) => {
     };
 
     const tasks = [
-      // 1. Dedicated fast IP ranges metadata endpoint (Authoritative DB MAX)
+      // 1. Dedicated fast IP ranges metadata endpoint (Authoritative DB MAX for effectiveYear)
       fetchFastJson(`${API_BASE_URL}/api/patients/ip-ranges`, 4000)
         .then(json => {
-          if (json && json.maxIp) {
-            const m = Number(json.maxIp);
-            if (!isNaN(m) && m >= 17036 && m < 10000000) {
-              authoritativeServerMax = Math.max(authoritativeServerMax, m);
+          if (json) {
+            if (Array.isArray(json.ranges) && json.ranges.length > 0) {
+              serverRanges = json.ranges;
+            }
+            if (json.nextPatientId) {
+              serverNextPatientId = String(json.nextPatientId).trim();
+            }
+            if (json.maxIp !== undefined && json.maxIp !== null) {
+              const m = Number(json.maxIp);
+              if (!isNaN(m) && m >= minValid && m < 10000000) {
+                authoritativeServerMax = Math.max(authoritativeServerMax, m);
+              }
             }
           }
         })
         .catch(() => {}),
 
-      // 2. Fast paginated top-50 newest master admissions (actual patient IDs only — never use totalElements!)
+      // 2. Fast paginated top-50 newest master admissions (scoped to effectiveYear)
       fetchFastJson(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=50`, 4000)
         .then(data => {
           if (data) {
             const list = data.content || [];
             for (const p of list) {
               const parsed = parsePatientIp(p);
-              if (parsed.seq >= 17036 && parsed.seq > discoveredFromRecords && parsed.seq < 10000000) {
+              if (parsed.year === effectiveYear && parsed.seq >= getStartIpForYear(effectiveYear) && parsed.seq > discoveredFromRecords && parsed.seq < 10000000) {
                 discoveredFromRecords = parsed.seq;
               }
             }
@@ -4084,9 +4151,11 @@ const AdminDashboard = ({ initialTab }) => {
         .then(res => (res.ok ? res.text() : null))
         .then(text => {
           if (text && text.trim() && text !== 'Unknown') {
-            const parsed = parsePatientId(text.trim());
-            const actualMax = parsed.seq > 17036 ? parsed.seq - 1 : parsed.seq;
-            if (actualMax >= 17036 && actualMax < 10000000) {
+            const trimmed = text.trim();
+            const parsed = parsePatientId(trimmed);
+            if (parsed.year === effectiveYear && parsed.seq >= getStartIpForYear(effectiveYear) && parsed.seq < 10000000) {
+              serverNextPatientId = trimmed;
+              const actualMax = Math.max(0, parsed.seq - 1);
               authoritativeServerMax = Math.max(authoritativeServerMax, actualMax);
             }
           }
@@ -4096,16 +4165,17 @@ const AdminDashboard = ({ initialTab }) => {
 
     await Promise.allSettled(tasks);
 
-    // Only update if at least one authoritative or valid record max was received from server
-    const finalMax = authoritativeServerMax >= 17036
+    const hasAuthoritative = authoritativeServerMax >= minValid;
+    const finalMax = hasAuthoritative
       ? Math.max(authoritativeServerMax, discoveredFromRecords)
-      : discoveredFromRecords >= 17036
+      : discoveredFromRecords >= getStartIpForYear(effectiveYear)
         ? Math.max(discoveredFromRecords, highestDetectedIpSeqRef.current || 0)
-        : 0;
+        : (isNewYearReset ? 0 : 0);
 
-    if (finalMax >= 17036) {
-      registerMaxIpSequence(finalMax, forceSelectLatest, authoritativeServerMax >= 17036);
-      setPredictedNextId(`${effectiveYear}-${finalMax + 1}`);
+    if (hasAuthoritative || finalMax >= getStartIpForYear(effectiveYear)) {
+      registerMaxIpSequence(finalMax, forceSelectLatest, hasAuthoritative, serverRanges);
+      const nextSeq = Math.max(finalMax + 1, getStartIpForYear(effectiveYear));
+      setPredictedNextId(serverNextPatientId || `${effectiveYear}-${nextSeq}`);
     }
   };
 
@@ -4280,8 +4350,9 @@ const AdminDashboard = ({ initialTab }) => {
   }, []);
 
   const fetchNextId = async () => {
-    const effectiveYear = Math.max(2026, new Date().getFullYear());
-    const minFallbackSeq = Math.max(17036, (highestDetectedIpSeqRef.current || 33805) + 1);
+    const effectiveYear = getEffectiveAdmissionYear();
+    const startIp = getStartIpForYear(effectiveYear);
+    const minFallbackSeq = Math.max(startIp, (highestDetectedIpSeqRef.current || (effectiveYear >= NEW_YEAR_RESET_START_YEAR ? 0 : 33805)) + 1);
     const fallbackId = `${effectiveYear}-${minFallbackSeq}`;
     try {
       const response = await fetch(`${API_BASE_URL}/api/patients/next-id`);
@@ -4289,12 +4360,14 @@ const AdminDashboard = ({ initialTab }) => {
         const data = await response.text();
         let nextId = data && data.trim() && data !== 'Unknown' ? data.trim() : fallbackId;
         const parsed = parsePatientId(nextId);
-        if (!parsed.seq || parsed.seq < 17036) {
+        const parsedYear = parsed.year > 2000 ? parsed.year : effectiveYear;
+        const minForParsedYear = getStartIpForYear(parsedYear);
+        if (!parsed.seq || parsed.seq < minForParsedYear) {
           nextId = fallbackId;
         } else {
           // Trust the backend database's next-id as authoritative and heal any stale localStorage value
-          registerMaxIpSequence(parsed.seq - 1, false, true);
-          nextId = `${effectiveYear}-${parsed.seq}`;
+          registerMaxIpSequence(Math.max(0, parsed.seq - 1), false, true);
+          nextId = `${parsedYear}-${parsed.seq}`;
         }
         setPredictedNextId(nextId);
       } else {
@@ -5380,10 +5453,11 @@ const isPatientActive = (p) => {
           if (nextRes.ok) {
             const liveNextText = (await nextRes.text()).trim();
             const liveParsed = parsePatientId(liveNextText);
-            if (liveParsed.seq >= 17036) {
+            const liveYear = liveParsed.year > 2000 ? liveParsed.year : getEffectiveAdmissionYear();
+            if (liveParsed.seq >= getStartIpForYear(liveYear)) {
               resolvedPatientId = liveNextText;
               setPredictedNextId(liveNextText);
-              registerMaxIpSequence(liveParsed.seq - 1, false, true);
+              registerMaxIpSequence(Math.max(0, liveParsed.seq - 1), false, true);
             }
           }
         } catch (e) {
@@ -5394,20 +5468,16 @@ const isPatientActive = (p) => {
       }
 
       const candidateIp = resolvedPatientId;
-      if (candidateIp) {
-        let numericIp = -1;
-        const clean = String(candidateIp).trim();
-        if (clean.includes('-')) {
-          const parts = clean.split('-');
-          numericIp = parseInt(parts[parts.length - 1].replace(/\D/g, ''), 10);
+      if (candidateIp && isIpNumberBlocked(candidateIp)) {
+        const cParsed = parsePatientId(candidateIp);
+        const cYear = cParsed.year > 2000 ? cParsed.year : getEffectiveAdmissionYear();
+        if (cYear < NEW_YEAR_RESET_START_YEAR) {
+          alert("Invalid IP Number: IP Numbers 1–17033 are permanently blocked for 2026. Valid 2026 IP Number series starts from 17034.");
         } else {
-          numericIp = parseInt(clean.replace(/\D/g, ''), 10);
+          alert(`Invalid IP Number: IP Number for ${cYear} must start from 1.`);
         }
-        if (!isNaN(numericIp) && numericIp > 0 && numericIp < 17036) {
-          alert("Invalid IP Number: IP Numbers 1–17035 are permanently blocked. Valid IP Number series starts from 17036.");
-          setIsSubmitting(false);
-          return;
-        }
+        setIsSubmitting(false);
+        return;
       }
 
       setFormErrors({});
@@ -5491,9 +5561,10 @@ const isPatientActive = (p) => {
       if (response.ok) {
         const savedPatient = await response.json();
         setSubmittedData(savedPatient);
-        const admittedIpSeq = parsePatientId(savedPatient?.patientId || payload?.patientId).seq;
-        if (admittedIpSeq >= 17036) {
-          registerMaxIpSequence(admittedIpSeq, false);
+        const admittedParsed = parsePatientId(savedPatient?.patientId || payload?.patientId);
+        const admittedYear = admittedParsed.year > 2000 ? admittedParsed.year : getEffectiveAdmissionYear();
+        if (admittedYear === getEffectiveAdmissionYear() && admittedParsed.seq >= getStartIpForYear(admittedYear)) {
+          registerMaxIpSequence(admittedParsed.seq, false);
         }
         fetchNextId();
         syncDynamicIpRanges(false);
@@ -6973,10 +7044,12 @@ const isPatientActive = (p) => {
                       Valid IP Series Starts From
                     </div>
                     <div style={{ fontSize: '22px', fontWeight: '800', color: '#1d4ed8', marginTop: '4px' }}>
-                      {missingIpData?.validSeriesStart || 17036}
+                      {missingIpData?.validSeriesStart ?? getMinValidIpForYear(getEffectiveAdmissionYear())}
                     </div>
                     <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>
-                      (1–17035 Permanently Blocked)
+                      {(missingIpData?.year || getEffectiveAdmissionYear()) >= NEW_YEAR_RESET_START_YEAR
+                        ? `(Year ${missingIpData?.year || getEffectiveAdmissionYear()} starts from 1)`
+                        : '(1–17033 Permanently Blocked)'}
                     </div>
                   </div>
 
@@ -7000,7 +7073,7 @@ const isPatientActive = (p) => {
                       {loadingMissingIp ? '...' : (missingIpData?.totalMissingIpNumbers ?? 0)}
                     </div>
                     <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>
-                      (Scanned from 17036 to {missingIpData?.currentHighestIpNo || 'Highest'})
+                      (Scanned from {missingIpData?.validSeriesStart ?? getMinValidIpForYear(getEffectiveAdmissionYear())} to {missingIpData?.currentHighestIpNo || 'Highest'})
                     </div>
                   </div>
                 </div>
@@ -7039,7 +7112,7 @@ const isPatientActive = (p) => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <button
                       type="button"
-                      onClick={() => fetchMissingIpNumbers(2026)}
+                      onClick={() => fetchMissingIpNumbers(getEffectiveAdmissionYear())}
                       disabled={loadingMissingIp}
                       style={{ backgroundColor: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '6px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px' }}
                     >
@@ -7066,7 +7139,7 @@ const isPatientActive = (p) => {
                 {loadingMissingIp ? (
                   <div style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
                     <div style={{ fontSize: '1.2rem', marginBottom: '8px' }}>⏳ Loading missing IP numbers...</div>
-                    <div style={{ fontSize: '12px' }}>Scanning hospital records starting from IP 17036...</div>
+                    <div style={{ fontSize: '12px' }}>Scanning hospital records starting from IP {getMinValidIpForYear(getEffectiveAdmissionYear())}...</div>
                   </div>
                 ) : missingIpError ? (
                   <div style={{ textAlign: 'center', padding: '2rem', color: '#ef4444', backgroundColor: '#fef2f2', borderRadius: '8px', border: '1px solid #fecaca' }}>
@@ -7089,7 +7162,7 @@ const isPatientActive = (p) => {
                           வாழ்த்துக்கள்! எந்த ஒரு IP எண்ணும் விடுபடவில்லை!
                         </div>
                         <div style={{ fontSize: '13px', marginTop: '6px', color: '#15803d' }}>
-                          17036 முதல் {missingIpData?.currentHighestIpNo || 'Highest'} வரை அனைத்து IP எண்களும் வரிசையாக முறையாகப் பதிவு செய்யப்பட்டுள்ளன.
+                          {missingIpData?.validSeriesStart ?? getMinValidIpForYear(getEffectiveAdmissionYear())} முதல் {missingIpData?.currentHighestIpNo || 'Highest'} வரை அனைத்து IP எண்களும் வரிசையாக முறையாகப் பதிவு செய்யப்பட்டுள்ளன.
                         </div>
                       </div>
                     );
@@ -7138,7 +7211,7 @@ const isPatientActive = (p) => {
               {/* Footer */}
               <div className="modal-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f1f5f9', padding: '0.85rem 1.5rem', borderTop: '1px solid #cbd5e1' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>
-                  Series: 17036 – {missingIpData?.currentHighestIpNo || '...'} • Blocked: 1–17035
+                  Series ({missingIpData?.year || getEffectiveAdmissionYear()}): {missingIpData?.validSeriesStart ?? getMinValidIpForYear(getEffectiveAdmissionYear())} – {missingIpData?.currentHighestIpNo || '...'}
                 </div>
                 <button 
                   type="button" 
@@ -8022,7 +8095,7 @@ const isPatientActive = (p) => {
                           Select IP Number Range:
                         </label>
                         <select
-                          value={selectedIpRange ? selectedIpRange.from : (availableIpRanges[availableIpRanges.length - 1]?.from || 17036)}
+                          value={selectedIpRange ? selectedIpRange.from : (availableIpRanges[availableIpRanges.length - 1]?.from || getStartIpForYear(getEffectiveAdmissionYear()))}
                           onChange={(e) => {
                             const found = availableIpRanges.find(r => r.from === Number(e.target.value));
                             if (found) {
@@ -12400,7 +12473,7 @@ const isPatientActive = (p) => {
                               <span>⚠️</span> விடுபட்ட IP எண்கள்
                             </div>
                             <div style={{ fontSize: '11px', color: '#a16207', marginTop: '2px' }}>
-                              Series: 17036 – {missingIpData?.currentHighestIpNo || '...'}
+                              Series ({missingIpData?.year || getEffectiveAdmissionYear()}): {missingIpData?.validSeriesStart ?? getMinValidIpForYear(getEffectiveAdmissionYear())} – {missingIpData?.currentHighestIpNo || '...'}
                             </div>
                           </div>
                           <span style={{ backgroundColor: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: '800' }}>
@@ -12670,23 +12743,18 @@ const isPatientActive = (p) => {
                                   </div>
                                 )}
 
-                                {/* Blocked Range Warning (1-17035) */}
+                                {/* Blocked Range Warning (Year-aware: 2026 blocks 1-17033, 2027+ starts from 1) */}
                                 {(() => {
-                                  if (manualPatientId && formData.patientId) {
-                                    let num = -1;
-                                    const clean = String(formData.patientId).trim();
-                                    if (clean.includes('-')) {
-                                      num = parseInt(clean.split('-')[1].replace(/\D/g, ''), 10);
-                                    } else {
-                                      num = parseInt(clean.replace(/\D/g, ''), 10);
-                                    }
-                                    if (!isNaN(num) && num > 0 && num < 17036) {
-                                      return (
-                                        <div style={{ color: '#dc2626', fontSize: '11px', marginTop: '3px', fontWeight: '700', lineHeight: '1.3' }}>
-                                          ⚠️ Invalid IP: 1–17035 permanently blocked. Series begins from 17036.
-                                        </div>
-                                      );
-                                    }
+                                  if (manualPatientId && formData.patientId && isIpNumberBlocked(formData.patientId)) {
+                                    const p = parsePatientId(formData.patientId);
+                                    const y = p.year > 2000 ? p.year : getEffectiveAdmissionYear();
+                                    return (
+                                      <div style={{ color: '#dc2626', fontSize: '11px', marginTop: '3px', fontWeight: '700', lineHeight: '1.3' }}>
+                                        {y < NEW_YEAR_RESET_START_YEAR
+                                          ? '⚠️ Invalid IP: 1–17033 permanently blocked for 2026. Series begins from 17034.'
+                                          : `⚠️ Invalid IP: IP Number for ${y} must start from 1.`}
+                                      </div>
+                                    );
                                   }
                                   return null;
                                 })()}

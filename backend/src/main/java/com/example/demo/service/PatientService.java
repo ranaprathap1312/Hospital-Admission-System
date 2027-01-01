@@ -169,8 +169,39 @@ public class PatientService {
         return stats;
     }
 
-    public static final int MIN_VALID_IP_NUMBER = 17034;
-    public static final String BLOCKED_IP_ERROR_MESSAGE = "Invalid IP Number: IP Numbers 1–17033 are permanently blocked. Valid IP Number series starts from 17034.";
+    public static final java.time.ZoneId IST_ZONE = java.time.ZoneId.of("Asia/Kolkata");
+    public static final int MIN_VALID_IP_NUMBER = 17034; // Legacy 2026 series floor
+    public static final int NEW_YEAR_RESET_START_YEAR = 2027;
+    public static final String BLOCKED_IP_ERROR_MESSAGE = "Invalid IP Number: IP Numbers 1–17033 are permanently blocked for 2026. Valid 2026 IP Number series starts from 17034.";
+
+    public static int getCurrentAdmissionYear() {
+        return Math.max(2026, java.time.Year.now(IST_ZONE).getValue());
+    }
+
+    public static int getMinValidIpForYear(int year) {
+        return year >= NEW_YEAR_RESET_START_YEAR ? 1 : MIN_VALID_IP_NUMBER;
+    }
+
+    public static int getStartIpForYear(int year) {
+        return year >= NEW_YEAR_RESET_START_YEAR ? 1 : 17036;
+    }
+
+    public static int extractYearFromPatientId(String patientId) {
+        if (patientId == null || patientId.trim().isEmpty()) {
+            return -1;
+        }
+        String clean = patientId.trim();
+        if (clean.contains("-")) {
+            String firstPart = clean.split("-")[0].replaceAll("\\D+", "");
+            if (firstPart.length() == 4) {
+                try {
+                    return Integer.parseInt(firstPart);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return -1;
+    }
 
     public static int extractNumericIp(String patientId) {
         if (patientId == null || patientId.trim().isEmpty())
@@ -210,97 +241,160 @@ public class PatientService {
                     "Invalid Patient ID: Example placeholder text cannot be saved as Patient ID.");
         }
         int num = extractNumericIp(cleanId);
-        if (num > 0 && num < MIN_VALID_IP_NUMBER) {
-            throw new IllegalArgumentException(BLOCKED_IP_ERROR_MESSAGE);
+        int idYear = extractYearFromPatientId(cleanId);
+        int effectiveYear = (idYear > 2000) ? idYear : getCurrentAdmissionYear();
+        int minValid = getMinValidIpForYear(effectiveYear);
+
+        if (effectiveYear < NEW_YEAR_RESET_START_YEAR) {
+            if (num > 0 && num < minValid) {
+                throw new IllegalArgumentException(BLOCKED_IP_ERROR_MESSAGE);
+            }
+        } else {
+            if (num <= 0) {
+                throw new IllegalArgumentException(
+                        "Invalid IP Number: IP Number for " + effectiveYear + " must start from 1.");
+            }
         }
     }
 
     public int getHighestIpSequence() {
-        int maxSequence = MIN_VALID_IP_NUMBER - 1; // 17033, so next is at least 17034/17036
+        return getHighestIpSequence(getCurrentAdmissionYear());
+    }
 
-        // 1. Fast native SQL MAX on master_admission_table_of_patients (across all year prefixes)
+    public int getHighestIpSequence(int targetYear) {
+        int effectiveYear = Math.max(2026, targetYear);
+        String prefix = effectiveYear + "-";
+        int floor = (effectiveYear >= NEW_YEAR_RESET_START_YEAR) ? 0 : (MIN_VALID_IP_NUMBER - 1);
+        int maxSequence = floor;
+
+        // 1. Fast native SQL MAX on master_admission_table_of_patients (strictly scoped to targetYear)
         try {
-            Integer masterMax = masterAdmissionRepository.findMaxIpSequence();
+            Integer masterMax = masterAdmissionRepository.findMaxIpSequenceByPrefix(prefix);
             if (masterMax != null && masterMax > maxSequence && masterMax < 10000000) {
                 maxSequence = masterMax;
             }
         } catch (Exception ignored) {
         }
 
-        // 2. Fast native SQL MAX on active_patients (across all year prefixes)
+        // 2. Fast native SQL MAX on active_patients (strictly scoped to targetYear)
         try {
             Integer activeMax = jdbcTemplate.queryForObject(
-                    "SELECT COALESCE(MAX(CAST(CASE WHEN POSITION('-' IN TRIM(patient_id)) > 0 THEN split_part(TRIM(patient_id), '-', 2) ELSE TRIM(patient_id) END AS INTEGER)), 0) " +
+                    "SELECT COALESCE(MAX(CAST(split_part(TRIM(patient_id), '-', 2) AS INTEGER)), 0) " +
                     "FROM active_patients " +
-                    "WHERE patient_id IS NOT NULL AND TRIM(patient_id) ~ '^([0-9]+-)?[0-9]{1,8}$'",
-                    Integer.class);
+                    "WHERE patient_id IS NOT NULL AND TRIM(patient_id) LIKE ? AND TRIM(patient_id) ~ '^[0-9]{4}-[0-9]{1,8}$'",
+                    Integer.class,
+                    prefix + "%");
             if (activeMax != null && activeMax > maxSequence && activeMax < 10000000) {
                 maxSequence = activeMax;
             }
         } catch (Exception ignored) {
         }
 
-        // 3. Fallback scan if native regex query was unsupported by underlying DB dialect
-        if (maxSequence <= 17036) {
-            String[] prefixes = new String[] { "2026-", java.time.Year.now().getValue() + "-" };
-            for (String pfx : prefixes) {
-                try {
-                    java.util.List<String> masterIds = masterAdmissionRepository.findPatientIdsWithPrefix(pfx);
-                    if (masterIds != null) {
-                        for (String id : masterIds) {
-                            int seq = extractNumericIp(id);
-                            if (seq > maxSequence && seq < 10000000) {
-                                maxSequence = seq;
-                            }
+        // 3. Fallback scan if native regex query returned floor
+        if (maxSequence == floor) {
+            try {
+                java.util.List<String> masterIds = masterAdmissionRepository.findPatientIdsWithPrefix(prefix);
+                if (masterIds != null) {
+                    for (String id : masterIds) {
+                        int seq = extractNumericIp(id);
+                        if (seq > maxSequence && seq < 10000000) {
+                            maxSequence = seq;
                         }
                     }
-                } catch (Exception ignored) {
                 }
-                try {
-                    java.util.List<String> patientIds = patientRepository.findPatientIdsWithPrefix(pfx);
-                    if (patientIds != null) {
-                        for (String id : patientIds) {
-                            int seq = extractNumericIp(id);
-                            if (seq > maxSequence && seq < 10000000) {
-                                maxSequence = seq;
-                            }
+            } catch (Exception ignored) {
+            }
+            try {
+                java.util.List<String> patientIds = patientRepository.findPatientIdsWithPrefix(prefix);
+                if (patientIds != null) {
+                    for (String id : patientIds) {
+                        int seq = extractNumericIp(id);
+                        if (seq > maxSequence && seq < 10000000) {
+                            maxSequence = seq;
                         }
                     }
-                } catch (Exception ignored) {
                 }
+            } catch (Exception ignored) {
             }
         }
 
-        return Math.max(maxSequence, 17036);
+        return (effectiveYear >= NEW_YEAR_RESET_START_YEAR)
+                ? Math.max(maxSequence, 0)
+                : Math.max(maxSequence, 17036);
     }
 
     public java.util.Map<String, Object> getDynamicIpRangesMetadata() {
-        int highestIp = getHighestIpSequence();
-        int effectiveYear = Math.max(2026, java.time.Year.now().getValue());
-        int nextSeq = Math.max(highestIp + 1, 17036);
+        int effectiveYear = getCurrentAdmissionYear();
+        int highestIp = getHighestIpSequence(effectiveYear);
+        int startIp = getStartIpForYear(effectiveYear);
+        int nextSeq = Math.max(highestIp + 1, startIp);
 
         java.util.List<java.util.Map<String, Object>> ranges = new java.util.ArrayList<>();
-        java.util.Map<String, Object> firstRange = new java.util.HashMap<>();
-        firstRange.put("from", 17036);
-        firstRange.put("to", 18000);
-        firstRange.put("label", "17036 - 18000");
-        ranges.add(firstRange);
 
-        int start = 18001;
-        int maxLimit = Math.max(18000, highestIp);
-        while (start <= maxLimit) {
-            int end = start + 999;
-            java.util.Map<String, Object> r = new java.util.HashMap<>();
-            r.put("from", start);
-            r.put("to", end);
-            r.put("label", start + " - " + end);
-            ranges.add(r);
-            start += 1000;
+        if (effectiveYear >= NEW_YEAR_RESET_START_YEAR) {
+            // Include historical 2026 ranges first so staff can still browse 2026 records
+            int highest2026 = getHighestIpSequence(2026);
+            if (highest2026 >= 17036) {
+                java.util.Map<String, Object> first2026 = new java.util.HashMap<>();
+                first2026.put("from", 17036);
+                first2026.put("to", 18000);
+                first2026.put("label", "17036 - 18000");
+                first2026.put("year", 2026);
+                ranges.add(first2026);
+
+                int s2026 = 18001;
+                int max2026Limit = Math.max(18000, highest2026);
+                while (s2026 <= max2026Limit) {
+                    int e2026 = s2026 + 999;
+                    java.util.Map<String, Object> r = new java.util.HashMap<>();
+                    r.put("from", s2026);
+                    r.put("to", e2026);
+                    r.put("label", s2026 + " - " + e2026);
+                    r.put("year", 2026);
+                    ranges.add(r);
+                    s2026 += 1000;
+                }
+            }
+
+            // Current year ranges starting from 1 - 1000 at the end (so latestRange defaults to current year)
+            int start = 1;
+            int maxLimit = Math.max(1000, highestIp);
+            while (start <= maxLimit) {
+                int end = start + 999;
+                java.util.Map<String, Object> r = new java.util.HashMap<>();
+                r.put("from", start);
+                r.put("to", end);
+                r.put("label", effectiveYear + ": " + start + " - " + end);
+                r.put("year", effectiveYear);
+                ranges.add(r);
+                start += 1000;
+            }
+        } else {
+            java.util.Map<String, Object> firstRange = new java.util.HashMap<>();
+            firstRange.put("from", 17036);
+            firstRange.put("to", 18000);
+            firstRange.put("label", "17036 - 18000");
+            firstRange.put("year", 2026);
+            ranges.add(firstRange);
+
+            int start = 18001;
+            int maxLimit = Math.max(18000, highestIp);
+            while (start <= maxLimit) {
+                int end = start + 999;
+                java.util.Map<String, Object> r = new java.util.HashMap<>();
+                r.put("from", start);
+                r.put("to", end);
+                r.put("label", start + " - " + end);
+                r.put("year", 2026);
+                ranges.add(r);
+                start += 1000;
+            }
         }
 
         java.util.Map<String, Object> latestRange = ranges.get(ranges.size() - 1);
         java.util.Map<String, Object> result = new java.util.HashMap<>();
-        result.put("minIp", 17036);
+        result.put("year", effectiveYear);
+        result.put("minIp", startIp);
         result.put("maxIp", highestIp);
         result.put("nextSequence", nextSeq);
         result.put("nextPatientId", effectiveYear + "-" + nextSeq);
@@ -311,19 +405,181 @@ public class PatientService {
     }
 
     public synchronized String generateNextPatientId() {
-        int effectiveYear = Math.max(2026, java.time.Year.now().getValue());
+        int effectiveYear = getCurrentAdmissionYear();
         String prefix = effectiveYear + "-";
+        int startIp = getStartIpForYear(effectiveYear);
         try {
-            int maxSequence = getHighestIpSequence();
-            int nextSequence = Math.max(maxSequence + 1, 17036);
+            int maxSequence = getHighestIpSequence(effectiveYear);
+            int nextSequence = Math.max(maxSequence + 1, startIp);
             return prefix + nextSequence;
         } catch (Exception e) {
-            return prefix + 17036;
+            return prefix + startIp;
         }
     }
 
+    /**
+     * One-time idempotent startup migration for 2027+:
+     * Renumbers any admissions on/after Jan 1 of targetYear that still carry
+     * continued 2026 IP sequence numbers (>= 17034, e.g., 2026-39363, 2027-39364+)
+     * to sequential year-reset IP numbers starting from targetYear-1.
+     */
+    @jakarta.annotation.PostConstruct
+    public void runNewYearIpResetMigrationOnStartup() {
+        int currentYear = getCurrentAdmissionYear();
+        if (currentYear >= NEW_YEAR_RESET_START_YEAR) {
+            try {
+                java.util.Map<String, Object> res = renumberNewYearAdmissions(currentYear);
+                int count = ((Number) res.getOrDefault("renumberedCount", 0)).intValue();
+                if (count > 0) {
+                    System.out.println("✅ [NewYearIpReset] Automatically renumbered " + count + " admissions for year " + currentYear + " starting from " + currentYear + "-1.");
+                }
+            } catch (Exception e) {
+                System.err.println("⚠️ [NewYearIpReset] Startup renumbering check failed: " + e.getMessage());
+            }
+        }
+    }
+
+    @Transactional
+    public synchronized java.util.Map<String, Object> renumberNewYearAdmissions(int targetYear) {
+        java.util.Map<String, Object> result = new java.util.HashMap<>();
+        result.put("year", targetYear);
+        java.util.List<java.util.Map<String, String>> mappings = new java.util.ArrayList<>();
+
+        if (targetYear < NEW_YEAR_RESET_START_YEAR) {
+            result.put("renumberedCount", 0);
+            result.put("mappings", mappings);
+            result.put("message", "New year IP reset applies only to year " + NEW_YEAR_RESET_START_YEAR + " and later.");
+            return result;
+        }
+
+        String prefix = targetYear + "-";
+        java.time.LocalDate yearStart = java.time.LocalDate.of(targetYear, 1, 1);
+        java.time.LocalDate nextYearStart = java.time.LocalDate.of(targetYear + 1, 1, 1);
+
+        // 1. Find all admissions belonging to targetYear whose IP sequence is still in the continued legacy range (>= 17034)
+        java.util.List<java.util.Map<String, Object>> candidates = jdbcTemplate.queryForList(
+                "SELECT id, patient_id, patient_name, admission_date, admission_time " +
+                "FROM master_admission_table_of_patients " +
+                "WHERE ((admission_date >= ? AND admission_date < ?) OR TRIM(patient_id) LIKE ?) " +
+                "AND patient_id IS NOT NULL " +
+                "AND TRIM(patient_id) ~ '^[0-9]{4}-[0-9]{1,8}$' " +
+                "AND CAST(split_part(TRIM(patient_id), '-', 2) AS INTEGER) >= ? " +
+                "ORDER BY admission_date ASC, admission_time ASC NULLS LAST, id ASC",
+                yearStart, nextYearStart, prefix + "%", MIN_VALID_IP_NUMBER);
+
+        if (candidates == null || candidates.isEmpty()) {
+            result.put("renumberedCount", 0);
+            result.put("mappings", mappings);
+            result.put("message", "No continued-sequence admissions found to renumber for " + targetYear + ".");
+            return result;
+        }
+
+        // 2. Determine next available low sequence for targetYear (in case some low-numbered records already exist)
+        Integer existingLowMax = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(MAX(CAST(split_part(TRIM(patient_id), '-', 2) AS INTEGER)), 0) " +
+                "FROM master_admission_table_of_patients " +
+                "WHERE TRIM(patient_id) LIKE ? AND TRIM(patient_id) ~ '^[0-9]{4}-[0-9]{1,8}$' " +
+                "AND CAST(split_part(TRIM(patient_id), '-', 2) AS INTEGER) < ?",
+                Integer.class,
+                prefix + "%", MIN_VALID_IP_NUMBER);
+        int nextSeq = (existingLowMax != null ? existingLowMax : 0) + 1;
+
+        String[] patientIdTables = {
+                "master_admission_table_of_patients",
+                "active_patients",
+                "temporary_active_patients",
+                "ward_transfer_history",
+                "patients",
+                "admissions"
+        };
+        String[] customPatientIdTables = {
+                "discharge_entry",
+                "mlc_discharge",
+                "death_discharge",
+                "maternity_block_discharge",
+                "insurance_block_discharge",
+                "general_side_discharge",
+                "x6",
+                "x7"
+        };
+        String[] motherIpTables = {
+                "master_admission_table_of_patients",
+                "active_patients",
+                "discharge_entry",
+                "mlc_discharge",
+                "death_discharge",
+                "maternity_block_discharge",
+                "insurance_block_discharge",
+                "general_side_discharge",
+                "x6",
+                "x7"
+        };
+
+        for (java.util.Map<String, Object> row : candidates) {
+            String oldIp = String.valueOf(row.get("patient_id")).trim();
+            String patientName = row.get("patient_name") != null ? String.valueOf(row.get("patient_name")).trim() : "";
+            String newIp = prefix + nextSeq;
+            nextSeq++;
+
+            // Ensure target newIp is not already taken
+            while (masterAdmissionRepository.findByPatientId(newIp).isPresent()
+                    || patientRepository.findByPatientId(newIp).isPresent()) {
+                newIp = prefix + nextSeq;
+                nextSeq++;
+            }
+
+            // Update primary & secondary tables storing patient_id
+            for (String tbl : patientIdTables) {
+                try {
+                    jdbcTemplate.update("UPDATE " + tbl + " SET patient_id = ? WHERE TRIM(patient_id) = ?", newIp, oldIp);
+                } catch (Exception ignored) {
+                }
+            }
+            // Update discharge tables storing custom_patient_id
+            for (String tbl : customPatientIdTables) {
+                try {
+                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = ? WHERE TRIM(custom_patient_id) = ?", newIp, oldIp);
+                } catch (Exception ignored) {
+                }
+            }
+            // Update mother_ip_no references (for newborns linked to mothers admitted in the same year)
+            for (String tbl : motherIpTables) {
+                try {
+                    jdbcTemplate.update("UPDATE " + tbl + " SET mother_ip_no = ? WHERE TRIM(mother_ip_no) = ?", newIp, oldIp);
+                } catch (Exception ignored) {
+                }
+            }
+            // Update audit / record room tables
+            try {
+                jdbcTemplate.update("UPDATE discharge_date_edit_audit_logs SET patient_ip_number = ? WHERE TRIM(patient_ip_number) = ?", newIp, oldIp);
+            } catch (Exception ignored) {
+            }
+            try {
+                jdbcTemplate.update("UPDATE record_room_case_sheet_issues SET ip_number = ? WHERE TRIM(ip_number) = ?", newIp, oldIp);
+            } catch (Exception ignored) {
+            }
+
+            invalidateRangePdfCache(oldIp);
+            invalidateRangePdfCache(newIp);
+
+            java.util.Map<String, String> m = new java.util.HashMap<>();
+            m.put("oldIp", oldIp);
+            m.put("newIp", newIp);
+            m.put("patientName", patientName);
+            mappings.add(m);
+            System.out.println("🔄 [NewYearIpReset] " + oldIp + " -> " + newIp + " (" + patientName + ")");
+        }
+
+        result.put("renumberedCount", mappings.size());
+        result.put("mappings", mappings);
+        result.put("nextPatientId", generateNextPatientId());
+        result.put("message", "Renumbered " + mappings.size() + " admissions for " + targetYear + ".");
+        return result;
+    }
+
     public java.util.Map<String, Object> getMissingIpNumbers(Integer year) {
-        int targetYear = (year != null && year > 2000) ? year : Math.max(2026, java.time.Year.now().getValue());
+        int targetYear = (year != null && year > 2000) ? year : getCurrentAdmissionYear();
+        int minValidIp = getMinValidIpForYear(targetYear);
         String prefix = targetYear + "-";
 
         java.util.Map<Integer, java.util.Map<String, String>> existingMap = new java.util.HashMap<>();
@@ -336,7 +592,7 @@ public class PatientService {
                 for (java.util.Map<String, Object> row : masterRows) {
                     String id = (String) row.get("patient_id");
                     int num = extractNumericIp(id);
-                    if (num >= MIN_VALID_IP_NUMBER) {
+                    if (num >= minValidIp) {
                         java.util.Map<String, String> meta = new java.util.HashMap<>();
                         meta.put("name",
                                 row.get("patient_name") != null ? String.valueOf(row.get("patient_name")).trim() : "");
@@ -361,7 +617,7 @@ public class PatientService {
                 for (java.util.Map<String, Object> row : activeRows) {
                     String id = (String) row.get("patient_id");
                     int num = extractNumericIp(id);
-                    if (num >= MIN_VALID_IP_NUMBER && !existingMap.containsKey(num)) {
+                    if (num >= minValidIp && !existingMap.containsKey(num)) {
                         java.util.Map<String, String> meta = new java.util.HashMap<>();
                         meta.put("name",
                                 row.get("patient_name") != null ? String.valueOf(row.get("patient_name")).trim() : "");
@@ -378,7 +634,7 @@ public class PatientService {
             System.err.println("Error fetching active IDs for missing check: " + e.getMessage());
         }
 
-        int highestIp = MIN_VALID_IP_NUMBER;
+        int highestIp = existingMap.isEmpty() ? 0 : minValidIp;
         for (int num : existingMap.keySet()) {
             if (num > highestIp) {
                 highestIp = num;
@@ -387,61 +643,63 @@ public class PatientService {
 
         java.util.List<java.util.Map<String, Object>> missingList = new java.util.ArrayList<>();
         int slNo = 1;
-        for (int candidate = MIN_VALID_IP_NUMBER; candidate <= highestIp; candidate++) {
-            if (!existingMap.containsKey(candidate)) {
-                java.util.Map<String, Object> row = new java.util.HashMap<>();
-                row.put("slNo", slNo++);
-                row.put("missingIpNumber", candidate);
-                row.put("formattedIpNumber", prefix + candidate);
-                row.put("status", "MISSING");
+        if (highestIp >= minValidIp) {
+            for (int candidate = minValidIp; candidate <= highestIp; candidate++) {
+                if (!existingMap.containsKey(candidate)) {
+                    java.util.Map<String, Object> row = new java.util.HashMap<>();
+                    row.put("slNo", slNo++);
+                    row.put("missingIpNumber", candidate);
+                    row.put("formattedIpNumber", prefix + candidate);
+                    row.put("status", "MISSING");
 
-                // Find closest previous existing IP
-                int prev = candidate - 1;
-                while (prev >= MIN_VALID_IP_NUMBER && !existingMap.containsKey(prev)) {
-                    prev--;
-                }
-                // Find closest next existing IP
-                int next = candidate + 1;
-                while (next <= highestIp && !existingMap.containsKey(next)) {
-                    next++;
-                }
+                    // Find closest previous existing IP
+                    int prev = candidate - 1;
+                    while (prev >= minValidIp && !existingMap.containsKey(prev)) {
+                        prev--;
+                    }
+                    // Find closest next existing IP
+                    int next = candidate + 1;
+                    while (next <= highestIp && !existingMap.containsKey(next)) {
+                        next++;
+                    }
 
-                String prevText = "";
-                String nextText = "";
-                String approxDate = "";
+                    String prevText = "";
+                    String nextText = "";
+                    String approxDate = "";
 
-                if (existingMap.containsKey(prev)) {
-                    java.util.Map<String, String> m = existingMap.get(prev);
-                    prevText = prefix + prev + (m.get("name").isEmpty() ? "" : " (" + m.get("name") + ")");
-                    if (!m.get("date").isEmpty())
-                        approxDate = m.get("date");
-                }
-                if (existingMap.containsKey(next)) {
-                    java.util.Map<String, String> m = existingMap.get(next);
-                    nextText = prefix + next + (m.get("name").isEmpty() ? "" : " (" + m.get("name") + ")");
-                    if (approxDate.isEmpty() && !m.get("date").isEmpty())
-                        approxDate = m.get("date");
-                }
+                    if (existingMap.containsKey(prev)) {
+                        java.util.Map<String, String> m = existingMap.get(prev);
+                        prevText = prefix + prev + (m.get("name").isEmpty() ? "" : " (" + m.get("name") + ")");
+                        if (!m.get("date").isEmpty())
+                            approxDate = m.get("date");
+                    }
+                    if (existingMap.containsKey(next)) {
+                        java.util.Map<String, String> m = existingMap.get(next);
+                        nextText = prefix + next + (m.get("name").isEmpty() ? "" : " (" + m.get("name") + ")");
+                        if (approxDate.isEmpty() && !m.get("date").isEmpty())
+                            approxDate = m.get("date");
+                    }
 
-                row.put("prevIp", prefix + prev);
-                row.put("nextIp", prefix + next);
-                row.put("approximateDate", approxDate);
-                if (!prevText.isEmpty() && !nextText.isEmpty()) {
-                    row.put("gapContext", prevText + " மற்றும் " + nextText + " ஆகிய எண்களுக்கு இடையில்");
-                } else if (!prevText.isEmpty()) {
-                    row.put("gapContext", prevText + " எண்ணிற்குப் பிறகு");
-                } else {
-                    row.put("gapContext", "தொடரின் தொடக்கத்தில்");
-                }
+                    row.put("prevIp", prefix + prev);
+                    row.put("nextIp", prefix + next);
+                    row.put("approximateDate", approxDate);
+                    if (!prevText.isEmpty() && !nextText.isEmpty()) {
+                        row.put("gapContext", prevText + " மற்றும் " + nextText + " ஆகிய எண்களுக்கு இடையில்");
+                    } else if (!prevText.isEmpty()) {
+                        row.put("gapContext", prevText + " எண்ணிற்குப் பிறகு");
+                    } else {
+                        row.put("gapContext", "தொடரின் தொடக்கத்தில்");
+                    }
 
-                missingList.add(row);
+                    missingList.add(row);
+                }
             }
         }
 
         java.util.Map<String, Object> response = new java.util.HashMap<>();
-        response.put("validSeriesStart", MIN_VALID_IP_NUMBER);
+        response.put("validSeriesStart", minValidIp);
         response.put("currentHighestIpNo", highestIp);
-        response.put("currentHighestFormatted", prefix + highestIp);
+        response.put("currentHighestFormatted", highestIp > 0 ? (prefix + highestIp) : (prefix + "0"));
         response.put("totalMissingIpNumbers", missingList.size());
         response.put("missingList", missingList);
         response.put("year", targetYear);
@@ -474,10 +732,10 @@ public class PatientService {
             patient.setStatus("ADMITTED");
         }
         if (patient.getAdmissionDate() == null) {
-            patient.setAdmissionDate(java.time.LocalDate.now());
+            patient.setAdmissionDate(java.time.LocalDate.now(IST_ZONE));
         }
         if (patient.getAdmissionTime() == null) {
-            patient.setAdmissionTime(java.time.LocalTime.now());
+            patient.setAdmissionTime(java.time.LocalTime.now(IST_ZONE));
         }
 
         // Automatic diet calculation on patient admission is disabled (default values are false / 0)
@@ -1130,12 +1388,12 @@ public class PatientService {
             } else if (clean.matches("^\\d+$")) {
                 seq = Integer.parseInt(clean);
             }
-            if (seq < 17036)
+            if (seq < 1)
                 return;
 
             int fromIp;
             int toIp;
-            if (seq <= 18000) {
+            if (seq >= 17036 && seq <= 18000) {
                 fromIp = 17036;
                 toIp = 18000;
             } else {
