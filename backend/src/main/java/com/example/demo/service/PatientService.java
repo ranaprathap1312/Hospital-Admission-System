@@ -442,7 +442,7 @@ public class PatientService {
     private boolean tableHasColumn(String tableName, String columnName) {
         try {
             Integer cnt = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ? AND column_name = ?",
+                    "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ? AND column_name = ? AND data_type IN ('character varying', 'text', 'character')",
                     Integer.class, tableName, columnName);
             return cnt != null && cnt > 0;
         } catch (Exception e) {
@@ -495,11 +495,11 @@ public class PatientService {
                 prefix + "%", MIN_VALID_IP_NUMBER);
         int nextSeq = (existingLowMax != null ? existingLowMax : 0) + 1;
 
-        // Pre-filter existing tables/columns so we never run a failing SQL statement in PostgreSQL
+        // Pre-filter existing text/varchar tables/columns so we never run a failing SQL statement in PostgreSQL
         java.util.List<String> patientIdTables = new java.util.ArrayList<>();
         for (String tbl : new String[] {
                 "master_admission_table_of_patients", "active_patients", "temporary_active_patients",
-                "ward_transfer_history", "patients", "admissions" }) {
+                "ward_transfer_history" }) {
             if (tableHasColumn(tbl, "patient_id")) patientIdTables.add(tbl);
         }
         java.util.List<String> customPatientIdTables = new java.util.ArrayList<>();
